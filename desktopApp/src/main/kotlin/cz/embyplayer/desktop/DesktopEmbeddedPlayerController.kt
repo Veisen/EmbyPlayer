@@ -638,6 +638,16 @@ class DesktopEmbeddedPlayerController : PlayerController {
         runCatching { mediaPlayer?.subpictures()?.setDelay(nextDelay * 1000L) }
     }
 
+    override fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.5f)
+        if (usingFallbackMpv) {
+            fallbackMpv.setPlaybackSpeed(clamped)
+            return
+        }
+        _state.update { it.copy(playbackSpeed = clamped) }
+        runCatching { mediaPlayer?.controls()?.setRate(clamped) }
+    }
+
     override fun applyAudioSettings(settings: AudioPassthroughSettings) {
         // Applied automatically on next play() via factory args
     }

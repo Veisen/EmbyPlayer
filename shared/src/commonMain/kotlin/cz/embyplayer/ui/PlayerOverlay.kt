@@ -120,6 +120,8 @@ fun EstuaryPlayerScreen(
     apiClient: EmbyApiClient? = null,
     nextQueueItem: EmbyItem?,
     voiceSearchSupported: Boolean = false,
+    autoPlayNextEpisode: Boolean = true,
+    autoSkipIntro: Boolean = false,
     videoSurface: @Composable (Modifier) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -128,6 +130,7 @@ fun EstuaryPlayerScreen(
     onSelectSubtitleStream: (EmbyMediaStream?) -> Unit,
     onAdjustAudioDelay: (Long) -> Unit,
     onAdjustSubtitleDelay: (Long) -> Unit,
+    onSetPlaybackSpeed: (Float) -> Unit = {},
     onPlayNext: () -> Unit,
     onVoiceSearch: () -> Unit = {},
     onRegisterBackIntercept: (((() -> Boolean)?) -> Unit) = {},
@@ -163,6 +166,30 @@ fun EstuaryPlayerScreen(
         item?.chapters.orEmpty().sortedBy { it.startPositionTicks }
     }
     val durationMs = playerState.durationMs.coerceAtLeast(item?.durationMs ?: 0L).coerceAtLeast(1L)
+
+    // Intro / Credits marker detection (Emby MarkerType + common chapter name fallback)
+    val introRangeMs = remember(chapters, durationMs) {
+        val startIdx = chapters.indexOfFirst { it.isIntroStart }
+        if (startIdx < 0) return@remember null
+        val startMs = chapters[startIdx].startPositionMs
+        val explicitEnd = chapters.drop(startIdx + 1).firstOrNull { it.isIntroEnd }?.startPositionMs
+        val nextChapterEnd = chapters.getOrNull(startIdx + 1)?.startPositionMs
+        val endMs = (explicitEnd ?: nextChapterEnd ?: (startMs + 90_000L))
+            .coerceAtMost(durationMs)
+            .coerceAtLeast(startMs)
+        if (endMs - startMs >= 5_000L && endMs - startMs <= 300_000L) startMs to endMs else null
+    }
+    val creditsStartMs = remember(chapters, durationMs) {
+        val marker = chapters.lastOrNull { it.isCreditsStart }?.startPositionMs
+        when {
+            marker != null && marker > 60_000L && marker < durationMs - 2_000L -> marker
+            durationMs > 120_000L -> durationMs - 20_000L
+            else -> null
+        }
+    }
+    var autoSkippedIntroForItemId by remember(item?.id) { mutableStateOf<String?>(null) }
+    var upNextDismissedForItemId by remember(item?.id) { mutableStateOf<String?>(null) }
+    var upNextTriggeredForItemId by remember(item?.id) { mutableStateOf<String?>(null) }
     var draggingFraction by remember { mutableStateOf<Float?>(null) }
     val progress = (playerState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     val displayedFraction = draggingFraction ?: progress
@@ -560,6 +587,119 @@ fun EstuaryPlayerScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+        }
+
+        // Auto-skip intro or show Skip Intro pill
+        val inIntroWindow = introRangeMs != null &&
+            playerState.positionMs in introRangeMs.first until (introRangeMs.second - 1_500L)
+        LaunchedEffect(inIntroWindow, autoSkipIntro, item?.id) {
+            if (inIntroWindow && autoSkipIntro && item != null && autoSkippedIntroForItemId != item.id && introRangeMs != null) {
+                autoSkippedIntroForItemId = item.id
+                onSeekTo(introRangeMs.second)
+                chapterFeedbackForward = true
+                chapterFeedbackText = "Znělka přeskočena"
+                chapterFeedbackVisible = true
+                chapterFeedbackTick++
+            }
+        }
+        AnimatedVisibility(
+            visible = inIntroWindow && !autoSkipIntro && !anySubDialogOpen && playerState.errorMessage == null && !playerState.isExternalDesktopWindow,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .systemBarsPadding()
+                .displayCutoutPadding()
+                .padding(end = 28.dp, bottom = if (controlsVisible) 186.dp else 44.dp)
+        ) {
+            EstuaryActionButton(
+                text = "Přeskočit znělku",
+                isPrimary = true,
+                onClick = {
+                    introRangeMs?.let { (_, endMs) ->
+                        autoSkippedIntroForItemId = item?.id
+                        onSeekTo(endMs)
+                    }
+                },
+                leadingIcon = { Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp)) }
+            )
+        }
+
+        // Up Next countdown card during credits / final 20 seconds
+        val inUpNextWindow = nextQueueItem != null &&
+            creditsStartMs != null &&
+            playerState.positionMs >= creditsStartMs &&
+            playerState.positionMs < durationMs &&
+            upNextDismissedForItemId != item?.id &&
+            !playerState.isExternalDesktopWindow &&
+            playerState.errorMessage == null &&
+            !anySubDialogOpen
+        val remainingSeconds = if (inUpNextWindow && creditsStartMs != null) {
+            ((durationMs - playerState.positionMs) / 1000L).coerceIn(0L, 60L)
+        } else {
+            -1L
+        }
+        LaunchedEffect(inUpNextWindow, remainingSeconds, autoPlayNextEpisode, playerState.isPlaying, item?.id) {
+            if (inUpNextWindow && autoPlayNextEpisode && playerState.isPlaying && remainingSeconds == 0L && item != null && upNextTriggeredForItemId != item.id) {
+                upNextTriggeredForItemId = item.id
+                onPlayNext()
+            }
+        }
+        AnimatedVisibility(
+            visible = inUpNextWindow && nextQueueItem != null && !inIntroWindow,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .systemBarsPadding()
+                .displayCutoutPadding()
+                .padding(end = 28.dp, bottom = if (controlsVisible) 186.dp else 44.dp)
+        ) {
+            nextQueueItem?.let { next ->
+                Surface(
+                    color = EstuaryColors.SidebarBackground.copy(alpha = 0.96f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.5.dp, EstuaryColors.AccentBright.copy(alpha = 0.9f)),
+                    shadowElevation = 12.dp,
+                    modifier = Modifier.widthIn(min = 260.dp, max = 380.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (autoPlayNextEpisode) "Další za ${remainingSeconds} s" else "Další epizoda",
+                            color = EstuaryColors.AccentBright,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = next.name,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EstuaryActionButton(
+                                text = "Přehrát hned",
+                                isPrimary = true,
+                                onClick = {
+                                    upNextTriggeredForItemId = item?.id
+                                    onPlayNext()
+                                },
+                                leadingIcon = { Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            )
+                            EstuaryActionButton(
+                                text = "Zrušit",
+                                isPrimary = false,
+                                onClick = { upNextDismissedForItemId = item?.id }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1282,6 +1422,7 @@ fun EstuaryPlayerScreen(
                     showToolsDialog = false
                     showSyncDialog = true
                 },
+                onSetPlaybackSpeed = onSetPlaybackSpeed,
                 onPlayNext = {
                     showToolsDialog = false
                     onPlayNext()
@@ -1555,6 +1696,7 @@ private fun PlayerToolsOverlay(
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
     onOpenSync: () -> Unit,
+    onSetPlaybackSpeed: (Float) -> Unit,
     onPlayNext: () -> Unit,
     onVoiceSearch: () -> Unit,
     onDismiss: () -> Unit
@@ -1624,6 +1766,27 @@ private fun PlayerToolsOverlay(
                 }
 
                 HorizontalDivider(color = EstuaryColors.BorderSubtle)
+
+                Text(
+                    text = "Rychlost přehrávání",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EstuaryColors.TextSecondary
+                )
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                        val label = if (speed == 1.0f) "1×" else "${speed}×"
+                        EstuaryFilterChip(
+                            selected = kotlin.math.abs(playerState.playbackSpeed - speed) < 0.01f,
+                            onClick = { onSetPlaybackSpeed(speed) },
+                            label = label
+                        )
+                    }
+                }
 
                 EstuaryActionButton(
                     text = "A/V Synchronizace (zpoždění zvuku / titulků)",

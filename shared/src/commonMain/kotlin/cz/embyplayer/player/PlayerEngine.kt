@@ -32,6 +32,7 @@ data class PlayerUiState(
     val passthroughInfoLabel: String = "",
     val audioDelayMs: Long = 0L,
     val subtitleDelayMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
     val errorMessage: String? = null,
     val isNetworkError: Boolean = false,
     val isExternalDesktopWindow: Boolean = false,
@@ -62,6 +63,7 @@ interface PlayerController {
 
     fun adjustAudioDelay(deltaMs: Long) {}
     fun adjustSubtitleDelay(deltaMs: Long) {}
+    fun setPlaybackSpeed(speed: Float) {}
 
     fun applyAudioSettings(settings: AudioPassthroughSettings)
     fun refreshAudioCapabilities()

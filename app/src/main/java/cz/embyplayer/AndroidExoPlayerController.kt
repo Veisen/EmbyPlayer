@@ -580,6 +580,12 @@ class AndroidExoPlayerController(
         }
     }
 
+    override fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.5f)
+        _state.update { it.copy(playbackSpeed = clamped) }
+        rawExoPlayer?.setPlaybackSpeed(clamped)
+    }
+
     override fun applyAudioSettings(settings: AudioPassthroughSettings) {
         currentAudioSettings = settings
     }

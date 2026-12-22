@@ -181,9 +181,21 @@ data class EmbyPerson(
 data class EmbyChapterInfo(
     @SerialName("StartPositionTicks") val startPositionTicks: Long = 0L,
     @SerialName("Name") val name: String? = null,
-    @SerialName("ImageTag") val imageTag: String? = null
+    @SerialName("ImageTag") val imageTag: String? = null,
+    @SerialName("MarkerType") val markerType: String? = null
 ) {
     val startPositionMs: Long get() = startPositionTicks / 10_000L
+
+    val isIntroStart: Boolean
+        get() = markerType.equals("IntroStart", ignoreCase = true) ||
+            (markerType.isNullOrBlank() && name?.trim()?.lowercase() in setOf("intro", "opening", "znělka", "znelka", "op"))
+
+    val isIntroEnd: Boolean
+        get() = markerType.equals("IntroEnd", ignoreCase = true)
+
+    val isCreditsStart: Boolean
+        get() = markerType.equals("CreditsStart", ignoreCase = true) ||
+            (markerType.isNullOrBlank() && name?.trim()?.lowercase() in setOf("credits", "end credits", "outro", "ending", "titulky", "závěrečné titulky", "ed"))
 }
 
 @Immutable

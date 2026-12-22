@@ -71,6 +71,7 @@
             android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout|density"
             android:exported="true"
             android:launchMode="singleTop"
+            android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustNothing">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

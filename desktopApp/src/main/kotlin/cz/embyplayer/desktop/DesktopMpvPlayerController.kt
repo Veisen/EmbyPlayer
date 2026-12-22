@@ -314,6 +314,12 @@ class DesktopMpvPlayerController : PlayerController {
         sendMpvCommand("""{"command": ["set_property", "sub-delay", ${nextDelay / 1000.0}]}""")
     }
 
+    override fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.5f)
+        _state.update { it.copy(playbackSpeed = clamped) }
+        sendMpvCommand("""{"command": ["set_property", "speed", $clamped]}""")
+    }
+
     override fun applyAudioSettings(settings: AudioPassthroughSettings) {
         // Applied on next MPV launch via --audio-spdif
     }

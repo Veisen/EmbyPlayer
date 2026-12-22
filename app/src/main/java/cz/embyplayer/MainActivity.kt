@@ -1,9 +1,11 @@
 package cz.embyplayer
 
+import android.app.PictureInPictureParams
 import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
 import android.os.Build
@@ -11,6 +13,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.util.Rational
 import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -37,7 +40,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.state.EmbyAppViewModel
@@ -191,6 +196,36 @@ class MainActivity : ComponentActivity() {
                         update = { view ->
                             if (view.player !== activePlayer) {
                                 view.player = activePlayer
+                            }
+                            val settings = appUiState.playbackSettings
+                            val fgColor = when (settings.subtitleTextColor.uppercase()) {
+                                "YELLOW" -> AndroidColor.parseColor("#FFFFE066")
+                                "CYAN" -> AndroidColor.parseColor("#FF7AE7FF")
+                                else -> AndroidColor.WHITE
+                            }
+                            val bgAlpha = (settings.subtitleBackgroundOpacity.coerceIn(0f, 1f) * 255).toInt()
+                            val bgColor = AndroidColor.argb(bgAlpha, 0, 0, 0)
+                            val edgeType = if (bgAlpha < 30) {
+                                CaptionStyleCompat.EDGE_TYPE_OUTLINE
+                            } else {
+                                CaptionStyleCompat.EDGE_TYPE_NONE
+                            }
+                            view.subtitleView?.apply {
+                                setApplyEmbeddedStyles(false)
+                                setApplyEmbeddedFontSizes(false)
+                                setFractionalTextSize(
+                                    SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * settings.subtitleFontScale.coerceIn(0.6f, 2.0f)
+                                )
+                                setStyle(
+                                    CaptionStyleCompat(
+                                        fgColor,
+                                        bgColor,
+                                        AndroidColor.TRANSPARENT,
+                                        edgeType,
+                                        AndroidColor.BLACK,
+                                        null
+                                    )
+                                )
                             }
                         }
                     )
@@ -462,6 +497,37 @@ class MainActivity : ComponentActivity() {
             }
         }
         return handledBySuper
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val uiModeType = (getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType
+        val isTv = uiModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        if (!isTv && !isCarEnvironment && ::playerController.isInitialized) {
+            val ps = playerController.state.value
+            if (ps.isActive && ps.isPlaying && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                val aspect = if (ps.videoWidth > 0 && ps.videoHeight > 0) {
+                    Rational(ps.videoWidth.coerceIn(1, 2390), ps.videoHeight.coerceIn(1, 1000))
+                } else {
+                    Rational(16, 9)
+                }
+                val safeAspect = aspect.toFloat().let { ratio ->
+                    when {
+                        ratio < 0.42f -> Rational(42, 100)
+                        ratio > 2.38f -> Rational(238, 100)
+                        else -> aspect
+                    }
+                }
+                runCatching {
+                    enterPictureInPictureMode(
+                        PictureInPictureParams.Builder()
+                            .setAspectRatio(safeAspect)
+                            .build()
+                    )
+                }
+            }
+        }
     }
 
     override fun onDestroy() {

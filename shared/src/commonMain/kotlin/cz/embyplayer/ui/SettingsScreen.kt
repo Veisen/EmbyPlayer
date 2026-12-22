@@ -278,10 +278,19 @@ fun SettingsScreen(
 
                 SettingsToggleRow(
                     title = "Automaticky přehrát další díl seriálu",
-                    subtitle = "Po skončení epizody automaticky spustí následující díl ze sezóny",
+                    subtitle = "Před koncem epizody zobrazí odpočet a spustí následující díl ze sezóny",
                     checked = playbackSettings.autoPlayNextEpisode,
                     onCheckedChange = {
                         onUpdatePlaybackSettings(playbackSettings.copy(autoPlayNextEpisode = it))
+                    }
+                )
+
+                SettingsToggleRow(
+                    title = "Automaticky přeskakovat znělku (Intro)",
+                    subtitle = "Pokud má epizoda značku Intro/Znělka, přeskočí ji automaticky bez nutnosti kliknutí",
+                    checked = playbackSettings.autoSkipIntro,
+                    onCheckedChange = {
+                        onUpdatePlaybackSettings(playbackSettings.copy(autoSkipIntro = it))
                     }
                 )
 
@@ -395,6 +404,67 @@ fun SettingsScreen(
                         )
                     }
                 }
+        }
+
+        if (platformKind != PlatformKind.DESKTOP) {
+            SettingsCard(title = "Vzhled titulků") {
+                Text(
+                    text = "Velikost textu",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EstuaryColors.TextPrimary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0.8f to "Menší (80 %)", 1.0f to "Normální", 1.25f to "Větší (125 %)", 1.5f to "Velké (150 %)").forEach { (scale, label) ->
+                        EstuaryFilterChip(
+                            selected = kotlin.math.abs(playbackSettings.subtitleFontScale - scale) < 0.05f,
+                            onClick = { onUpdatePlaybackSettings(playbackSettings.copy(subtitleFontScale = scale)) },
+                            label = label
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Pozadí pod titulky",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EstuaryColors.TextPrimary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0.0f to "Žádné", 0.55f to "Poloprůhledné", 0.85f to "Tmavé").forEach { (opacity, label) ->
+                        EstuaryFilterChip(
+                            selected = kotlin.math.abs(playbackSettings.subtitleBackgroundOpacity - opacity) < 0.05f,
+                            onClick = { onUpdatePlaybackSettings(playbackSettings.copy(subtitleBackgroundOpacity = opacity)) },
+                            label = label
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Barva textu",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EstuaryColors.TextPrimary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("WHITE" to "Bílá", "YELLOW" to "Žlutá", "CYAN" to "Tyrkysová").forEach { (code, label) ->
+                        EstuaryFilterChip(
+                            selected = playbackSettings.subtitleTextColor.equals(code, ignoreCase = true),
+                            onClick = { onUpdatePlaybackSettings(playbackSettings.copy(subtitleTextColor = code)) },
+                            label = label
+                        )
+                    }
+                }
+            }
         }
 
         // Intelligent AI Voice Assistant & Plot Recommendation Settings
