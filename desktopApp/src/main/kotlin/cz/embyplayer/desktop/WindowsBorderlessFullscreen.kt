@@ -24,7 +24,6 @@ internal object WindowsBorderlessFullscreen {
     private const val WS_THICKFRAME = 0x00040000
     private const val WS_MINIMIZEBOX = 0x00020000
     private const val WS_MAXIMIZEBOX = 0x00010000
-    private const val WS_SYSMENU = 0x00080000
 
     private const val WS_EX_DLGMODALFRAME = 0x00000001
     private const val WS_EX_CLIENTEDGE = 0x00000200
@@ -67,16 +66,30 @@ internal object WindowsBorderlessFullscreen {
     }
 
     private fun restoreCanvasFocus(window: Window, previousOwner: Component?) {
-        SwingUtilities.invokeLater {
-            val target = when {
-                previousOwner != null &&
-                    previousOwner !== window &&
-                    previousOwner.isDisplayable &&
-                    previousOwner.isFocusable &&
-                    SwingUtilities.isDescendingFrom(previousOwner, window) -> previousOwner
-                else -> findFirstFocusableChild(window)
+        val focusAction = {
+            if (window.isDisplayable) {
+                if (window.isFocusableWindow) {
+                    window.toFront()
+                }
+                val target = when {
+                    previousOwner != null &&
+                        previousOwner !== window &&
+                        previousOwner.isDisplayable &&
+                        previousOwner.isFocusable &&
+                        SwingUtilities.isDescendingFrom(previousOwner, window) -> previousOwner
+                    else -> findFirstFocusableChild(window)
+                }
+                if (target != null) {
+                    target.requestFocusInWindow()
+                } else {
+                    window.requestFocus()
+                }
             }
-            target?.requestFocusInWindow()
+        }
+        SwingUtilities.invokeLater(focusAction)
+        javax.swing.Timer(120) { focusAction() }.apply {
+            isRepeats = false
+            start()
         }
     }
 
@@ -119,9 +132,9 @@ internal object WindowsBorderlessFullscreen {
             if (!user32.GetMonitorInfo(monitor, info).booleanValue()) return
             val rc = info.rcMonitor
 
-            // Strip caption & sizing borders while keeping WS_OVERLAPPED semantics so AWT focus routing stays intact.
+            // Strip caption & sizing borders while keeping WS_OVERLAPPED and WS_SYSMENU so AWT focus and Alt+F4 stay intact.
             val borderlessStyle =
-                savedStyle and (WS_CAPTION or WS_THICKFRAME or WS_MINIMIZEBOX or WS_MAXIMIZEBOX or WS_SYSMENU).inv()
+                savedStyle and (WS_CAPTION or WS_THICKFRAME or WS_MINIMIZEBOX or WS_MAXIMIZEBOX).inv()
             val borderlessExStyle =
                 savedExStyle and (WS_EX_DLGMODALFRAME or WS_EX_CLIENTEDGE or WS_EX_STATICEDGE).inv()
 

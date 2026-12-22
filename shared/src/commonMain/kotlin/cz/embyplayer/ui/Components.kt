@@ -9,9 +9,14 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +41,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
@@ -61,6 +68,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -75,8 +83,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -131,6 +142,7 @@ fun KodiClockText(
 }
 
 val LocalIsTv = compositionLocalOf { false }
+val LocalIsDesktop = compositionLocalOf { false }
 
 internal object ContextMenuGuard {
     private var openedByLongPress = false
@@ -1148,6 +1160,178 @@ fun Modifier.revealTopOnFocus(
             }
         )
 }
+
+/**
+ * Enables horizontal scrolling of a [LazyListState] using a mouse:
+ * - Left-button click & drag horizontally (cancels tile click/long-press once dragged past touchSlop)
+ * - Shift + vertical mouse wheel (native horizontal wheel / trackpad is already handled by LazyRow)
+ *
+ * Touch pointers are intentionally ignored so native touch scrolling stays untouched.
+ */
+fun Modifier.mouseHorizontalScroll(listState: LazyListState): Modifier = this
+    .pointerInput(listState) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                if (event.type == PointerEventType.Scroll && event.keyboardModifiers.isShiftPressed) {
+                    val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                    if (abs(deltaY) > 0.01f) {
+                        val consumed = listState.dispatchRawDelta(deltaY * 80f)
+                        if (abs(consumed) > 0.01f) {
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    .pointerInput(listState) {
+        val touchSlop = viewConfiguration.touchSlop.coerceAtLeast(8f)
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.type != PointerType.Mouse ||
+                !currentEvent.buttons.isPrimaryPressed ||
+                currentEvent.buttons.isSecondaryPressed
+            ) {
+                return@awaitEachGesture
+            }
+            val pointerId = down.id
+            val startPos = down.position
+            var lastX = startPos.x
+            var dragging = false
+            while (true) {
+                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                if (!change.pressed) {
+                    if (dragging) {
+                        change.consume()
+                    }
+                    break
+                }
+                if (!dragging) {
+                    val dx = change.position.x - startPos.x
+                    val dy = change.position.y - startPos.y
+                    if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                        break
+                    }
+                    if (abs(dx) > touchSlop && abs(dx) >= abs(dy)) {
+                        dragging = true
+                        val stepDx = change.position.x - lastX
+                        lastX = change.position.x
+                        listState.dispatchRawDelta(-stepDx)
+                        change.consume()
+                    }
+                } else {
+                    val stepDx = change.position.x - lastX
+                    lastX = change.position.x
+                    listState.dispatchRawDelta(-stepDx)
+                    change.consume()
+                }
+            }
+        }
+    }
+
+/**
+ * Wraps a horizontal [androidx.compose.foundation.lazy.LazyRow] to add:
+ * - Mouse horizontal drag & Shift+wheel scrolling (works on desktop and Android with a mouse)
+ * - Optional edge chevron scroll buttons on desktop (or when hovered with a mouse), hidden on TV
+ *   and excluded from D-pad/keyboard focus so remote navigation is unaffected.
+ */
+@Composable
+fun HorizontalScrollRowContainer(
+    state: LazyListState,
+    modifier: Modifier = Modifier,
+    arrowSize: Dp = 36.dp,
+    horizontalInset: Dp = 8.dp,
+    showArrowsWhenIdleOnDesktop: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val isTv = LocalIsTv.current
+    val isDesktop = LocalIsDesktop.current
+    val scope = rememberCoroutineScope()
+    val rowInteraction = remember { MutableInteractionSource() }
+    val isRowHovered by rowInteraction.collectIsHoveredAsState()
+    val showArrows = !isTv && ((isDesktop && showArrowsWhenIdleOnDesktop) || isRowHovered)
+
+    Box(
+        modifier = modifier
+            .hoverable(rowInteraction)
+            .mouseHorizontalScroll(state)
+    ) {
+        content()
+
+        if (showArrows && state.canScrollBackward) {
+            RowScrollArrowButton(
+                isLeft = true,
+                size = arrowSize,
+                isRowHovered = isRowHovered,
+                onClick = {
+                    val step = (state.layoutInfo.viewportSize.width * 0.75f).coerceAtLeast(180f)
+                    scope.launch {
+                        state.animateScrollBy(-step, tween(260, easing = FastOutSlowInEasing))
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = horizontalInset)
+            )
+        }
+        if (showArrows && state.canScrollForward) {
+            RowScrollArrowButton(
+                isLeft = false,
+                size = arrowSize,
+                isRowHovered = isRowHovered,
+                onClick = {
+                    val step = (state.layoutInfo.viewportSize.width * 0.75f).coerceAtLeast(180f)
+                    scope.launch {
+                        state.animateScrollBy(step, tween(260, easing = FastOutSlowInEasing))
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = horizontalInset)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RowScrollArrowButton(
+    isLeft: Boolean,
+    size: Dp,
+    isRowHovered: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    val bgAlpha = when {
+        isHovered -> 0.92f
+        isRowHovered -> 0.72f
+        else -> 0.48f
+    }
+    val borderColor = if (isHovered) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .focusProperties { canFocus = false }
+            .hoverable(interaction)
+            .clip(CircleShape)
+            .background(Color(0xFF061626).copy(alpha = bgAlpha), CircleShape)
+            .border(width = if (isHovered) 1.5.dp else 1.dp, color = borderColor, shape = CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (isLeft) Icons.Default.ChevronLeft else Icons.Default.ChevronRight,
+            contentDescription = if (isLeft) "Posunout doleva" else "Posunout doprava",
+            tint = Color.White.copy(alpha = if (isHovered) 1f else 0.9f),
+            modifier = Modifier.size(size * 0.62f)
+        )
+    }
+}
+
 
 
 

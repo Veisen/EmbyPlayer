@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -268,7 +269,10 @@ fun EmbyApp(
         }
     }
 
-    CompositionLocalProvider(LocalIsTv provides (viewModel.platformKind == PlatformKind.ANDROID_TV)) {
+    CompositionLocalProvider(
+        LocalIsTv provides (viewModel.platformKind == PlatformKind.ANDROID_TV),
+        LocalIsDesktop provides (viewModel.platformKind == PlatformKind.DESKTOP)
+    ) {
     EstuaryTheme {
         CustomKeyboardHost(hostState = keyboardHostState) {
         Box(
@@ -1088,6 +1092,13 @@ fun EmbyApp(
                         onToggleWatched = { viewModel.toggleWatched(ctxItem) },
                         onToggleFavorite = { viewModel.toggleFavorite(ctxItem) },
                         onShowDetailedInfo = { viewModel.openDetailedInfo(ctxItem) },
+                        offlineDownload = uiState.offlineDownloads.firstOrNull { it.itemId == ctxItem.id },
+                        onStartDownload = { viewModel.startOfflineDownload(ctxItem) },
+                        onCancelOrDeleteDownload = { viewModel.cancelOrDeleteDownload(ctxItem.id) },
+                        onPlayOfflineDownload = {
+                            uiState.offlineDownloads.firstOrNull { it.itemId == ctxItem.id }
+                                ?.let(viewModel::playOfflineDownload)
+                        },
                         onDismiss = viewModel::dismissContextMenu
                     )
                 }
@@ -1642,12 +1653,21 @@ private fun EstuaryBottomNavigation(
     ) {
         Column {
             HorizontalDivider(color = EstuaryColors.BorderSubtle)
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            val navListState = rememberLazyListState()
+            HorizontalScrollRowContainer(
+                state = navListState,
+                arrowSize = 26.dp,
+                horizontalInset = 2.dp,
+                showArrowsWhenIdleOnDesktop = false,
+                modifier = Modifier.fillMaxWidth()
             ) {
+                LazyRow(
+                    state = navListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                 items(tabs, key = { it.id }) { tab ->
                     var hasFocus by remember { mutableStateOf(false) }
                     val bgColor = when {
@@ -1683,6 +1703,7 @@ private fun EstuaryBottomNavigation(
                         )
                     }
                 }
+            }
             }
         }
     }

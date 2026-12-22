@@ -702,15 +702,28 @@ fun DetailScreen(
                         fontWeight = FontWeight.Bold,
                         color = EstuaryColors.TextPrimary
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(seasons, key = { it.id }) { season ->
-                            val selected = season.id == selectedSeasonId
-                            EstuaryFilterChip(
-                                selected = selected,
-                                onClick = { onSelectSeason(item.id, season.id) },
-                                label = season.name,
-                                containerColor = EstuaryColors.SurfaceSolid
-                            )
+                    val seasonsRowState = rememberLazyListState()
+                    HorizontalScrollRowContainer(
+                        state = seasonsRowState,
+                        arrowSize = 28.dp,
+                        horizontalInset = 2.dp,
+                        showArrowsWhenIdleOnDesktop = false,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        LazyRow(
+                            state = seasonsRowState,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(seasons, key = { it.id }) { season ->
+                                val selected = season.id == selectedSeasonId
+                                EstuaryFilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectSeason(item.id, season.id) },
+                                    label = season.name,
+                                    containerColor = EstuaryColors.SurfaceSolid
+                                )
+                            }
                         }
                     }
                 }
@@ -811,31 +824,43 @@ fun DetailScreen(
                         fontWeight = FontWeight.Bold,
                         color = EstuaryColors.TextPrimary
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(item.people.take(15)) { person ->
-                            Column(
-                                modifier = Modifier
-                                    .width(130.dp)
-                                    .background(EstuaryColors.Surface, RoundedCornerShape(8.dp))
-                                    .padding(10.dp)
-                            ) {
-                                Text(
-                                    text = person.name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = EstuaryColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (!person.role.isNullOrBlank()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
+                    val castRowState = rememberLazyListState()
+                    HorizontalScrollRowContainer(
+                        state = castRowState,
+                        arrowSize = 32.dp,
+                        horizontalInset = 4.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        LazyRow(
+                            state = castRowState,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(item.people.take(15)) { person ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(130.dp)
+                                        .background(EstuaryColors.Surface, RoundedCornerShape(8.dp))
+                                        .padding(10.dp)
+                                ) {
                                     Text(
-                                        text = person.role,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EstuaryColors.TextSecondary,
+                                        text = person.name,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = EstuaryColors.TextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (!person.role.isNullOrBlank()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = person.role,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EstuaryColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }

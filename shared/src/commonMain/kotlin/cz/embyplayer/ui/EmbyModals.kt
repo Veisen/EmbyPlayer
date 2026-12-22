@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
@@ -95,6 +96,8 @@ import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.EmbyMediaSource
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.AiAssistantUiState
+import cz.embyplayer.storage.DownloadStatus
+import cz.embyplayer.storage.OfflineDownloadItem
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -343,6 +346,10 @@ fun KodiContextMenuDialog(
     onToggleWatched: () -> Unit,
     onToggleFavorite: () -> Unit,
     onShowDetailedInfo: () -> Unit,
+    offlineDownload: OfflineDownloadItem? = null,
+    onStartDownload: (() -> Unit)? = null,
+    onCancelOrDeleteDownload: (() -> Unit)? = null,
+    onPlayOfflineDownload: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val firstFocus = remember { FocusRequester() }
@@ -521,6 +528,54 @@ fun KodiContextMenuDialog(
                         icon = Icons.Default.Info,
                         onClick = onShowDetailedInfo
                     )
+
+                    if (item.type.equals("Movie", ignoreCase = true) || item.type.equals("Episode", ignoreCase = true)) {
+                        when (offlineDownload?.status) {
+                            DownloadStatus.DOWNLOADING -> if (onCancelOrDeleteDownload != null) {
+                                val pct = (offlineDownload.progressFraction * 100).toInt()
+                                KodiContextMenuRow(
+                                    label = if (offlineDownload.totalBytes > 0L) "Stahuji $pct % (zrušit)" else "Stahuji… (zrušit)",
+                                    icon = Icons.Default.Download,
+                                    onClick = {
+                                        onCancelOrDeleteDownload()
+                                        onDismiss()
+                                    }
+                                )
+                            }
+                            DownloadStatus.COMPLETED -> {
+                                if (onPlayOfflineDownload != null) {
+                                    KodiContextMenuRow(
+                                        label = "Přehrát offline",
+                                        icon = Icons.Default.CheckCircle,
+                                        onClick = {
+                                            onPlayOfflineDownload()
+                                            onDismiss()
+                                        }
+                                    )
+                                }
+                                if (onCancelOrDeleteDownload != null) {
+                                    KodiContextMenuRow(
+                                        label = "Smazat stažené",
+                                        icon = Icons.Default.DeleteOutline,
+                                        onClick = {
+                                            onCancelOrDeleteDownload()
+                                            onDismiss()
+                                        }
+                                    )
+                                }
+                            }
+                            else -> if (onStartDownload != null) {
+                                KodiContextMenuRow(
+                                    label = "Stáhnout offline",
+                                    icon = Icons.Default.Download,
+                                    onClick = {
+                                        onStartDownload()
+                                        onDismiss()
+                                    }
+                                )
+                            }
+                        }
+                    }
 
                     HorizontalDivider(color = EstuaryColors.BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
 

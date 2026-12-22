@@ -84,20 +84,28 @@ fun main() = application {
             }
         }
     }
-    var desktopInputModeManager: InputModeManager? = null
-    var desktopDirectionalHandler: ((FocusDirection) -> Boolean)? = null
+    val focusBridge = remember {
+        object {
+            var inputModeManager: InputModeManager? = null
+            var directionalHandler: ((FocusDirection) -> Boolean)? = null
+            var isClosing: Boolean = false
+        }
+    }
+    fun shutdownAndExit() {
+        if (focusBridge.isClosing) return
+        focusBridge.isClosing = true
+        voiceSearchController.cancelVoiceSearch()
+        runBlocking {
+            withTimeoutOrNull(1500.milliseconds) {
+                viewModel.flushPlaybackStopForShutdown()
+            }
+        }
+        playerController.releaseResources()
+        exitApplication()
+    }
 
     Window(
-        onCloseRequest = {
-            voiceSearchController.cancelVoiceSearch()
-            runBlocking {
-                withTimeoutOrNull(1500.milliseconds) {
-                    viewModel.flushPlaybackStopForShutdown()
-                }
-            }
-            playerController.releaseResources()
-            exitApplication()
-        },
+        onCloseRequest = { shutdownAndExit() },
         state = windowState,
         title = "EmbyPlayer",
         icon = painterResource(Res.drawable.app_icon),
@@ -113,7 +121,7 @@ fun main() = application {
                         Key.Tab
                     )
                 ) {
-                    desktopInputModeManager?.requestInputMode(InputMode.Keyboard)
+                    focusBridge.inputModeManager?.requestInputMode(InputMode.Keyboard)
                 }
             }
             false
@@ -121,10 +129,10 @@ fun main() = application {
         onKeyEvent = { keyEvent ->
             if (keyEvent.type == KeyEventType.KeyDown) {
                 when (keyEvent.key) {
-                    Key.DirectionUp -> desktopDirectionalHandler?.invoke(FocusDirection.Up) ?: false
-                    Key.DirectionDown -> desktopDirectionalHandler?.invoke(FocusDirection.Down) ?: false
-                    Key.DirectionLeft -> desktopDirectionalHandler?.invoke(FocusDirection.Left) ?: false
-                    Key.DirectionRight -> desktopDirectionalHandler?.invoke(FocusDirection.Right) ?: false
+                    Key.DirectionUp -> focusBridge.directionalHandler?.invoke(FocusDirection.Up) ?: false
+                    Key.DirectionDown -> focusBridge.directionalHandler?.invoke(FocusDirection.Down) ?: false
+                    Key.DirectionLeft -> focusBridge.directionalHandler?.invoke(FocusDirection.Left) ?: false
+                    Key.DirectionRight -> focusBridge.directionalHandler?.invoke(FocusDirection.Right) ?: false
                     Key.F2 -> {
                         if (viewModel.uiState.value.session != null && viewModel.uiState.value.voiceSearchSupported) {
                             viewModel.startVoiceSearch()
@@ -162,8 +170,16 @@ fun main() = application {
             var toggleHeld = false
             val dispatcher = KeyEventDispatcher { e ->
                 val isForThisWindow = e.component === window ||
-                    (e.component != null && SwingUtilities.getWindowAncestor(e.component) === window)
+                    (e.component != null && SwingUtilities.getWindowAncestor(e.component) === window) ||
+                    window.isFocused ||
+                    window.isActive
                 if (!isForThisWindow) return@KeyEventDispatcher false
+                if (e.keyCode == AwtKeyEvent.VK_F4 && e.isAltDown) {
+                    if (e.id == AwtKeyEvent.KEY_PRESSED) {
+                        SwingUtilities.invokeLater { shutdownAndExit() }
+                    }
+                    return@KeyEventDispatcher true
+                }
                 val isToggleCombo = e.keyCode == AwtKeyEvent.VK_F11 ||
                     (e.keyCode == AwtKeyEvent.VK_ENTER && e.isAltDown)
                 if (!isToggleCombo) return@KeyEventDispatcher false
@@ -207,10 +223,10 @@ fun main() = application {
                 }
             },
             onFocusEnvironment = { _, imm ->
-                desktopInputModeManager = imm
+                focusBridge.inputModeManager = imm
             },
             onRegisterDirectionalHandler = { handler ->
-                desktopDirectionalHandler = handler
+                focusBridge.directionalHandler = handler
             }
         )
     }

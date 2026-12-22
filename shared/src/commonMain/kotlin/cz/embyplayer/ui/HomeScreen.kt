@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -520,10 +521,18 @@ fun HomeScreen(
                         fontSize = if (isCompactWidth || isCompactHeight) 12.sp else 14.sp,
                         fontWeight = FontWeight.Medium
                     )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    val chipRowState = rememberLazyListState()
+                    HorizontalScrollRowContainer(
+                        state = chipRowState,
+                        arrowSize = 28.dp,
+                        horizontalInset = 2.dp,
                         modifier = Modifier.weight(1f)
                     ) {
+                        LazyRow(
+                            state = chipRowState,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                         itemsIndexed(headerChips, key = { _, chip -> chip.id }) { idx, chip ->
                             var chipFocused by remember { mutableStateOf(false) }
                             val req = chipRequesters[idx]
@@ -579,6 +588,7 @@ fun HomeScreen(
                             }
                         }
                     }
+                    }
                 }
             }
 
@@ -606,12 +616,16 @@ fun HomeScreen(
                             modifier = Modifier.padding(horizontal = 20.dp)
                         )
 
-                        LazyRow(
+                        HorizontalScrollRowContainer(
                             state = rowListState,
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            LazyRow(
+                                state = rowListState,
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                             itemsIndexed(section.items, key = { _, item -> "${section.id}-${item.id}" }) { itemIndex, item ->
                                 val imageUrl = remember(session.serverUrl, session.userId, item.id) {
                                     apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 360)
@@ -662,6 +676,7 @@ fun HomeScreen(
                                     modifier = tileMod
                                 )
                             }
+                        }
                         }
                     }
                 }

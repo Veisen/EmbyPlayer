@@ -366,28 +366,35 @@ fun SidebarCategoryPreviewPane(
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
 
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    val actionsRowState = rememberLazyListState()
+                    HorizontalScrollRowContainer(
+                        state = actionsRowState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .revealTopOnFocus(previewListState, consumeUpWhileScrolled = false)
                     ) {
-                        itemsIndexed(cards, key = { _, c -> c.id }) { idx, card ->
-                            HomePreviewActionTile(
-                                card = card,
-                                tileWidth = tileWidth,
-                                modifier = Modifier
-                                    .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
-                                    .onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && idx == 0) {
-                                            onExitLeftToSidebar()
-                                            true
-                                        } else {
-                                            false
+                        LazyRow(
+                            state = actionsRowState,
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            itemsIndexed(cards, key = { _, c -> c.id }) { idx, card ->
+                                HomePreviewActionTile(
+                                    card = card,
+                                    tileWidth = tileWidth,
+                                    modifier = Modifier
+                                        .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && idx == 0) {
+                                                onExitLeftToSidebar()
+                                                true
+                                            } else {
+                                                false
+                                            }
                                         }
-                                    }
-                            )
+                                )
+                            }
                         }
                     }
                 }
@@ -407,31 +414,38 @@ fun SidebarCategoryPreviewPane(
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.padding(horizontal = 20.dp)
                         )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        val suggestedRowState = rememberLazyListState()
+                        HorizontalScrollRowContainer(
+                            state = suggestedRowState,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            itemsIndexed(suggestedItems.take(12), key = { _, item -> "preview-${target}-${item.id}" }) { idx, item ->
-                                val imageUrl = remember(session.serverUrl, session.userId, item.id) {
-                                    apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 420)
-                                }
-                                KodiHomeTile(
-                                    item = item,
-                                    imageUrl = imageUrl,
-                                    tileWidth = mediaTileWidth,
-                                    onClick = { onItemClick(item) },
-                                    onContextMenu = { onItemContextMenu(item) },
-                                    onFocus = { onItemFocus(item) },
-                                    modifier = Modifier.onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && idx == 0) {
-                                            onExitLeftToSidebar()
-                                            true
-                                        } else {
-                                            false
-                                        }
+                            LazyRow(
+                                state = suggestedRowState,
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                itemsIndexed(suggestedItems.take(12), key = { _, item -> "preview-${target}-${item.id}" }) { idx, item ->
+                                    val imageUrl = remember(session.serverUrl, session.userId, item.id) {
+                                        apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 420)
                                     }
-                                )
+                                    KodiHomeTile(
+                                        item = item,
+                                        imageUrl = imageUrl,
+                                        tileWidth = mediaTileWidth,
+                                        onClick = { onItemClick(item) },
+                                        onContextMenu = { onItemContextMenu(item) },
+                                        onFocus = { onItemFocus(item) },
+                                        modifier = Modifier.onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && idx == 0) {
+                                                onExitLeftToSidebar()
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
