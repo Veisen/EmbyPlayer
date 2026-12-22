@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,6 +73,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import cz.embyplayer.model.EmbyItem
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -158,69 +161,90 @@ fun Modifier.kodiItemInteraction(
     onContextMenu: () -> Unit
 ): Modifier {
     val isTv = LocalIsTv.current
+    val scope = rememberCoroutineScope()
     var longPressConsumed by remember { mutableStateOf(false) }
-    var repeatCount by remember { mutableIntStateOf(0) }
+    var isEnterHeld by remember { mutableStateOf(false) }
+    var holdJob by remember { mutableStateOf<Job?>(null) }
     val latestOnClick by rememberUpdatedState(onClick)
     val latestOnContextMenu by rememberUpdatedState(onContextMenu)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            holdJob?.cancel()
+            holdJob = null
+        }
+    }
 
     return this
         .onFocusChanged { state ->
             if (!state.isFocused && !state.hasFocus) {
-                repeatCount = 0
+                holdJob?.cancel()
+                holdJob = null
+                isEnterHeld = false
                 longPressConsumed = false
             }
         }
         .then(
             if (!isTv) {
-                Modifier.pointerInput(Unit) {
-                    val maxSlop = (viewConfiguration.touchSlop * 0.8f).coerceAtLeast(8f)
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (currentEvent.buttons.isSecondaryPressed) {
-                            currentEvent.changes.forEach { it.consume() }
-                            ContextMenuGuard.clear()
-                            latestOnContextMenu()
-                            return@awaitEachGesture
-                        }
-                        if (down.type != PointerType.Touch || down.isConsumed) {
-                            return@awaitEachGesture
-                        }
-                        val pointerId = down.id
-                        val startPos = down.position
-                        var aborted = false
-                        // Watch on Initial pass so combinedClickable's Main-pass down.consume()
-                        // does not immediately abort the gesture, while still blocking fling-stop
-                        // and scrolling (ancestor consumption, movement > maxSlop, or multi-touch).
-                        val waitResult = withTimeoutOrNull(650L) {
+                Modifier
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == pointerId }
-                                if (change == null || !change.pressed || change.isConsumed ||
-                                    event.changes.count { it.pressed } > 1 ||
-                                    (change.position - startPos).getDistance() > maxSlop
-                                ) {
-                                    aborted = true
-                                    return@withTimeoutOrNull true
+                                if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                    event.changes.forEach { it.consume() }
+                                    ContextMenuGuard.clear()
+                                    latestOnContextMenu()
                                 }
-                            }
-                        }
-                        if (!aborted && waitResult == null) {
-                            longPressConsumed = true
-                            ContextMenuGuard.clear()
-                            latestOnContextMenu()
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                    change.consume()
-                                    if (!change.pressed) break
-                                }
-                            } finally {
-                                longPressConsumed = false
                             }
                         }
                     }
-                }
+                    .pointerInput(Unit) {
+                        val maxSlop = (viewConfiguration.touchSlop * 0.8f).coerceAtLeast(8f)
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (currentEvent.buttons.isSecondaryPressed) {
+                                return@awaitEachGesture
+                            }
+                            if (down.isConsumed || (down.type != PointerType.Touch && down.type != PointerType.Mouse)) {
+                                return@awaitEachGesture
+                            }
+                            val pointerId = down.id
+                            val startPos = down.position
+                            var aborted = false
+                            // Watch on Initial pass so combinedClickable's Main-pass down.consume()
+                            // does not immediately abort the gesture, while still blocking fling-stop
+                            // and scrolling (ancestor consumption, movement > maxSlop, or multi-touch).
+                            val waitResult = withTimeoutOrNull(650L) {
+                                while (true) {
+                                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == pointerId }
+                                    if (change == null || !change.pressed || change.isConsumed ||
+                                        event.changes.count { it.pressed } > 1 ||
+                                        (change.position - startPos).getDistance() > maxSlop
+                                    ) {
+                                        aborted = true
+                                        return@withTimeoutOrNull true
+                                    }
+                                }
+                            }
+                            if (!aborted && waitResult == null) {
+                                longPressConsumed = true
+                                ContextMenuGuard.clear()
+                                latestOnContextMenu()
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                        change.consume()
+                                        if (!change.pressed) break
+                                    }
+                                } finally {
+                                    longPressConsumed = false
+                                }
+                            }
+                        }
+                    }
             } else {
                 Modifier
             }
@@ -236,14 +260,20 @@ fun Modifier.kodiItemInteraction(
                             true
                         }
                         Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
-                            repeatCount++
-                            if (!longPressConsumed && repeatCount >= 5) {
-                                longPressConsumed = true
-                                ContextMenuGuard.markOpenedByLongPress()
-                                latestOnContextMenu()
+                            if (longPressConsumed || isEnterHeld) {
                                 true
                             } else {
-                                longPressConsumed
+                                isEnterHeld = true
+                                holdJob?.cancel()
+                                holdJob = scope.launch {
+                                    delay(550L)
+                                    if (isEnterHeld && !longPressConsumed) {
+                                        longPressConsumed = true
+                                        ContextMenuGuard.markOpenedByLongPress()
+                                        latestOnContextMenu()
+                                    }
+                                }
+                                true
                             }
                         }
                         else -> false
@@ -251,10 +281,16 @@ fun Modifier.kodiItemInteraction(
                 }
                 KeyEventType.KeyUp -> {
                     if (key == Key.Enter || key == Key.NumPadEnter || key == Key.DirectionCenter) {
-                        repeatCount = 0
+                        holdJob?.cancel()
+                        holdJob = null
+                        val wasHeld = isEnterHeld
+                        isEnterHeld = false
                         if (longPressConsumed) {
                             longPressConsumed = false
                             ContextMenuGuard.clear()
+                            true
+                        } else if (wasHeld) {
+                            latestOnClick()
                             true
                         } else {
                             false
