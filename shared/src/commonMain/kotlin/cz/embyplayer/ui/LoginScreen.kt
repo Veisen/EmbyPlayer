@@ -444,7 +444,8 @@ fun LoginScreen(
                         onNext = { passwordFocusRequester.requestFocus() }
                     ),
                     focusRequester = usernameFocusRequester,
-                    onSubmitFromKeyboard = { runCatching { passwordFocusRequester.requestFocus() } },
+                    focusAfterConfirm = passwordFocusRequester,
+                    onSubmitFromKeyboard = { },
                     modifier = Modifier.fillMaxWidth()
                 )
 
