@@ -1,0 +1,13 @@
+package cz.embyplayer.emby
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class DiscoveredEmbyServer(
+    @SerialName("Address") val address: String,
+    @SerialName("Id") val id: String = "",
+    @SerialName("Name") val name: String = "Emby Server"
+)
+
+expect suspend fun discoverLocalEmbyServers(timeoutMs: Long = 1800L): List<DiscoveredEmbyServer>

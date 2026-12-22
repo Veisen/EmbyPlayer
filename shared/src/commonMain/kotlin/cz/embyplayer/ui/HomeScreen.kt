@@ -1,0 +1,528 @@
+package cz.embyplayer.ui
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.model.EmbyItem
+import cz.embyplayer.model.ServerSession
+import cz.embyplayer.state.HomeSection
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+
+private class HomeNavCursor {
+    var activeSecIdx: Int = 0
+    var activeColIdx: Int = 0
+    var activeItemId: String? = null
+    var preferredCenterX: Float? = null
+    var suppressCenterXCapture: Boolean = false
+    var lastKeyTimeMs: Long = 0L
+    var navJob: Job? = null
+    var backdropJob: Job? = null
+}
+
+@Composable
+fun HomeScreen(
+    session: ServerSession,
+    apiClient: EmbyApiClient,
+    sections: List<HomeSection>,
+    isLoading: Boolean,
+    isCompactWidth: Boolean,
+    firstTileFocusRequester: FocusRequester,
+    emptyText: String = "V knihovně zatím nejsou žádné položky.",
+    onItemClick: (EmbyItem) -> Unit,
+    onItemContextMenu: (EmbyItem) -> Unit = {},
+    onItemFocus: (EmbyItem) -> Unit,
+    onExitLeftToSidebar: () -> Unit = {},
+    onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {},
+    onRefresh: () -> Unit
+) {
+    if (isLoading && sections.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = EstuaryColors.AccentBright)
+        }
+        return
+    }
+
+    if (sections.isEmpty()) {
+        val refreshFocusRequester = remember { FocusRequester() }
+        DisposableEffect(emptyText) {
+            onRegisterRecoverFocus { runCatching { refreshFocusRequester.requestFocus() }.isSuccess }
+            onDispose { onRegisterRecoverFocus(null) }
+        }
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = emptyText,
+                    color = EstuaryColors.TextSecondary
+                )
+                EstuaryActionButton(
+                    text = "Obnovit",
+                    onClick = onRefresh,
+                    modifier = Modifier
+                        .focusRequester(refreshFocusRequester)
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                onExitLeftToSidebar()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                )
+            }
+        }
+        return
+    }
+
+    val verticalListState = remember { LazyListState() }
+    val rowListStates = remember { mutableMapOf<String, LazyListState>() }
+    val allRowRequesters = remember { mutableMapOf<String, MutableMap<Int, FocusRequester>>() }
+    val lastColBySectionId = remember { mutableMapOf<String, Int>() }
+    val cursor = remember { HomeNavCursor() }
+    val coroutineScope = rememberCoroutineScope()
+
+    fun rowStateFor(sectionId: String): LazyListState =
+        rowListStates.getOrPut(sectionId) { LazyListState() }
+
+    fun reqMapFor(sectionId: String): MutableMap<Int, FocusRequester> =
+        allRowRequesters.getOrPut(sectionId) { mutableMapOf() }
+
+    LaunchedEffect(sections) {
+        val validIds = sections.map { it.id }.toSet()
+        rowListStates.keys.retainAll(validIds)
+        allRowRequesters.keys.retainAll(validIds)
+        lastColBySectionId.keys.retainAll(validIds)
+
+        val clampedSec = cursor.activeSecIdx.coerceIn(0, sections.lastIndex)
+        cursor.activeSecIdx = clampedSec
+        val sec = sections[clampedSec]
+        val matchingIdx = cursor.activeItemId?.let { id -> sec.items.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }
+        cursor.activeColIdx = (matchingIdx ?: cursor.activeColIdx).coerceIn(0, sec.items.lastIndex)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            cursor.navJob?.cancel()
+            cursor.backdropJob?.cancel()
+        }
+    }
+
+    suspend fun ensureItemVisibleInLazyList(
+        listState: LazyListState,
+        itemIndex: Int,
+        marginPx: Int,
+        smooth: Boolean
+    ) {
+        val info = listState.layoutInfo
+        val vStart = info.viewportStartOffset + info.beforeContentPadding + marginPx
+        val vEnd = info.viewportEndOffset - info.afterContentPadding - marginPx
+        val vis = info.visibleItemsInfo.firstOrNull { it.index == itemIndex }
+        if (vis != null) {
+            val delta = when {
+                vis.offset < vStart -> (vis.offset - vStart).toFloat()
+                vis.offset + vis.size > vEnd -> (vis.offset + vis.size - vEnd).toFloat()
+                else -> 0f
+            }
+            if (abs(delta) > 1.5f) {
+                if (smooth) {
+                    listState.animateScrollBy(
+                        delta,
+                        animationSpec = tween(durationMillis = 85, easing = FastOutSlowInEasing)
+                    )
+                } else {
+                    listState.scrollBy(delta)
+                }
+            }
+        } else {
+            val firstVis = info.visibleItemsInfo.firstOrNull()?.index ?: 0
+            if (itemIndex <= firstVis) {
+                listState.scrollToItem(itemIndex, -marginPx.coerceAtLeast(0))
+            } else {
+                val itemSize = (info.visibleItemsInfo.firstOrNull()?.size ?: 240).coerceAtLeast(1)
+                val viewportSize = (vEnd - vStart).coerceAtLeast(itemSize)
+                val visibleCount = (viewportSize / itemSize).coerceAtLeast(1)
+                val targetFirst = (itemIndex - visibleCount + 1).coerceAtLeast(0)
+                listState.scrollToItem(targetFirst, 0)
+                val afterInfo = listState.layoutInfo
+                val afterEnd = afterInfo.viewportEndOffset - afterInfo.afterContentPadding - marginPx
+                val afterItem = afterInfo.visibleItemsInfo.firstOrNull { it.index == itemIndex }
+                if (afterItem != null && afterItem.offset + afterItem.size > afterEnd) {
+                    listState.scrollBy((afterItem.offset + afterItem.size - afterEnd).toFloat())
+                }
+            }
+        }
+    }
+
+    fun isItemComfortableInViewport(listState: LazyListState, itemIndex: Int, marginPx: Int = 8): Boolean {
+        val info = listState.layoutInfo
+        val vStart = info.viewportStartOffset + info.beforeContentPadding + marginPx
+        val vEnd = info.viewportEndOffset - info.afterContentPadding - marginPx
+        val vis = info.visibleItemsInfo.firstOrNull { it.index == itemIndex } ?: return false
+        return vis.offset >= vStart && (vis.offset + vis.size) <= vEnd
+    }
+
+    fun predictedCenterXAfterVisible(rowState: LazyListState, itemIndex: Int, marginPx: Int = 20): Float? {
+        val info = rowState.layoutInfo
+        val vStart = info.viewportStartOffset + info.beforeContentPadding + marginPx
+        val vEnd = info.viewportEndOffset - info.afterContentPadding - marginPx
+        val vis = info.visibleItemsInfo.firstOrNull { it.index == itemIndex }
+        if (vis != null) {
+            return when {
+                vis.offset < vStart -> vStart + vis.size / 2f
+                vis.offset + vis.size > vEnd -> (vEnd - vis.size / 2f).coerceAtLeast(vStart + vis.size / 2f)
+                else -> vis.offset + vis.size / 2f
+            }
+        }
+        val avgSize = info.visibleItemsInfo.firstOrNull()?.size ?: return null
+        val firstVis = info.visibleItemsInfo.firstOrNull()?.index ?: 0
+        return if (itemIndex <= firstVis) {
+            vStart + avgSize / 2f
+        } else {
+            (vEnd - avgSize / 2f).coerceAtLeast(vStart + avgSize / 2f)
+        }
+    }
+
+    fun pickVisibleColumnClosestToCenterX(rowState: LazyListState, targetSection: HomeSection): Int? {
+        val info = rowState.layoutInfo
+        val visible = info.visibleItemsInfo
+        if (visible.isEmpty()) return null
+        val targetX = cursor.preferredCenterX
+        if (targetX == null) {
+            return (lastColBySectionId[targetSection.id] ?: visible.first().index)
+                .coerceIn(0, targetSection.items.lastIndex)
+        }
+        val vStart = info.viewportStartOffset + info.beforeContentPadding + 4
+        val vEnd = info.viewportEndOffset - info.afterContentPadding - 4
+        val comfortable = visible.filter { it.offset >= vStart && (it.offset + it.size) <= vEnd }
+        val pool = comfortable.ifEmpty { visible }
+        val best = pool.minByOrNull { abs((it.offset + it.size / 2f) - targetX) } ?: return null
+        return best.index.coerceIn(0, targetSection.items.lastIndex)
+    }
+
+    fun focusTarget(
+        targetSec: Int,
+        targetItemIdx: Int?,
+        isRapidHold: Boolean,
+        preservePreferredCenterX: Boolean
+    ) {
+        if (sections.isEmpty()) return
+        val clampedSec = targetSec.coerceIn(0, sections.lastIndex)
+        val targetSection = sections[clampedSec]
+        if (targetSection.items.isEmpty()) return
+
+        val rowState = rowStateFor(targetSection.id)
+        val reqMap = reqMapFor(targetSection.id)
+
+        val resolvedIdx = targetItemIdx?.coerceIn(0, targetSection.items.lastIndex)
+            ?: pickVisibleColumnClosestToCenterX(rowState, targetSection)
+
+        if (resolvedIdx != null) {
+            cursor.activeSecIdx = clampedSec
+            cursor.activeColIdx = resolvedIdx
+            cursor.activeItemId = targetSection.items[resolvedIdx].id
+            lastColBySectionId[targetSection.id] = resolvedIdx
+            cursor.suppressCenterXCapture = preservePreferredCenterX
+
+            if (!preservePreferredCenterX) {
+                predictedCenterXAfterVisible(rowState, resolvedIdx, marginPx = 20)?.let {
+                    cursor.preferredCenterX = it
+                }
+            }
+
+            // Move focus SYNCHRONOUSLY first whenever the target requester is already composed
+            // so D-pad highlight responds in 0 ms without waiting for scroll animations.
+            val req = reqMap[resolvedIdx]
+            val focusedSynchronously = req != null && runCatching { req.requestFocus() }.isSuccess
+
+            val needVerticalScroll = !isItemComfortableInViewport(verticalListState, clampedSec, marginPx = 4)
+            val needHorizontalScroll = !preservePreferredCenterX &&
+                !isItemComfortableInViewport(rowState, resolvedIdx, marginPx = 12)
+
+            if (focusedSynchronously && !needVerticalScroll && !needHorizontalScroll) {
+                cursor.suppressCenterXCapture = false
+                return
+            }
+
+            cursor.navJob?.cancel()
+            cursor.navJob = coroutineScope.launch {
+                val smooth = !isRapidHold
+                if (needVerticalScroll) {
+                    ensureItemVisibleInLazyList(verticalListState, clampedSec, marginPx = 10, smooth = smooth)
+                }
+                if (needHorizontalScroll) {
+                    ensureItemVisibleInLazyList(rowState, resolvedIdx, marginPx = 20, smooth = smooth)
+                    val visAfter = rowState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == resolvedIdx }
+                    if (visAfter != null) {
+                        cursor.preferredCenterX = visAfter.offset + visAfter.size / 2f
+                    }
+                }
+                if (!focusedSynchronously) {
+                    repeat(5) {
+                        withFrameNanos { }
+                        if (cursor.activeSecIdx != clampedSec || cursor.activeColIdx != resolvedIdx) return@launch
+                        val lazyReq = reqMap[resolvedIdx]
+                        if (lazyReq != null && runCatching { lazyReq.requestFocus() }.isSuccess) {
+                            cursor.suppressCenterXCapture = false
+                            return@launch
+                        }
+                    }
+                }
+                cursor.suppressCenterXCapture = false
+            }
+        } else {
+            // Target row was off-screen vertically and not laid out yet: scroll vertically first,
+            // then pick the comfortable tile in that row closest to preferredCenterX (no horizontal drift).
+            cursor.activeSecIdx = clampedSec
+            cursor.suppressCenterXCapture = true
+            cursor.navJob?.cancel()
+            cursor.navJob = coroutineScope.launch {
+                val smooth = !isRapidHold
+                ensureItemVisibleInLazyList(verticalListState, clampedSec, marginPx = 10, smooth = smooth)
+                var chosenIdx: Int? = null
+                repeat(5) {
+                    withFrameNanos { }
+                    if (cursor.activeSecIdx != clampedSec) return@launch
+                    chosenIdx = pickVisibleColumnClosestToCenterX(rowState, targetSection)
+                    if (chosenIdx != null) return@repeat
+                }
+                val finalIdx = (chosenIdx ?: lastColBySectionId[targetSection.id] ?: 0)
+                    .coerceIn(0, targetSection.items.lastIndex)
+                cursor.activeColIdx = finalIdx
+                cursor.activeItemId = targetSection.items[finalIdx].id
+                lastColBySectionId[targetSection.id] = finalIdx
+                repeat(4) {
+                    if (cursor.activeSecIdx != clampedSec) return@launch
+                    val lazyReq = reqMap[finalIdx]
+                    if (lazyReq != null && runCatching { lazyReq.requestFocus() }.isSuccess) {
+                        cursor.suppressCenterXCapture = false
+                        return@launch
+                    }
+                    withFrameNanos { }
+                }
+                cursor.suppressCenterXCapture = false
+            }
+        }
+    }
+
+    DisposableEffect(sections.firstOrNull()?.id) {
+        onRegisterRecoverFocus {
+            val secIdx = cursor.activeSecIdx.coerceIn(0, sections.lastIndex)
+            val sec = sections[secIdx]
+            val itemIdx = cursor.activeColIdx.coerceIn(0, sec.items.lastIndex)
+            val reqMap = reqMapFor(sec.id)
+            val req = reqMap[itemIdx] ?: reqMap.values.firstOrNull()
+            (req != null && runCatching { req.requestFocus() }.isSuccess) ||
+                runCatching { firstTileFocusRequester.requestFocus() }.isSuccess
+        }
+        onDispose { onRegisterRecoverFocus(null) }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { keyEvent ->
+                val k = keyEvent.key
+                val isDirectional = k == Key.DirectionUp ||
+                    k == Key.DirectionDown ||
+                    k == Key.DirectionLeft ||
+                    k == Key.DirectionRight
+                if (!isDirectional) return@onPreviewKeyEvent false
+
+                if (keyEvent.type == KeyEventType.KeyUp) {
+                    return@onPreviewKeyEvent true
+                }
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+
+                val now = Clock.System.now().toEpochMilliseconds()
+                val isRapid = (now - cursor.lastKeyTimeMs) < 160L
+                cursor.lastKeyTimeMs = now
+
+                val curSec = cursor.activeSecIdx.coerceIn(0, sections.lastIndex)
+                val curCol = cursor.activeColIdx.coerceIn(0, sections[curSec].items.lastIndex)
+
+                when (k) {
+                    Key.DirectionUp -> {
+                        if (curSec > 0) {
+                            focusTarget(
+                                targetSec = curSec - 1,
+                                targetItemIdx = null,
+                                isRapidHold = isRapid,
+                                preservePreferredCenterX = true
+                            )
+                        }
+                        true
+                    }
+                    Key.DirectionDown -> {
+                        if (curSec < sections.lastIndex) {
+                            focusTarget(
+                                targetSec = curSec + 1,
+                                targetItemIdx = null,
+                                isRapidHold = isRapid,
+                                preservePreferredCenterX = true
+                            )
+                        }
+                        true
+                    }
+                    Key.DirectionLeft -> {
+                        if (curCol <= 0) {
+                            onExitLeftToSidebar()
+                        } else {
+                            focusTarget(
+                                targetSec = curSec,
+                                targetItemIdx = curCol - 1,
+                                isRapidHold = isRapid,
+                                preservePreferredCenterX = false
+                            )
+                        }
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        if (curCol < sections[curSec].items.lastIndex) {
+                            focusTarget(
+                                targetSec = curSec,
+                                targetItemIdx = curCol + 1,
+                                isRapidHold = isRapid,
+                                preservePreferredCenterX = false
+                            )
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+    ) {
+        val isCompactHeight = maxHeight < 500.dp
+        val tileWidth = when {
+            isCompactWidth -> 176.dp
+            isCompactHeight -> 182.dp
+            else -> 228.dp
+        }
+        val sectionSpacing = if (isCompactWidth || isCompactHeight) 12.dp else 20.dp
+
+        LazyColumn(
+            state = verticalListState,
+            contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(sectionSpacing),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            itemsIndexed(sections, key = { _, sec -> sec.id }) { secIndex, section ->
+                val rowListState = rowStateFor(section.id)
+                val rowItemRequesters = reqMapFor(section.id)
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
+                ) {
+                    Text(
+                        text = section.title,
+                        color = Color.White,
+                        fontSize = if (isCompactWidth || isCompactHeight) 15.sp else 19.sp,
+                        fontWeight = FontWeight.Normal,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+
+                    LazyRow(
+                        state = rowListState,
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(section.items, key = { _, item -> "${section.id}-${item.id}" }) { itemIndex, item ->
+                            val imageUrl = remember(session.serverUrl, session.userId, item.id) {
+                                apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 420)
+                            }
+                            val itemReq = remember(section.id, item.id) { FocusRequester() }
+                            DisposableEffect(section.id, itemIndex, itemReq) {
+                                rowItemRequesters[itemIndex] = itemReq
+                                onDispose {
+                                    if (rowItemRequesters[itemIndex] === itemReq) {
+                                        rowItemRequesters.remove(itemIndex)
+                                    }
+                                }
+                            }
+                            val tileMod = Modifier
+                                .focusRequester(itemReq)
+                                .let { m ->
+                                    if (secIndex == 0 && itemIndex == 0) {
+                                        m.focusRequester(firstTileFocusRequester)
+                                    } else {
+                                        m
+                                    }
+                                }
+
+                            KodiHomeTile(
+                                item = item,
+                                imageUrl = imageUrl,
+                                tileWidth = tileWidth,
+                                onClick = { onItemClick(item) },
+                                onContextMenu = { onItemContextMenu(item) },
+                                onFocus = {
+                                    cursor.activeSecIdx = secIndex
+                                    cursor.activeColIdx = itemIndex
+                                    cursor.activeItemId = item.id
+                                    lastColBySectionId[section.id] = itemIndex
+                                    if (!cursor.suppressCenterXCapture) {
+                                        val vis = rowListState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == itemIndex }
+                                        if (vis != null) {
+                                            cursor.preferredCenterX = vis.offset + vis.size / 2f
+                                        }
+                                    }
+                                    cursor.backdropJob?.cancel()
+                                    cursor.backdropJob = coroutineScope.launch {
+                                        delay(160.milliseconds)
+                                        onItemFocus(item)
+                                    }
+                                },
+                                modifier = tileMod
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
