@@ -173,7 +173,7 @@ fun Modifier.kodiItemInteraction(
         .then(
             if (!isTv) {
                 Modifier.pointerInput(Unit) {
-                    val maxSlop = (viewConfiguration.touchSlop * 0.6f).coerceAtLeast(6f)
+                    val maxSlop = (viewConfiguration.touchSlop * 0.8f).coerceAtLeast(8f)
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         if (currentEvent.buttons.isSecondaryPressed) {
@@ -188,13 +188,15 @@ fun Modifier.kodiItemInteraction(
                         val pointerId = down.id
                         val startPos = down.position
                         var aborted = false
-                        // Require a deliberate 750ms still hold so slow scrolling or stopping a fling
-                        // on tablets/phones never accidentally opens the context menu.
-                        val waitResult = withTimeoutOrNull(750L) {
+                        // Watch on Initial pass so combinedClickable's Main-pass down.consume()
+                        // does not immediately abort the gesture, while still blocking fling-stop
+                        // and scrolling (ancestor consumption, movement > maxSlop, or multi-touch).
+                        val waitResult = withTimeoutOrNull(650L) {
                             while (true) {
-                                val event = awaitPointerEvent(pass = PointerEventPass.Main)
+                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                                 val change = event.changes.firstOrNull { it.id == pointerId }
                                 if (change == null || !change.pressed || change.isConsumed ||
+                                    event.changes.count { it.pressed } > 1 ||
                                     (change.position - startPos).getDistance() > maxSlop
                                 ) {
                                     aborted = true

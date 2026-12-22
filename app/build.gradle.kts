@@ -1,7 +1,44 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
 }
+
+val keystorePropsContent = providers.fileContents(
+    rootProject.layout.projectDirectory.file("keystore.properties")
+).asText.orNull
+
+val keystoreProperties = Properties().apply {
+    if (!keystorePropsContent.isNullOrBlank()) {
+        keystorePropsContent.reader().use { load(it) }
+    }
+}
+
+val releaseStoreFilePath: String? =
+    providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty("storeFile")?.trim()?.takeIf { it.isNotBlank() }
+val releaseStorePassword: String? =
+    providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty("storePassword")?.trim()?.takeIf { it.isNotBlank() }
+val releaseKeyAlias: String? =
+    providers.environmentVariable("ANDROID_KEY_ALIAS").orNull?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty("keyAlias")?.trim()?.takeIf { it.isNotBlank() }
+val releaseKeyPassword: String? =
+    providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty("keyPassword")?.trim()?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile: File? = releaseStoreFilePath?.let { path ->
+    val candidate = File(path)
+    if (candidate.isAbsolute) candidate else rootProject.file(path)
+}
+val hasReleaseSigning =
+    releaseStoreFile != null &&
+        releaseStoreFile.isFile &&
+        releaseStorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
 
 android {
     namespace = "cz.embyplayer"
@@ -25,8 +62,22 @@ android {
 
     useLibrary("android.car")
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
