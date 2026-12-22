@@ -966,6 +966,68 @@ fun EstuaryPlayerScreen(
                                     .focusProperties { canFocus = false }
                             )
                         }
+
+                        // Floating scrub preview card above seek bar while dragging
+                        if (draggingFraction != null && item != null) {
+                            val scrubChapIdx = currentChapterIdx
+                            val scrubChap = currentChapter
+                            val scrubThumbUrl = if (session != null && apiClient != null && scrubChap != null && scrubChapIdx >= 0) {
+                                apiClient.chapterImageUrl(session, item.id, scrubChapIdx, scrubChap.imageTag, maxWidth = 320)
+                            } else if (session != null && apiClient != null) {
+                                apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 320)
+                            } else {
+                                null
+                            }
+                            Surface(
+                                color = EstuaryColors.SidebarBackground.copy(alpha = 0.96f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, EstuaryColors.AccentBright.copy(alpha = 0.8f)),
+                                shadowElevation = 10.dp,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(top = 4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (scrubThumbUrl != null) {
+                                        AsyncImage(
+                                            model = scrubThumbUrl,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .width(112.dp)
+                                                .height(63.dp)
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(EstuaryColors.SurfaceElevated)
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = formatDurationMs(displayedPosMs),
+                                            color = EstuaryColors.AccentBright,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        val scrubName = scrubChap?.name
+                                        if (!scrubName.isNullOrBlank()) {
+                                            Text(
+                                                text = scrubName,
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

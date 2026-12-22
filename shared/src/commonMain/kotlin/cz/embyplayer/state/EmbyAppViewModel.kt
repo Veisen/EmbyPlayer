@@ -1038,6 +1038,8 @@ class EmbyAppViewModel(
         )
     }
 
+    private var hasAttemptedEndpointFailover = false
+
     fun loadHome() {
         val session = _uiState.value.session ?: return
         val cacheKey = homeCacheKey(session)
@@ -1064,6 +1066,7 @@ class EmbyAppViewModel(
                 val libs = apiClient.getLibraries(session)
                 val resume = runCatching { apiClient.getResumeItems(session) }.getOrDefault(emptyList())
                 val nextUp = runCatching { apiClient.getNextUp(session) }.getOrDefault(emptyList())
+                val playlists = runCatching { apiClient.getPlaylists(session) }.getOrDefault(emptyList())
 
                 val sections = buildList {
                     if (resume.isNotEmpty()) {
@@ -1071,6 +1074,9 @@ class EmbyAppViewModel(
                     }
                     if (nextUp.isNotEmpty()) {
                         add(HomeSection("nextup", "Další epizody (Next Up)", nextUp, isLandscape = true))
+                    }
+                    if (playlists.isNotEmpty()) {
+                        add(HomeSection("playlists", "Playlisty", playlists, isLandscape = false))
                     }
                     libs.filter { it.collectionType in setOf("movies", "tvshows", "music", null) }
                         .take(5)
@@ -1099,6 +1105,7 @@ class EmbyAppViewModel(
                 val stats = cacheStorage.getCacheStats()
                 Triple(libs, sections, stats)
             }.onSuccess { (libs, sections, stats) ->
+                hasAttemptedEndpointFailover = false
                 val initialFocus = sections.firstOrNull()?.items?.firstOrNull()
                 _uiState.update { state ->
                     state.copy(
@@ -1110,6 +1117,29 @@ class EmbyAppViewModel(
                     )
                 }
             }.onFailure { err ->
+                // Automatic LAN <-> Remote failover on connection failure (e.g., Wi-Fi -> mobile data)
+                val hasBoth = session.effectiveLocalUrl().isNotBlank() && session.hasRemoteServer()
+                if (hasBoth && !hasAttemptedEndpointFailover) {
+                    hasAttemptedEndpointFailover = true
+                    val tryRemote = !session.isUsingRemoteUrl
+                    val altUrl = if (tryRemote) session.remoteServerUrl.trim().trimEnd('/') else session.effectiveLocalUrl()
+                    val altOk = runCatching {
+                        apiClient.testServer(
+                            rawUrl = altUrl,
+                            remoteAuthHeaderName = session.remoteAuthHeaderName,
+                            remoteAuthToken = if (tryRemote) session.remoteAuthToken else "",
+                            timeoutMs = 3_500L
+                        )
+                    }.isSuccess
+                    if (altOk) {
+                        val switched = session.copy(serverUrl = altUrl, isUsingRemoteUrl = tryRemote)
+                        RemoteAuthHeaderStore.updateForSession(switched)
+                        storage.saveSession(switched)
+                        _uiState.update { it.copy(session = switched, isHomeLoading = false) }
+                        loadHome()
+                        return@launch
+                    }
+                }
                 _uiState.update { state ->
                     state.copy(
                         isHomeLoading = false,
@@ -1613,8 +1643,10 @@ class EmbyAppViewModel(
                 val seriesName = item.seriesName ?: _uiState.value.currentSeriesItem?.name ?: "Seriál"
                 navigateTo(AppRoute.Episodes(seriesId, seriesName, item.id, item.name))
             }
-            item.type.equals("BoxSet", ignoreCase = true) || (item.isFolder && item.type.equals("Folder", ignoreCase = true)) -> {
-                navigateTo(AppRoute.Library(item.id, item.name, null))
+            item.type.equals("BoxSet", ignoreCase = true) ||
+                item.type.equals("Playlist", ignoreCase = true) ||
+                (item.isFolder && item.type.equals("Folder", ignoreCase = true)) -> {
+                navigateTo(AppRoute.Library(item.id, item.name, if (item.type.equals("Playlist", ignoreCase = true)) "playlists" else null))
             }
             item.type.equals("MusicAlbum", ignoreCase = true) -> {
                 playItem(item, resumeFromSaved = false)
