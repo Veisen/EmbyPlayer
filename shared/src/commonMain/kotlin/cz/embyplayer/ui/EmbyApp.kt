@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -177,7 +178,8 @@ fun EmbyApp(
     LaunchedEffect(uiState.currentRoute) {
         if (uiState.currentRoute is AppRoute.Home) {
             sidebarPreviewTarget = when (sidebarPreviewTarget) {
-                is SidebarPreviewTarget.Library -> sidebarPreviewTarget
+                is SidebarPreviewTarget.Library,
+                SidebarPreviewTarget.Favorites -> sidebarPreviewTarget
                 else -> SidebarPreviewTarget.Home
             }
         }
@@ -194,6 +196,14 @@ fun EmbyApp(
                     ?.firstOrNull()?.items?.firstOrNull()
                 if (firstPreviewItem != null) {
                     viewModel.onItemFocused(firstPreviewItem)
+                }
+            }
+            SidebarPreviewTarget.Favorites -> {
+                viewModel.loadFavoritesPreview()
+                val firstFavItem = uiState.previewSectionsByLibraryId[EmbyAppViewModel.FAVORITES_PREVIEW_ID]
+                    ?.firstOrNull()?.items?.firstOrNull()
+                if (firstFavItem != null) {
+                    viewModel.onItemFocused(firstFavItem)
                 }
             }
             SidebarPreviewTarget.Home -> {
@@ -338,6 +348,7 @@ fun EmbyApp(
 
                 val route = uiState.currentRoute
                 val isFullScreenMediaList = route is AppRoute.Library ||
+                    route is AppRoute.Favorites ||
                     route is AppRoute.Seasons ||
                     route is AppRoute.Episodes
 
@@ -455,6 +466,43 @@ fun EmbyApp(
                                     onItemClick = { ep -> viewModel.openMediaItem(ep) },
                                     onItemDetail = { ep -> viewModel.openDetailedInfo(ep) },
                                     onItemPlay = { ep -> viewModel.openMediaItem(ep) },
+                                    onItemContextMenu = viewModel::openContextMenu,
+                                    onItemFocus = viewModel::onItemFocused,
+                                    onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                )
+                            }
+
+                            is AppRoute.Favorites -> {
+                                KodiMediaListScreen(
+                                    headerPath = "Oblíbené / ${session.serverName}",
+                                    session = session,
+                                    apiClient = viewModel.apiClient,
+                                    items = uiState.favoriteItems,
+                                    totalCount = uiState.favoriteItems.size,
+                                    currentSortBy = uiState.librarySortBy,
+                                    onlyFavorites = true,
+                                    onlyUnwatched = uiState.libraryOnlyUnwatched,
+                                    textFilter = uiState.libraryTextFilter,
+                                    isLoading = uiState.isFavoritesLoading,
+                                    isSyncing = false,
+                                    isEpisodeMode = false,
+                                    showSortAndFilterInOptions = true,
+                                    clockText = clockText,
+                                    voiceSearchSupported = uiState.voiceSearchSupported,
+                                    onChangeSort = { sort -> viewModel.updateLibraryFilters(sortBy = sort) },
+                                    onToggleFavorites = {},
+                                    onToggleUnwatched = {
+                                        viewModel.updateLibraryFilters(onlyUnwatched = !uiState.libraryOnlyUnwatched)
+                                    },
+                                    onTextFilterChange = { txt -> viewModel.updateLibraryFilters(textFilter = txt) },
+                                    onRefreshFromServer = { viewModel.loadFavoritesLibrary() },
+                                    onVoiceSearch = viewModel::startVoiceSearch,
+                                    onOpenSearch = { viewModel.navigateTo(AppRoute.Search) },
+                                    onGoHome = { viewModel.navigateTo(AppRoute.Home, addToBackStack = false) },
+                                    onBack = { viewModel.navigateBack() },
+                                    onItemClick = { item -> viewModel.openMediaItem(item) },
+                                    onItemDetail = { item -> viewModel.openDetailedInfo(item) },
+                                    onItemPlay = { item -> viewModel.openMediaItem(item) },
                                     onItemContextMenu = viewModel::openContextMenu,
                                     onItemFocus = viewModel::onItemFocused,
                                     onRegisterRecoverFocus = { screenRecoverFocus = it }
@@ -598,6 +646,26 @@ fun EmbyApp(
                                             )
                                         }
 
+                                        SidebarPreviewTarget.Favorites -> {
+                                            val previewSections = uiState.previewSectionsByLibraryId[EmbyAppViewModel.FAVORITES_PREVIEW_ID].orEmpty()
+                                            val isPreviewLoading = uiState.loadingPreviewLibraryId == EmbyAppViewModel.FAVORITES_PREVIEW_ID
+                                            HomeScreen(
+                                                session = session,
+                                                apiClient = viewModel.apiClient,
+                                                sections = previewSections,
+                                                isLoading = isPreviewLoading,
+                                                isCompactWidth = isCompactWidth,
+                                                firstTileFocusRequester = firstTileFocusRequester,
+                                                emptyText = "Zatím nemáš žádné oblíbené položky.",
+                                                onItemClick = { item -> viewModel.openMediaItem(item) },
+                                                onItemContextMenu = viewModel::openContextMenu,
+                                                onItemFocus = viewModel::onItemFocused,
+                                                onExitLeftToSidebar = { focusActiveSidebar() },
+                                                onRegisterRecoverFocus = { screenRecoverFocus = it },
+                                                onRefresh = viewModel::loadFavoritesPreview
+                                            )
+                                        }
+
                                         else -> {
                                             val suggested = when (preview) {
                                                 SidebarPreviewTarget.AiAssistant -> {
@@ -700,8 +768,6 @@ fun EmbyApp(
                                         onLogout = viewModel::logout,
                                         onRegisterRecoverFocus = { screenRecoverFocus = it }
                                     )
-
-                                    is AppRoute.Favorites -> Unit
                                 }
                             }
                         }
@@ -1062,6 +1128,16 @@ private fun EstuarySidebar(
             onClick = { onNavigate(AppRoute.Home) }
         )
 
+        val favoritesReq = remember { FocusRequester() }
+        SidebarItem(
+            label = "Oblíbené",
+            icon = Icons.Default.Star,
+            selected = currentRoute is AppRoute.Favorites,
+            focusRequester = favoritesReq,
+            onFocused = { onSidebarItemFocused(favoritesReq, SidebarPreviewTarget.Favorites) },
+            onClick = { onNavigate(AppRoute.Favorites) }
+        )
+
         libraries.forEach { lib ->
             val req = remember(lib.id) { FocusRequester() }
             SidebarItem(
@@ -1215,6 +1291,15 @@ private fun EstuaryBottomNavigation(
                 icon = Icons.Default.Home,
                 selected = currentRoute is AppRoute.Home,
                 onClick = { onNavigate(AppRoute.Home) }
+            )
+        )
+        add(
+            BottomNavTab(
+                id = "favorites",
+                label = "Oblíbené",
+                icon = Icons.Default.Star,
+                selected = currentRoute is AppRoute.Favorites,
+                onClick = { onNavigate(AppRoute.Favorites) }
             )
         )
         libraries.forEach { lib ->
