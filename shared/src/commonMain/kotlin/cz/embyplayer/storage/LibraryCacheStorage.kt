@@ -19,6 +19,12 @@ data class CachedHomeData(
 )
 
 @Serializable
+data class CachedPreviewData(
+    val savedAtEpochMs: Long,
+    val sections: List<CachedHomeSection>
+)
+
+@Serializable
 data class CachedLibraryData(
     val savedAtEpochMs: Long,
     val totalCount: Int,
@@ -43,6 +49,9 @@ interface LibraryCacheStorage {
     suspend fun loadHome(cacheKey: String): CachedHomeData?
     suspend fun saveHome(cacheKey: String, data: CachedHomeData)
 
+    suspend fun loadPreview(cacheKey: String): CachedPreviewData?
+    suspend fun savePreview(cacheKey: String, data: CachedPreviewData)
+
     suspend fun loadLibrary(cacheKey: String): CachedLibraryData?
     suspend fun saveLibrary(cacheKey: String, data: CachedLibraryData)
 
@@ -56,6 +65,8 @@ interface LibraryCacheStorage {
 object NoOpLibraryCacheStorage : LibraryCacheStorage {
     override suspend fun loadHome(cacheKey: String): CachedHomeData? = null
     override suspend fun saveHome(cacheKey: String, data: CachedHomeData) {}
+    override suspend fun loadPreview(cacheKey: String): CachedPreviewData? = null
+    override suspend fun savePreview(cacheKey: String, data: CachedPreviewData) {}
     override suspend fun loadLibrary(cacheKey: String): CachedLibraryData? = null
     override suspend fun saveLibrary(cacheKey: String, data: CachedLibraryData) {}
     override suspend fun loadSeries(cacheKey: String): CachedSeriesData? = null

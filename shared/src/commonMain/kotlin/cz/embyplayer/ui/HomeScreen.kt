@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,7 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -539,17 +540,33 @@ fun HomeScreen(
                                             lastFocusedChipIdx = idx
                                         }
                                     }
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .graphicsLayer {
+                                        val s = if (chipFocused) 1.05f else 1f
+                                        scaleX = s
+                                        scaleY = s
+                                        shadowElevation = if (chipFocused) 10.dp.toPx() else 2.dp.toPx()
+                                        shape = EstuaryShapes.Chip
+                                        clip = true
+                                    }
                                     .background(
-                                        if (chipFocused) EstuaryColors.Accent else Color(0x99061C30)
+                                        brush = if (chipFocused) {
+                                            Brush.horizontalGradient(
+                                                listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+                                            )
+                                        } else {
+                                            Brush.verticalGradient(
+                                                listOf(Color(0xC00A243D), Color(0xCC061727))
+                                            )
+                                        },
+                                        shape = EstuaryShapes.Chip
                                     )
                                     .border(
                                         width = if (chipFocused) 1.5.dp else 1.dp,
-                                        color = if (chipFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
-                                        shape = RoundedCornerShape(6.dp)
+                                        color = if (chipFocused) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder,
+                                        shape = EstuaryShapes.Chip
                                     )
                                     .clickable { onHeaderChipClick(chip.id) }
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    .padding(horizontal = 16.dp, vertical = 7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -46,8 +47,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -343,7 +345,9 @@ fun SidebarCategoryPreviewPane(
             else -> 228.dp
         }
 
+        val previewListState = rememberLazyListState()
         LazyColumn(
+            state = previewListState,
             contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (isCompactWidth || isCompactHeight) 14.dp else 22.dp),
             modifier = Modifier.fillMaxSize()
@@ -365,7 +369,9 @@ fun SidebarCategoryPreviewPane(
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .revealTopOnFocus(previewListState, consumeUpWhileScrolled = false)
                     ) {
                         itemsIndexed(cards, key = { _, c -> c.id }) { idx, card ->
                             HomePreviewActionTile(
@@ -442,23 +448,52 @@ private fun HomePreviewActionTile(
     modifier: Modifier = Modifier
 ) {
     var hasFocus by remember { mutableStateOf(false) }
-    val footerColor = if (hasFocus) EstuaryColors.Accent else Color(0xCC04121E)
-    val borderColor = if (hasFocus) EstuaryColors.AccentBright else Color(0x30FFFFFF)
+    val cardShape = EstuaryShapes.Card
+    val footerBrush = if (hasFocus) {
+        Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color(0xE0071C30), Color(0xEE041322))
+        )
+    }
+    val borderBrush = if (hasFocus) {
+        Brush.verticalGradient(
+            listOf(Color(0xCC6CE4FF), EstuaryColors.AccentBright)
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(EstuaryColors.SurfaceTopHighlight, Color(0x14FFFFFF))
+        )
+    }
     val borderWidth = if (hasFocus) 2.dp else 1.dp
 
     Column(
         modifier = modifier
             .width(tileWidth)
             .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
-            .border(borderWidth, borderColor, RectangleShape)
-            .background(Color(0xFF061626))
+            .graphicsLayer {
+                val scale = if (hasFocus) 1.035f else 1f
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = if (hasFocus) 14.dp.toPx() else 4.dp.toPx()
+                shape = cardShape
+                clip = true
+            }
+            .background(EstuaryColors.CardBackgroundBottom, cardShape)
+            .border(borderWidth, borderBrush, cardShape)
             .clickable(onClick = card.onClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .background(EstuaryColors.SurfaceElevated),
+                .background(
+                    Brush.verticalGradient(
+                        listOf(EstuaryColors.CardBackgroundTop, EstuaryColors.SurfaceSolid)
+                    )
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -472,9 +507,9 @@ private fun HomePreviewActionTile(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .background(Color(0xCC04121F))
-                        .border(1.dp, Color(0x66FFFFFF), RectangleShape)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .background(Color(0xCC04121F), EstuaryShapes.Badge)
+                        .border(1.dp, Color(0x48FFFFFF), EstuaryShapes.Badge)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = card.badge,
@@ -489,7 +524,7 @@ private fun HomePreviewActionTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(footerColor)
+                .background(footerBrush)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {

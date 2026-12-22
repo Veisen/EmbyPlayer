@@ -123,10 +123,11 @@ fun SettingsScreen(
         onRegisterRecoverFocus { runCatching { firstFocusRequester.requestFocus() }.isSuccess }
         onDispose { onRegisterRecoverFocus(null) }
     }
+    val scrollState = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -140,7 +141,9 @@ fun SettingsScreen(
         // Kodi-style Audio & AVR Passthrough section
         SettingsCard(title = "Zvuk a průchod na zesilovač (Passthrough)") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .revealTopOnFocus(scrollState),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -272,6 +275,15 @@ fun SettingsScreen(
                         }
                     )
                 }
+
+                SettingsToggleRow(
+                    title = "Automaticky přehrát další díl seriálu",
+                    subtitle = "Po skončení epizody automaticky spustí následující díl ze sezóny",
+                    checked = playbackSettings.autoPlayNextEpisode,
+                    onCheckedChange = {
+                        onUpdatePlaybackSettings(playbackSettings.copy(autoPlayNextEpisode = it))
+                    }
+                )
 
                 if (platformKind == PlatformKind.DESKTOP) {
                     Spacer(modifier = Modifier.height(4.dp))

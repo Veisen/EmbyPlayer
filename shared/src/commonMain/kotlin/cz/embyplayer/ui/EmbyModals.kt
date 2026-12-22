@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mic
@@ -56,6 +59,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,13 +67,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -90,6 +95,8 @@ import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.EmbyMediaSource
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.AiAssistantUiState
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 @Composable
 fun KodiStreamSelectionDialog(
@@ -119,8 +126,9 @@ fun KodiStreamSelectionDialog(
     ) {
         Surface(
             color = EstuaryColors.SidebarBackground,
-            shape = RectangleShape,
-            border = BorderStroke(2.dp, EstuaryColors.BannerBlue),
+            shape = EstuaryShapes.Dialog,
+            shadowElevation = 20.dp,
+            border = BorderStroke(1.5.dp, Color(0x55A8DEFF)),
             modifier = Modifier
                 .widthIn(min = 340.dp, max = 660.dp)
                 .fillMaxWidth(0.88f)
@@ -133,7 +141,11 @@ fun KodiStreamSelectionDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(EstuaryColors.BannerBlue)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(EstuaryColors.BannerGradientStart, EstuaryColors.BannerGradientEnd)
+                            )
+                        )
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -262,8 +274,9 @@ fun KodiResumeChoiceDialog(
     ) {
         Surface(
             color = EstuaryColors.SidebarBackground,
-            shape = RectangleShape,
-            border = BorderStroke(2.dp, EstuaryColors.BannerBlue),
+            shape = EstuaryShapes.Dialog,
+            shadowElevation = 20.dp,
+            border = BorderStroke(1.5.dp, Color(0x55A8DEFF)),
             modifier = Modifier
                 .widthIn(min = 300.dp, max = 460.dp)
                 .fillMaxWidth(0.84f)
@@ -275,7 +288,11 @@ fun KodiResumeChoiceDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(EstuaryColors.BannerBlue)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(EstuaryColors.BannerGradientStart, EstuaryColors.BannerGradientEnd)
+                            )
+                        )
                         .padding(horizontal = 18.dp, vertical = 12.dp)
                 ) {
                     Text(
@@ -322,14 +339,22 @@ fun KodiContextMenuDialog(
     item: EmbyItem,
     onPlay: (resumeFromSaved: Boolean) -> Unit,
     onSelectStream: (() -> Unit)?,
+    onOpenSeriesFolder: (() -> Unit)? = null,
     onToggleWatched: () -> Unit,
     onToggleFavorite: () -> Unit,
     onShowDetailedInfo: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val firstFocus = remember { FocusRequester() }
+    var ignoreHeldConfirm by remember(item.id) { mutableStateOf(ContextMenuGuard.consumeOpenedByLongPress()) }
+    var lastHeldDownMark by remember(item.id) { mutableStateOf(TimeSource.Monotonic.markNow()) }
+
     LaunchedEffect(item.id) {
         runCatching { firstFocus.requestFocus() }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { ContextMenuGuard.clear() }
     }
 
     val isPlayed = item.userData?.played == true
@@ -344,7 +369,41 @@ fun KodiContextMenuDialog(
             .fillMaxSize()
             .background(Color(0xAD020912))
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Escape || ev.key == Key.Back)) {
+                val isConfirmKey = ev.key == Key.Enter ||
+                    ev.key == Key.NumPadEnter ||
+                    ev.key == Key.DirectionCenter
+                if (isConfirmKey) {
+                    when (ev.type) {
+                        KeyEventType.KeyDown -> {
+                            if (isRepeatKeyEvent(ev)) {
+                                // Always swallow auto-repeat KeyDown from a held confirm key,
+                                // even if cold first-time dialog composition took > 400 ms.
+                                lastHeldDownMark = TimeSource.Monotonic.markNow()
+                                true
+                            } else if (ignoreHeldConfirm &&
+                                ContextMenuGuard.isConfirmStillHeld &&
+                                lastHeldDownMark.elapsedNow() <= 1500.milliseconds
+                            ) {
+                                lastHeldDownMark = TimeSource.Monotonic.markNow()
+                                true
+                            } else {
+                                ignoreHeldConfirm = false
+                                ContextMenuGuard.clear()
+                                false
+                            }
+                        }
+                        KeyEventType.KeyUp -> {
+                            if (ignoreHeldConfirm) {
+                                ignoreHeldConfirm = false
+                                ContextMenuGuard.clear()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                } else if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Escape || ev.key == Key.Back)) {
                     onDismiss()
                     true
                 } else {
@@ -356,8 +415,9 @@ fun KodiContextMenuDialog(
     ) {
         Surface(
             color = EstuaryColors.SidebarBackground,
-            shape = RectangleShape,
-            border = BorderStroke(2.dp, EstuaryColors.BannerBlue),
+            shape = EstuaryShapes.Dialog,
+            shadowElevation = 20.dp,
+            border = BorderStroke(1.5.dp, Color(0x55A8DEFF)),
             modifier = Modifier
                 .widthIn(min = 300.dp, max = 440.dp)
                 .fillMaxWidth(0.82f)
@@ -369,7 +429,11 @@ fun KodiContextMenuDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(EstuaryColors.BannerBlue)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(EstuaryColors.BannerGradientStart, EstuaryColors.BannerGradientEnd)
+                            )
+                        )
                         .padding(horizontal = 18.dp, vertical = 12.dp)
                 ) {
                     Text(
@@ -423,6 +487,14 @@ fun KodiContextMenuDialog(
                             label = "Vybrat stream / verzi (${item.mediaSources.size})",
                             icon = Icons.Default.Layers,
                             onClick = onSelectStream
+                        )
+                    }
+
+                    if (onOpenSeriesFolder != null) {
+                        KodiContextMenuRow(
+                            label = "Otevřít seriál ve složce",
+                            icon = Icons.Default.Folder,
+                            onClick = onOpenSeriesFolder
                         )
                     }
 
@@ -539,8 +611,9 @@ fun KodiDetailedInfoDialog(
 
         Surface(
             color = EstuaryColors.SidebarBackground,
-            shape = RectangleShape,
-            border = BorderStroke(2.dp, EstuaryColors.BannerBlue),
+            shape = EstuaryShapes.Dialog,
+            shadowElevation = 20.dp,
+            border = BorderStroke(1.5.dp, Color(0x55A8DEFF)),
             modifier = Modifier
                 .widthIn(max = 1040.dp)
                 .fillMaxWidth(0.92f)
@@ -554,7 +627,11 @@ fun KodiDetailedInfoDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(EstuaryColors.BannerBlue)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(EstuaryColors.BannerGradientStart, EstuaryColors.BannerGradientEnd)
+                            )
+                        )
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -589,7 +666,10 @@ fun KodiDetailedInfoDialog(
                         }
                         IconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.focusRequester(closeFocus).estuaryFocusBorder()
+                            modifier = Modifier
+                                .size(40.dp)
+                                .focusRequester(closeFocus)
+                                .estuaryFocusBorder(shape = CircleShape)
                         ) {
                             Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = Color.White)
                         }
@@ -598,9 +678,12 @@ fun KodiDetailedInfoDialog(
 
                 // Body
                 val posterUrl = apiClient.primaryImageUrl(session, item, maxWidth = 520)
+                val infoScrollState = rememberScrollState()
                 val infoContent: @Composable (Modifier) -> Unit = { bodyMod ->
                     Column(
-                        modifier = bodyMod.verticalScroll(rememberScrollState()),
+                        modifier = bodyMod
+                            .verticalScroll(infoScrollState)
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         FlowRow(
@@ -645,6 +728,7 @@ fun KodiDetailedInfoDialog(
                         )
 
                         FlowRow(
+                            modifier = Modifier.revealTopOnFocus(infoScrollState),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -707,12 +791,22 @@ fun KodiDetailedInfoDialog(
                             )
 
                             item.mediaSources.forEachIndexed { idx, src ->
+                                val cardModifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(EstuaryShapes.Card)
+                                    .then(
+                                        if (item.mediaSources.size == 1) {
+                                            Modifier
+                                                .estuaryFocusBorder(shape = EstuaryShapes.Card, scaleOnFocus = 1.0f)
+                                                .focusable()
+                                        } else {
+                                            Modifier.border(1.dp, EstuaryColors.BorderSubtle, EstuaryShapes.Card)
+                                        }
+                                    )
+                                    .background(EstuaryColors.Surface, EstuaryShapes.Card)
+                                    .padding(12.dp)
                                 Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(EstuaryColors.Surface)
-                                        .border(1.dp, EstuaryColors.BorderSubtle)
-                                        .padding(12.dp),
+                                    modifier = cardModifier,
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(
@@ -782,39 +876,50 @@ fun KodiDetailedInfoDialog(
 
                         if (item.people.isNotEmpty()) {
                             HorizontalDivider(color = EstuaryColors.BorderSubtle)
-                            Text(
-                                text = "Obsazení a štáb",
-                                color = EstuaryColors.AccentBright,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(EstuaryShapes.Card)
+                                    .estuaryFocusBorder(shape = EstuaryShapes.Card, scaleOnFocus = 1.0f)
+                                    .focusable()
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                item.people.take(14).forEach { person ->
-                                    Column(
-                                        modifier = Modifier
-                                            .width(145.dp)
-                                            .background(EstuaryColors.Surface)
-                                            .padding(8.dp)
-                                    ) {
-                                        Text(
-                                            text = person.name,
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (!person.role.isNullOrBlank()) {
+                                Text(
+                                    text = "Obsazení a štáb",
+                                    color = EstuaryColors.AccentBright,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    item.people.take(14).forEach { person ->
+                                        Column(
+                                            modifier = Modifier
+                                                .width(145.dp)
+                                                .clip(EstuaryShapes.RowItem)
+                                                .background(EstuaryColors.Surface, EstuaryShapes.RowItem)
+                                                .padding(8.dp)
+                                        ) {
                                             Text(
-                                                text = person.role,
-                                                color = EstuaryColors.TextSecondary,
-                                                fontSize = 11.sp,
+                                                text = person.name,
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            if (!person.role.isNullOrBlank()) {
+                                                Text(
+                                                    text = person.role,
+                                                    color = EstuaryColors.TextSecondary,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -845,7 +950,8 @@ fun KodiDetailedInfoDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(if (item.type == "MusicAlbum") 1f else 2f / 3f)
-                                    .border(2.dp, EstuaryColors.BannerBlue, RectangleShape)
+                                    .clip(EstuaryShapes.Poster)
+                                    .border(1.5.dp, Color(0x55A8DEFF), EstuaryShapes.Poster)
                                     .background(EstuaryColors.SurfaceElevated),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -920,8 +1026,9 @@ fun KodiAiAssistantDialog(
         val isKeyboardOpen = LocalCustomKeyboardHost.current?.isOpen == true
         Surface(
             color = EstuaryColors.SidebarBackground,
-            shape = RectangleShape,
-            border = BorderStroke(2.dp, EstuaryColors.BannerBlue),
+            shape = EstuaryShapes.Dialog,
+            shadowElevation = 20.dp,
+            border = BorderStroke(1.5.dp, Color(0x55A8DEFF)),
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .widthIn(max = 980.dp)
@@ -935,7 +1042,11 @@ fun KodiAiAssistantDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(EstuaryColors.BannerBlue)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(EstuaryColors.BannerGradientStart, EstuaryColors.BannerGradientEnd)
+                            )
+                        )
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -995,11 +1106,12 @@ fun KodiAiAssistantDialog(
                 }
 
                 // Scrollable messages + recommendations
+                val chatScrollState = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(chatScrollState)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -1010,6 +1122,7 @@ fun KodiAiAssistantDialog(
                             fontSize = 14.sp
                         )
                         FlowRow(
+                            modifier = Modifier.revealTopOnFocus(chatScrollState),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -1023,27 +1136,40 @@ fun KodiAiAssistantDialog(
                         }
                     }
 
-                    state.messages.forEach { msg ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
+                    if (state.messages.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(EstuaryShapes.Card)
+                                .revealTopOnFocus(chatScrollState)
+                                .estuaryFocusBorder(shape = EstuaryShapes.Card, scaleOnFocus = 1.0f)
+                                .focusable()
+                                .padding(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Surface(
-                                color = if (msg.isUser) EstuaryColors.Accent.copy(alpha = 0.35f) else EstuaryColors.Surface,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (msg.isUser) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle
-                                ),
-                                modifier = Modifier.widthIn(max = 720.dp)
-                            ) {
-                                Text(
-                                    text = msg.text,
-                                    color = EstuaryColors.TextPrimary,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                )
+                            state.messages.forEach { msg ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
+                                ) {
+                                    Surface(
+                                        color = if (msg.isUser) EstuaryColors.Accent.copy(alpha = 0.35f) else EstuaryColors.Surface,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (msg.isUser) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle
+                                        ),
+                                        modifier = Modifier.widthIn(max = 720.dp)
+                                    ) {
+                                        Text(
+                                            text = msg.text,
+                                            color = EstuaryColors.TextPrimary,
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

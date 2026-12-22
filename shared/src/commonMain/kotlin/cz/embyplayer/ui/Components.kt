@@ -6,16 +6,17 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -35,10 +36,6 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -51,10 +48,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -63,7 +63,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -84,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import cz.embyplayer.model.EmbyItem
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 
 @Composable
@@ -94,7 +94,8 @@ fun EstuaryBadge(
 ) {
     Surface(
         color = containerColor,
-        shape = RoundedCornerShape(3.dp)
+        shape = EstuaryShapes.Badge,
+        border = BorderStroke(1.dp, EstuaryColors.SoftWhiteBorder)
     ) {
         Text(
             text = text,
@@ -124,6 +125,28 @@ fun KodiClockText(
 
 val LocalIsTv = compositionLocalOf { false }
 
+internal object ContextMenuGuard {
+    private var openedByLongPress = false
+    var isConfirmStillHeld = false
+        private set
+
+    fun markOpenedByLongPress() {
+        openedByLongPress = true
+        isConfirmStillHeld = true
+    }
+
+    fun consumeOpenedByLongPress(): Boolean {
+        val was = openedByLongPress
+        openedByLongPress = false
+        return was
+    }
+
+    fun clear() {
+        openedByLongPress = false
+        isConfirmStillHeld = false
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.kodiItemInteraction(
@@ -137,6 +160,12 @@ fun Modifier.kodiItemInteraction(
     val latestOnContextMenu by rememberUpdatedState(onContextMenu)
 
     return this
+        .onFocusChanged { state ->
+            if (!state.isFocused && !state.hasFocus) {
+                repeatCount = 0
+                longPressConsumed = false
+            }
+        }
         .then(
             if (!isTv) {
                 Modifier.pointerInput(Unit) {
@@ -145,6 +174,7 @@ fun Modifier.kodiItemInteraction(
                             val event = awaitPointerEvent()
                             if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
                                 event.changes.forEach { it.consume() }
+                                ContextMenuGuard.clear()
                                 latestOnContextMenu()
                             }
                         }
@@ -160,6 +190,7 @@ fun Modifier.kodiItemInteraction(
                 KeyEventType.KeyDown -> {
                     when (key) {
                         Key.Menu, Key.Info -> {
+                            ContextMenuGuard.clear()
                             latestOnContextMenu()
                             true
                         }
@@ -167,6 +198,7 @@ fun Modifier.kodiItemInteraction(
                             repeatCount++
                             if (!longPressConsumed && repeatCount >= 5) {
                                 longPressConsumed = true
+                                ContextMenuGuard.markOpenedByLongPress()
                                 latestOnContextMenu()
                                 true
                             } else {
@@ -181,6 +213,7 @@ fun Modifier.kodiItemInteraction(
                         repeatCount = 0
                         if (longPressConsumed) {
                             longPressConsumed = false
+                            ContextMenuGuard.clear()
                             true
                         } else {
                             false
@@ -202,6 +235,7 @@ fun Modifier.kodiItemInteraction(
             },
             onLongClick = {
                 longPressConsumed = true
+                ContextMenuGuard.markOpenedByLongPress()
                 latestOnContextMenu()
             }
         )
@@ -219,8 +253,25 @@ fun KodiHomeTile(
 ) {
     var hasFocus by remember { mutableStateOf(false) }
     val summary = remember(item.id, item.mediaSources) { item.primaryMediaSummary() }
-    val footerColor = if (hasFocus) EstuaryColors.Accent else Color(0xCC04121E)
-    val borderColor = if (hasFocus) EstuaryColors.AccentBright else Color(0x28FFFFFF)
+    val cardShape = EstuaryShapes.Card
+    val footerBrush = if (hasFocus) {
+        Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color(0xE0071C30), Color(0xEE041322))
+        )
+    }
+    val borderBrush = if (hasFocus) {
+        Brush.verticalGradient(
+            listOf(Color(0xCC6CE4FF), EstuaryColors.AccentBright)
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(EstuaryColors.SurfaceTopHighlight, Color(0x14FFFFFF))
+        )
+    }
     val borderWidth = if (hasFocus) 2.dp else 1.dp
 
     Column(
@@ -233,8 +284,16 @@ fun KodiHomeTile(
                     if (now) onFocus()
                 }
             }
-            .border(borderWidth, borderColor, RectangleShape)
-            .background(Color(0xFF061626))
+            .graphicsLayer {
+                val scale = if (hasFocus) 1.035f else 1f
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = if (hasFocus) 14.dp.toPx() else 4.dp.toPx()
+                shape = cardShape
+                clip = true
+            }
+            .background(EstuaryColors.CardBackgroundBottom, cardShape)
+            .border(borderWidth, borderBrush, cardShape)
             .kodiItemInteraction(onClick = onClick, onContextMenu = onContextMenu)
     ) {
         Box(
@@ -292,9 +351,9 @@ fun KodiHomeTile(
                     miniFlags.forEach { flag ->
                         Box(
                             modifier = Modifier
-                                .background(Color(0xCC04121F), RoundedCornerShape(2.dp))
-                                .border(1.dp, Color(0x88FFFFFF), RoundedCornerShape(2.dp))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .background(Color(0xCC04121F), RoundedCornerShape(5.dp))
+                                .border(1.dp, Color(0x48FFFFFF), RoundedCornerShape(5.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = flag,
@@ -323,7 +382,7 @@ fun KodiHomeTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(footerColor)
+                .background(footerBrush)
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -401,16 +460,29 @@ fun KodiPosterFrame(
         }
     }
 
+    val posterShape = EstuaryShapes.Poster
+    val headerBrush = Brush.horizontalGradient(
+        listOf(EstuaryColors.BannerGradientStart, EstuaryColors.BannerGradientEnd)
+    )
+    val frameBorderBrush = Brush.verticalGradient(
+        listOf(Color(0x66A8DEFF), EstuaryColors.BannerBlue.copy(alpha = 0.85f))
+    )
+
     Column(
         modifier = modifier
-            .border(if (compact) 2.dp else 3.dp, EstuaryColors.BannerBlue, RectangleShape)
-            .background(Color(0xFF04111D))
+            .graphicsLayer {
+                shadowElevation = (if (compact) 10.dp else 18.dp).toPx()
+                shape = posterShape
+                clip = true
+            }
+            .background(Color(0xFF04111D), posterShape)
+            .border(if (compact) 1.5.dp else 2.dp, frameBorderBrush, posterShape)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(EstuaryColors.BannerBlue)
-                .padding(vertical = if (compact) 4.dp else 8.dp, horizontal = 8.dp),
+                .background(headerBrush)
+                .padding(vertical = if (compact) 5.dp else 8.dp, horizontal = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -512,8 +584,9 @@ fun KodiMediaFlagsBar(
         flags.forEach { flag ->
             Box(
                 modifier = Modifier
-                    .border(BorderStroke(1.5.dp, Color(0xCCFFFFFF)), RectangleShape)
-                    .background(Color(0x99020B14))
+                    .clip(EstuaryShapes.Badge)
+                    .background(Color(0xB3071C30))
+                    .border(BorderStroke(1.dp, Color(0x55A8D8FF)), EstuaryShapes.Badge)
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 Text(
@@ -555,16 +628,24 @@ fun EstuaryMediaCard(
     onClick: () -> Unit,
     onFocus: () -> Unit
 ) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = EstuaryShapes.Card
     val aspect = if (isLandscape) 16f / 9f else 2f / 3f
     val summary = item.primaryMediaSummary()
 
     Column(
         modifier = Modifier
             .width(cardWidth)
-            .clip(shape)
+            .graphicsLayer {
+                shadowElevation = 5.dp.toPx()
+                this.shape = shape
+                clip = true
+            }
             .estuaryFocusBorder(shape = shape, onFocused = onFocus)
-            .background(EstuaryColors.Surface)
+            .background(
+                Brush.verticalGradient(
+                    listOf(EstuaryColors.CardBackgroundTop, EstuaryColors.CardBackgroundBottom)
+                )
+            )
             .combinedClickable(onClick = onClick)
     ) {
         Box(
@@ -597,7 +678,8 @@ fun EstuaryMediaCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
-                        .background(Color(0xCC04121F), RoundedCornerShape(2.dp))
+                        .background(Color(0xCC04121F), RoundedCornerShape(5.dp))
+                        .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(5.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -692,23 +774,53 @@ fun EstuaryActionButton(
     modifier: Modifier = Modifier,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(4.dp)
-    Button(
-        onClick = onClick,
-        shape = shape,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (isPrimary) EstuaryColors.Accent else EstuaryColors.SurfaceElevated,
-            contentColor = Color.White
-        ),
-        modifier = modifier.estuaryFocusBorder(shape = shape, scaleOnFocus = 1.02f)
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = EstuaryShapes.Button
+    val bgBrush = when {
+        isPrimary -> Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+        hasFocus -> Brush.verticalGradient(
+            listOf(Color(0xFF174066), Color(0xFF0E2C49))
+        )
+        else -> Brush.verticalGradient(
+            listOf(EstuaryColors.SurfaceElevated, Color(0xFF0A2035))
+        )
+    }
+    Box(
+        modifier = modifier
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .graphicsLayer {
+                val s = if (hasFocus) 1.025f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (hasFocus) 10.dp.toPx() else 3.dp.toPx()
+                this.shape = shape
+                clip = true
+            }
+            .background(bgBrush, shape)
+            .border(
+                width = if (hasFocus) 2.dp else 1.dp,
+                color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder,
+                shape = shape
+            )
+            .combinedClickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (leadingIcon != null) leadingIcon()
-            Text(text = text, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = text,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -724,26 +836,49 @@ fun EstuaryFilterChip(
     containerColor: Color = EstuaryColors.SurfaceElevated,
     labelColor: Color = EstuaryColors.TextSecondary
 ) {
-    val shape = RoundedCornerShape(4.dp)
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label) },
-        shape = shape,
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = Color.Transparent,
-            selectedBorderColor = Color.Transparent
-        ),
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = selectedContainerColor,
-            selectedLabelColor = selectedLabelColor,
-            containerColor = containerColor,
-            labelColor = labelColor
-        ),
-        modifier = modifier.estuaryFocusBorder(shape = shape, scaleOnFocus = 1.02f)
-    )
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = EstuaryShapes.Chip
+    val bgColor = if (selected) selectedContainerColor else containerColor
+    val fgColor = when {
+        hasFocus && !selected -> Color.White
+        selected -> selectedLabelColor
+        else -> labelColor
+    }
+    val borderColor = when {
+        hasFocus -> EstuaryColors.AccentBright
+        selected -> selectedLabelColor.copy(alpha = 0.45f)
+        else -> EstuaryColors.SoftWhiteBorder
+    }
+    Box(
+        modifier = modifier
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .graphicsLayer {
+                val s = if (hasFocus) 1.04f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (hasFocus) 8.dp.toPx() else 2.dp.toPx()
+                this.shape = shape
+                clip = true
+            }
+            .background(bgColor, shape)
+            .border(
+                width = if (hasFocus) 2.dp else 1.dp,
+                color = borderColor,
+                shape = shape
+            )
+            .combinedClickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = fgColor,
+            fontSize = 13.sp,
+            fontWeight = if (selected || hasFocus) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable
@@ -845,4 +980,93 @@ fun AutoScrollingOverviewText(
         )
     }
 }
+
+/**
+ * Keeps non-focusable headers/plots above the topmost focusable row reachable on TV D-pad.
+ * Waits one frame after focus enters from below so Compose's built-in BringIntoView doesn't
+ * cancel or override the scroll back to top.
+ */
+fun Modifier.revealTopOnFocus(
+    scrollState: ScrollState,
+    consumeUpWhileScrolled: Boolean = false
+): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    var hadFocus by remember { mutableStateOf(false) }
+    this
+        .onFocusChanged { state ->
+            val hasFocus = state.hasFocus
+            if (hasFocus && !hadFocus && scrollState.value > 0) {
+                scope.launch {
+                    withFrameNanos { }
+                    if (scrollState.value > 0) {
+                        scrollState.animateScrollTo(0)
+                    }
+                }
+            }
+            hadFocus = hasFocus
+        }
+        .then(
+            if (consumeUpWhileScrolled) {
+                Modifier.onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown &&
+                        ev.key == Key.DirectionUp &&
+                        scrollState.value > 0
+                    ) {
+                        scope.launch { scrollState.animateScrollTo(0) }
+                        true
+                    } else {
+                        false
+                    }
+                }
+            } else {
+                Modifier
+            }
+        )
+}
+
+/**
+ * LazyColumn counterpart to [revealTopOnFocus] so returning focus to the header action row
+ * scrolls back to item 0 offset 0 and reveals the poster, title, badges, and plot above it.
+ */
+fun Modifier.revealTopOnFocus(
+    listState: LazyListState,
+    consumeUpWhileScrolled: Boolean = false
+): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    var hadFocus by remember { mutableStateOf(false) }
+    this
+        .onFocusChanged { state ->
+            val hasFocus = state.hasFocus
+            val isScrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+            if (hasFocus && !hadFocus && isScrolled) {
+                scope.launch {
+                    withFrameNanos { }
+                    if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                        listState.animateScrollToItem(0, 0)
+                    }
+                }
+            }
+            hadFocus = hasFocus
+        }
+        .then(
+            if (consumeUpWhileScrolled) {
+                Modifier.onPreviewKeyEvent { ev ->
+                    val isScrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+                    if (ev.type == KeyEventType.KeyDown &&
+                        ev.key == Key.DirectionUp &&
+                        isScrolled
+                    ) {
+                        scope.launch { listState.animateScrollToItem(0, 0) }
+                        true
+                    } else {
+                        false
+                    }
+                }
+            } else {
+                Modifier
+            }
+        )
+}
+
+
 

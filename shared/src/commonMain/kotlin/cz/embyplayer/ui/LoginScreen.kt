@@ -145,9 +145,10 @@ fun LoginScreen(
                 .widthIn(max = 620.dp)
                 .fillMaxWidth()
         ) {
+            val scrollState = rememberScrollState()
             Column(
                 modifier = Modifier
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -187,7 +188,9 @@ fun LoginScreen(
                             val shape = RoundedCornerShape(8.dp)
                             val itemMod = if (index == 0) Modifier.focusRequester(initialFocusRequester) else Modifier
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(if (index == 0) Modifier.revealTopOnFocus(scrollState) else Modifier),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -230,7 +233,9 @@ fun LoginScreen(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (savedSessions.isEmpty()) Modifier.revealTopOnFocus(scrollState) else Modifier),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {

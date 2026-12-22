@@ -25,6 +25,7 @@ import cz.embyplayer.storage.CacheStats
 import cz.embyplayer.storage.CachedHomeData
 import cz.embyplayer.storage.CachedHomeSection
 import cz.embyplayer.storage.CachedLibraryData
+import cz.embyplayer.storage.CachedPreviewData
 import cz.embyplayer.storage.CachedSeriesData
 import cz.embyplayer.storage.LibraryCacheStorage
 import cz.embyplayer.storage.NoOpLibraryCacheStorage
@@ -235,6 +236,7 @@ class EmbyAppViewModel(
     private var libraryLoadJob: Job? = null
     private var favoritesLoadJob: Job? = null
     private var previewLoadJob: Job? = null
+    private val previewLoadedAtMs = mutableMapOf<String, Long>()
     private var seriesLoadJob: Job? = null
     private var activeStopReportJob: Job? = null
     private var voiceNoticeJob: Job? = null
@@ -396,7 +398,10 @@ class EmbyAppViewModel(
                         )
                     }
 
-                    if (pState.completedNaturally && _uiState.value.nextQueueItem != null) {
+                    if (pState.completedNaturally &&
+                        _uiState.value.playbackSettings.autoPlayNextEpisode &&
+                        _uiState.value.nextQueueItem != null
+                    ) {
                         playNextInQueue()
                     } else {
                         loadHome()
@@ -680,11 +685,32 @@ class EmbyAppViewModel(
     private fun homeCacheKey(session: ServerSession): String =
         "${session.serverUrl}|${session.userId}|home"
 
+    private fun previewCacheKey(session: ServerSession, previewId: String): String =
+        "${session.serverUrl}|${session.userId}|preview|$previewId"
+
     private fun libraryCacheKey(session: ServerSession, libraryId: String): String =
         "${session.serverUrl}|${session.userId}|lib|$libraryId"
 
     private fun seriesCacheKey(session: ServerSession, seriesId: String): String =
         "${session.serverUrl}|${session.userId}|series|$seriesId"
+
+    private fun isPreviewFresh(previewId: String, nowMs: Long = Clock.System.now().toEpochMilliseconds()): Boolean {
+        val loadedAt = previewLoadedAtMs[previewId] ?: return false
+        return (nowMs - loadedAt) < PREVIEW_CACHE_TTL_MS
+    }
+
+    private suspend fun persistPreviewSections(session: ServerSession, previewId: String, sections: List<HomeSection>) {
+        if (sections.isEmpty()) return
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        previewLoadedAtMs[previewId] = nowMs
+        cacheStorage.savePreview(
+            previewCacheKey(session, previewId),
+            CachedPreviewData(
+                savedAtEpochMs = nowMs,
+                sections = sections.map { CachedHomeSection(it.id, it.title, it.items, it.isLandscape) }
+            )
+        )
+    }
 
     fun loadHome() {
         val session = _uiState.value.session ?: return
@@ -772,17 +798,50 @@ class EmbyAppViewModel(
         }
     }
 
-    fun loadLibraryPreview(libraryId: String, title: String, collectionType: String?) {
+    fun loadLibraryPreview(
+        libraryId: String,
+        title: String,
+        collectionType: String?,
+        forceRefresh: Boolean = false
+    ) {
         val session = _uiState.value.session ?: return
-        if (_uiState.value.previewSectionsByLibraryId.containsKey(libraryId)) return
+        val hasMemory = !_uiState.value.previewSectionsByLibraryId[libraryId].isNullOrEmpty()
+        if (!forceRefresh && hasMemory && isPreviewFresh(libraryId)) return
 
         previewLoadJob?.cancel()
         previewLoadJob = scope.launch {
-            _uiState.update { it.copy(loadingPreviewLibraryId = libraryId) }
+            val cacheKey = previewCacheKey(session, libraryId)
+            var hasDisplayedData = hasMemory
+
+            // Instant display from disk cache on cold start / first hover
+            if (!hasDisplayedData) {
+                val cached = cacheStorage.loadPreview(cacheKey)
+                if (cached != null && cached.sections.isNotEmpty()) {
+                    val cachedSections = cached.sections.map {
+                        HomeSection(it.id, it.title, it.items, it.isLandscape)
+                    }
+                    hasDisplayedData = true
+                    _uiState.update { state ->
+                        state.copy(
+                            previewSectionsByLibraryId = state.previewSectionsByLibraryId + (libraryId to cachedSections),
+                            loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == libraryId) null else state.loadingPreviewLibraryId
+                        )
+                    }
+                    val ageMs = Clock.System.now().toEpochMilliseconds() - cached.savedAtEpochMs
+                    if (!forceRefresh && ageMs < PREVIEW_CACHE_TTL_MS) {
+                        previewLoadedAtMs[libraryId] = cached.savedAtEpochMs
+                        return@launch
+                    }
+                }
+            }
+
+            if (!hasDisplayedData) {
+                _uiState.update { it.copy(loadingPreviewLibraryId = libraryId) }
+            }
 
             val currentState = _uiState.value
-            // If this library is already in memory, build preview sections on background dispatcher without touching disk JSON
-            if (currentState.activeLibraryId == libraryId && currentState.allLibraryItems.isNotEmpty()) {
+            // If this library is already in memory, build preview sections on background dispatcher without touching full-library JSON
+            if (!forceRefresh && currentState.activeLibraryId == libraryId && currentState.allLibraryItems.isNotEmpty()) {
                 val quickSections = withContext(Dispatchers.Default) {
                     buildLibraryPreviewSectionsFromItems(
                         libraryId = libraryId,
@@ -793,9 +852,12 @@ class EmbyAppViewModel(
                     )
                 }
                 if (quickSections.isNotEmpty()) {
+                    persistPreviewSections(session, libraryId, quickSections)
+                    val stats = cacheStorage.getCacheStats()
                     _uiState.update { state ->
                         state.copy(
                             previewSectionsByLibraryId = state.previewSectionsByLibraryId + (libraryId to quickSections),
+                            cacheStats = stats,
                             loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == libraryId) null else state.loadingPreviewLibraryId
                         )
                     }
@@ -818,7 +880,7 @@ class EmbyAppViewModel(
 
             val (latest, topRated) = coroutineScope {
                 val latestDeferred = async {
-                    if (cachedLatestFromHome.isNotEmpty()) {
+                    if (!forceRefresh && cachedLatestFromHome.isNotEmpty()) {
                         cachedLatestFromHome
                     } else {
                         runCatching { apiClient.getLatestItems(session, libraryId, limit = 12) }.getOrDefault(emptyList())
@@ -871,24 +933,63 @@ class EmbyAppViewModel(
                 )
             }
 
-            _uiState.update { state ->
-                state.copy(
-                    previewSectionsByLibraryId = state.previewSectionsByLibraryId + (libraryId to built),
-                    loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == libraryId) null else state.loadingPreviewLibraryId
-                )
+            if (built.isNotEmpty()) {
+                persistPreviewSections(session, libraryId, built)
+                val stats = cacheStorage.getCacheStats()
+                _uiState.update { state ->
+                    state.copy(
+                        previewSectionsByLibraryId = state.previewSectionsByLibraryId + (libraryId to built),
+                        cacheStats = stats,
+                        loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == libraryId) null else state.loadingPreviewLibraryId
+                    )
+                }
+            } else {
+                _uiState.update { state ->
+                    state.copy(
+                        loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == libraryId) null else state.loadingPreviewLibraryId
+                    )
+                }
             }
         }
     }
 
-    fun loadFavoritesPreview() {
+    fun loadFavoritesPreview(forceRefresh: Boolean = false) {
         val session = _uiState.value.session ?: return
-        if (_uiState.value.previewSectionsByLibraryId.containsKey(FAVORITES_PREVIEW_ID)) return
+        val hasMemory = !_uiState.value.previewSectionsByLibraryId[FAVORITES_PREVIEW_ID].isNullOrEmpty()
+        if (!forceRefresh && hasMemory && isPreviewFresh(FAVORITES_PREVIEW_ID)) return
 
         previewLoadJob?.cancel()
         previewLoadJob = scope.launch {
-            _uiState.update { it.copy(loadingPreviewLibraryId = FAVORITES_PREVIEW_ID) }
+            val cacheKey = previewCacheKey(session, FAVORITES_PREVIEW_ID)
+            var hasDisplayedData = hasMemory
+
+            if (!hasDisplayedData) {
+                val cached = cacheStorage.loadPreview(cacheKey)
+                if (cached != null && cached.sections.isNotEmpty()) {
+                    val cachedSections = cached.sections.map {
+                        HomeSection(it.id, it.title, it.items, it.isLandscape)
+                    }
+                    hasDisplayedData = true
+                    _uiState.update { state ->
+                        state.copy(
+                            previewSectionsByLibraryId = state.previewSectionsByLibraryId + (FAVORITES_PREVIEW_ID to cachedSections),
+                            loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == FAVORITES_PREVIEW_ID) null else state.loadingPreviewLibraryId
+                        )
+                    }
+                    val ageMs = Clock.System.now().toEpochMilliseconds() - cached.savedAtEpochMs
+                    if (!forceRefresh && ageMs < PREVIEW_CACHE_TTL_MS) {
+                        previewLoadedAtMs[FAVORITES_PREVIEW_ID] = cached.savedAtEpochMs
+                        return@launch
+                    }
+                }
+            }
+
+            if (!hasDisplayedData) {
+                _uiState.update { it.copy(loadingPreviewLibraryId = FAVORITES_PREVIEW_ID) }
+            }
+
             val existingFavs = _uiState.value.allFavoriteItems
-            val items = if (existingFavs.isNotEmpty()) {
+            val items = if (!forceRefresh && existingFavs.isNotEmpty()) {
                 existingFavs
             } else {
                 runCatching {
@@ -906,11 +1007,22 @@ class EmbyAppViewModel(
             val built = withContext(Dispatchers.Default) {
                 buildFavoritesPreviewSections(items)
             }
-            _uiState.update { state ->
-                state.copy(
-                    previewSectionsByLibraryId = state.previewSectionsByLibraryId + (FAVORITES_PREVIEW_ID to built),
-                    loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == FAVORITES_PREVIEW_ID) null else state.loadingPreviewLibraryId
-                )
+            if (built.isNotEmpty()) {
+                persistPreviewSections(session, FAVORITES_PREVIEW_ID, built)
+                val stats = cacheStorage.getCacheStats()
+                _uiState.update { state ->
+                    state.copy(
+                        previewSectionsByLibraryId = state.previewSectionsByLibraryId + (FAVORITES_PREVIEW_ID to built),
+                        cacheStats = stats,
+                        loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == FAVORITES_PREVIEW_ID) null else state.loadingPreviewLibraryId
+                    )
+                }
+            } else {
+                _uiState.update { state ->
+                    state.copy(
+                        loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == FAVORITES_PREVIEW_ID) null else state.loadingPreviewLibraryId
+                    )
+                }
             }
         }
     }
@@ -1866,8 +1978,20 @@ class EmbyAppViewModel(
                 DetailPayload(item, seasons, episodes, tracks)
             }.onSuccess { payload ->
                 val defaultSource = payload.item.mediaSources.firstOrNull()
-                _uiState.update {
-                    it.copy(
+                _uiState.update { current ->
+                    val audioStreams = defaultSource?.mediaStreams?.filter { s -> s.type == "Audio" }.orEmpty()
+                    val subtitleStreams = defaultSource?.mediaStreams?.filter { s -> s.type == "Subtitle" }.orEmpty()
+                    val chosenAudioIdx = apiClient.pickPreferredAudioStream(audioStreams, current.playbackSettings)?.index
+                        ?: defaultSource?.defaultAudioStreamIndex
+                        ?: audioStreams.firstOrNull()?.index
+                    val chosenAudio = audioStreams.firstOrNull { s -> s.index == chosenAudioIdx }
+                    val chosenSubIdx = apiClient.pickPreferredSubtitleStream(
+                        subtitleStreams = subtitleStreams,
+                        settings = current.playbackSettings,
+                        serverDefaultIndex = defaultSource?.defaultSubtitleStreamIndex,
+                        selectedAudio = chosenAudio
+                    )
+                    current.copy(
                         isDetailLoading = false,
                         detailItem = payload.item,
                         focusedItem = payload.item,
@@ -1876,9 +2000,8 @@ class EmbyAppViewModel(
                         detailTracks = payload.tracks,
                         selectedSeasonId = payload.seasons.firstOrNull()?.id,
                         selectedMediaSourceId = defaultSource?.id,
-                        selectedAudioStreamIndex = defaultSource?.defaultAudioStreamIndex
-                            ?: defaultSource?.mediaStreams?.firstOrNull { s -> s.type == "Audio" }?.index,
-                        selectedSubtitleStreamIndex = defaultSource?.defaultSubtitleStreamIndex
+                        selectedAudioStreamIndex = chosenAudioIdx,
+                        selectedSubtitleStreamIndex = chosenSubIdx
                     )
                 }
             }.onFailure { err ->
@@ -1909,12 +2032,23 @@ class EmbyAppViewModel(
 
     fun selectMediaSource(mediaSourceId: String) {
         val source = _uiState.value.detailItem?.mediaSources?.firstOrNull { it.id == mediaSourceId } ?: return
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val audioStreams = source.mediaStreams.filter { s -> s.type == "Audio" }
+            val subtitleStreams = source.mediaStreams.filter { s -> s.type == "Subtitle" }
+            val chosenAudioIdx = apiClient.pickPreferredAudioStream(audioStreams, state.playbackSettings)?.index
+                ?: source.defaultAudioStreamIndex
+                ?: audioStreams.firstOrNull()?.index
+            val chosenAudio = audioStreams.firstOrNull { s -> s.index == chosenAudioIdx }
+            val chosenSubIdx = apiClient.pickPreferredSubtitleStream(
+                subtitleStreams = subtitleStreams,
+                settings = state.playbackSettings,
+                serverDefaultIndex = source.defaultSubtitleStreamIndex,
+                selectedAudio = chosenAudio
+            )
+            state.copy(
                 selectedMediaSourceId = mediaSourceId,
-                selectedAudioStreamIndex = source.defaultAudioStreamIndex
-                    ?: source.mediaStreams.firstOrNull { s -> s.type == "Audio" }?.index,
-                selectedSubtitleStreamIndex = source.defaultSubtitleStreamIndex
+                selectedAudioStreamIndex = chosenAudioIdx,
+                selectedSubtitleStreamIndex = chosenSubIdx
             )
         }
     }
@@ -2943,9 +3077,15 @@ class EmbyAppViewModel(
 
     fun clearLibraryCache() {
         scope.launch {
+            previewLoadedAtMs.clear()
             cacheStorage.clearAll()
             val stats = cacheStorage.getCacheStats()
-            _uiState.update { it.copy(cacheStats = stats) }
+            _uiState.update {
+                it.copy(
+                    previewSectionsByLibraryId = emptyMap(),
+                    cacheStats = stats
+                )
+            }
         }
     }
 
@@ -3245,6 +3385,7 @@ class EmbyAppViewModel(
 
     companion object {
         private const val LIBRARY_CACHE_TTL_MS = 10 * 60 * 1000L
+        private const val PREVIEW_CACHE_TTL_MS = 10 * 60 * 1000L
         const val FAVORITES_PREVIEW_ID = "__favorites__"
     }
 }

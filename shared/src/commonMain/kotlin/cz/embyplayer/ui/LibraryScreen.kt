@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -80,8 +81,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -863,8 +865,8 @@ fun KodiMediaListScreen(
                                     false
                                 }
                             }
-                            .estuaryFocusBorder(shape = RoundedCornerShape(4.dp))
-                            .background(EstuaryColors.Surface, RoundedCornerShape(4.dp))
+                            .estuaryFocusBorder(shape = EstuaryShapes.Button)
+                            .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Button)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zpět", tint = Color.White)
                     }
@@ -965,7 +967,9 @@ fun KodiMediaListScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(EstuaryColors.ListPanelBackground)
+                                .clip(EstuaryShapes.Panel)
+                                .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Panel)
+                                .border(1.dp, EstuaryColors.BorderSubtle, EstuaryShapes.Panel)
                                 .padding(10.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -983,6 +987,7 @@ fun KodiMediaListScreen(
                                     modifier = Modifier
                                         .width(if (isEpisodeMode) 128.dp else 72.dp)
                                         .aspectRatio(if (isEpisodeMode) 16f / 9f else 2f / 3f)
+                                        .clip(EstuaryShapes.RowItem)
                                         .background(EstuaryColors.SurfaceElevated)
                                 )
                             }
@@ -1023,7 +1028,7 @@ fun KodiMediaListScreen(
                                                 .size(38.dp)
                                                 .background(
                                                     if (isFav) EstuaryColors.Gold.copy(alpha = 0.22f) else Color(0x6604121F),
-                                                    RoundedCornerShape(4.dp)
+                                                    EstuaryShapes.Button
                                                 )
                                         ) {
                                             Icon(
@@ -1178,7 +1183,12 @@ fun KodiMediaListScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .aspectRatio(16f / 9f)
-                                            .border(2.dp, Color(0x55FFFFFF), RectangleShape)
+                                            .graphicsLayer {
+                                                shadowElevation = 10.dp.toPx()
+                                                shape = EstuaryShapes.Card
+                                                clip = true
+                                            }
+                                            .border(1.5.dp, EstuaryColors.SurfaceTopHighlight, EstuaryShapes.Card)
                                             .background(EstuaryColors.SurfaceElevated)
                                     ) {
                                         if (thumbUrl != null) {
@@ -1310,8 +1320,8 @@ fun KodiMediaListScreen(
                                             false
                                         }
                                     }
-                                    .estuaryFocusBorder(shape = RoundedCornerShape(4.dp))
-                                    .background(Color(0x6604121F), RoundedCornerShape(4.dp))
+                                    .estuaryFocusBorder(shape = EstuaryShapes.Button)
+                                    .background(Color(0x99071E33), EstuaryShapes.Button)
                                     .clickable { optionsOpen = true }
                                     .padding(horizontal = 11.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1350,8 +1360,13 @@ fun KodiMediaListScreen(
                                                 false
                                             }
                                         }
-                                        .estuaryFocusBorder(shape = RoundedCornerShape(4.dp))
-                                        .background(EstuaryColors.Accent.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
+                                        .estuaryFocusBorder(shape = EstuaryShapes.Button)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+                                            ),
+                                            EstuaryShapes.Button
+                                        )
                                         .clickable { onItemPlay(activeItem) }
                                         .padding(horizontal = 11.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1392,10 +1407,10 @@ fun KodiMediaListScreen(
                                                 false
                                             }
                                         }
-                                        .estuaryFocusBorder(shape = RoundedCornerShape(4.dp))
+                                        .estuaryFocusBorder(shape = EstuaryShapes.Button)
                                         .background(
-                                            if (isFav) EstuaryColors.Gold.copy(alpha = 0.25f) else Color(0x6604121F),
-                                            RoundedCornerShape(4.dp)
+                                            if (isFav) EstuaryColors.Gold.copy(alpha = 0.25f) else Color(0x99071E33),
+                                            EstuaryShapes.Button
                                         )
                                         .clickable { onToggleItemFavorite(activeItem) }
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1430,7 +1445,9 @@ fun KodiMediaListScreen(
                                 modifier = Modifier
                                     .weight(if (isEpisodeMode) 1f else 0.56f)
                                     .fillMaxHeight()
-                                    .background(EstuaryColors.ListPanelBackground)
+                                    .clip(EstuaryShapes.Panel)
+                                    .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Panel)
+                                    .border(1.dp, EstuaryColors.BorderSubtle, EstuaryShapes.Panel)
                             ) {
                                 CompositionLocalProvider(LocalBringIntoViewSpec provides LibraryNoOpBringIntoViewSpec) {
                                 LazyColumn(
@@ -1662,8 +1679,11 @@ fun KodiMediaListScreen(
                     .background(Color(0x88000000))
                     .pointerInput(Unit) { detectTapGestures { optionsOpen = false } }
             ) {
+                val drawerShape = RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp)
                 Surface(
                     color = EstuaryColors.SidebarBackground,
+                    shape = drawerShape,
+                    shadowElevation = 20.dp,
                     modifier = Modifier
                         .width(320.dp)
                         .fillMaxHeight()
@@ -1671,15 +1691,12 @@ fun KodiMediaListScreen(
                         .focusProperties { onExit = { if (!isKeyboardOpen) cancelFocusChange() } }
                         .pointerInput(Unit) { detectTapGestures { /* consume */ } }
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Pinned header row
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1691,7 +1708,9 @@ fun KodiMediaListScreen(
                             )
                             IconButton(
                                 onClick = { optionsOpen = false },
-                                modifier = Modifier.estuaryFocusBorder()
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .estuaryFocusBorder(shape = CircleShape)
                             ) {
                                 Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = Color.White)
                             }
@@ -1699,9 +1718,21 @@ fun KodiMediaListScreen(
 
                         HorizontalDivider(color = EstuaryColors.BorderSubtle)
 
+                        // Scrollable options content
+                        val optionsScrollState = rememberScrollState()
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(optionsScrollState)
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+
                         if (showSortAndFilterInOptions) {
                             Text("Řadit podle", color = EstuaryColors.AccentBright, style = MaterialTheme.typography.labelLarge)
                             FlowRow(
+                                modifier = Modifier.revealTopOnFocus(optionsScrollState),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1825,6 +1856,7 @@ fun KodiMediaListScreen(
                             modifier = Modifier.fillMaxWidth(),
                             leadingIcon = { Icon(Icons.Default.Home, contentDescription = null) }
                         )
+                        }
                     }
                 }
             }
@@ -1860,7 +1892,7 @@ private fun KodiListScrollbar(
     BoxWithConstraints(
         modifier = modifier
             .width(14.dp)
-            .padding(vertical = 6.dp)
+            .padding(top = 10.dp, bottom = 10.dp, end = 4.dp)
             .pointerInput(totalRows) {
                 detectTapGestures { offset ->
                     val heightPx = size.height.toFloat().coerceAtLeast(1f)
@@ -1919,6 +1951,7 @@ private fun KodiParentBackRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 1.dp)
             .height(KODI_ROW_HEIGHT)
             .onFocusChanged { state ->
                 val now = state.isFocused || state.hasFocus
@@ -1927,9 +1960,19 @@ private fun KodiParentBackRow(
                     if (now) onFocus()
                 }
             }
-            .background(if (highlighted) EstuaryColors.Accent else Color.Transparent)
+            .clip(EstuaryShapes.RowItem)
+            .background(
+                if (highlighted) {
+                    Brush.horizontalGradient(
+                        listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+                    )
+                } else {
+                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                },
+                EstuaryShapes.RowItem
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1968,6 +2011,7 @@ private fun KodiFilterMenuRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 1.dp)
             .height(KODI_ROW_HEIGHT)
             .onFocusChanged { state ->
                 val now = state.isFocused || state.hasFocus
@@ -1976,15 +2020,21 @@ private fun KodiFilterMenuRow(
                     if (now) onFocus()
                 }
             }
+            .clip(EstuaryShapes.RowItem)
             .background(
                 when {
-                    highlighted -> EstuaryColors.Accent
-                    entry.isSelected && !entry.isFolder -> EstuaryColors.Accent.copy(alpha = 0.22f)
-                    else -> Color.Transparent
-                }
+                    highlighted -> Brush.horizontalGradient(
+                        listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+                    )
+                    entry.isSelected && !entry.isFolder -> Brush.horizontalGradient(
+                        listOf(EstuaryColors.Accent.copy(alpha = 0.28f), EstuaryColors.Accent.copy(alpha = 0.12f))
+                    )
+                    else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                },
+                EstuaryShapes.RowItem
             )
             .clickable(onClick = entry.onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -2063,6 +2113,7 @@ private fun KodiListRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 1.dp)
             .height(KODI_ROW_HEIGHT)
             .onFocusChanged { state ->
                 val now = state.isFocused || state.hasFocus
@@ -2071,9 +2122,19 @@ private fun KodiListRow(
                     if (now) onFocus()
                 }
             }
-            .background(if (highlighted) EstuaryColors.Accent else Color.Transparent)
+            .clip(EstuaryShapes.RowItem)
+            .background(
+                if (highlighted) {
+                    Brush.horizontalGradient(
+                        listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+                    )
+                } else {
+                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                },
+                EstuaryShapes.RowItem
+            )
             .kodiItemInteraction(onClick = onClick, onContextMenu = onContextMenu)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -2101,7 +2162,7 @@ private fun KodiListRow(
                 else -> Box(
                     modifier = Modifier
                         .size(7.dp)
-                        .clip(RoundedCornerShape(1.dp))
+                        .clip(CircleShape)
                         .background(if (highlighted) Color.White else Color(0xCCFFFFFF))
                 )
             }
@@ -2181,9 +2242,9 @@ private fun KodiJumpIndexStrip(
     Column(
         modifier = modifier
             .width(stripWidth)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (hasFocus) Color(0xCC061C30) else Color(0x8804121E))
-            .border(if (hasFocus) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (hasFocus) Color(0xD9071E33) else Color(0x99051728))
+            .border(if (hasFocus) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
             .focusRequester(focusRequester)
             .onFocusChanged { state ->
                 val now = state.isFocused || state.hasFocus
@@ -2266,7 +2327,7 @@ private fun KodiJumpIndexStrip(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(EstuaryShapes.Badge)
                             .background(bgColor)
                             .clickable {
                                 selectedIdx = idx

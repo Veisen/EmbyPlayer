@@ -14,6 +14,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
@@ -44,7 +45,18 @@ fun main() = application {
         cacheStorage = DesktopLibraryCacheStorage(),
         voiceSearchController = voiceSearchController
     )
-    val windowState = rememberWindowState(width = 1280.dp, height = 760.dp)
+    val windowState = rememberWindowState(
+        placement = WindowPlacement.Fullscreen,
+        width = 1280.dp,
+        height = 760.dp
+    )
+    fun toggleFullscreen() {
+        windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
+            WindowPlacement.Floating
+        } else {
+            WindowPlacement.Fullscreen
+        }
+    }
     var desktopInputModeManager: InputModeManager? = null
     var desktopDirectionalHandler: ((FocusDirection) -> Boolean)? = null
 
@@ -63,18 +75,23 @@ fun main() = application {
         title = "EmbyPlayer",
         icon = painterResource(Res.drawable.app_icon),
         onPreviewKeyEvent = { keyEvent ->
-            if (keyEvent.type == KeyEventType.KeyDown &&
-                keyEvent.key in setOf(
-                    Key.DirectionUp,
-                    Key.DirectionDown,
-                    Key.DirectionLeft,
-                    Key.DirectionRight,
-                    Key.DirectionCenter,
-                    Key.Enter,
-                    Key.Tab
-                )
-            ) {
-                desktopInputModeManager?.requestInputMode(InputMode.Keyboard)
+            if (keyEvent.type == KeyEventType.KeyDown) {
+                if (keyEvent.key == Key.F11 || (keyEvent.key == Key.Enter && keyEvent.isAltPressed)) {
+                    toggleFullscreen()
+                    return@Window true
+                }
+                if (keyEvent.key in setOf(
+                        Key.DirectionUp,
+                        Key.DirectionDown,
+                        Key.DirectionLeft,
+                        Key.DirectionRight,
+                        Key.DirectionCenter,
+                        Key.Enter,
+                        Key.Tab
+                    )
+                ) {
+                    desktopInputModeManager?.requestInputMode(InputMode.Keyboard)
+                }
             }
             false
         },
@@ -92,14 +109,6 @@ fun main() = application {
                         } else {
                             false
                         }
-                    }
-                    Key.F11 -> {
-                        windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
-                            WindowPlacement.Floating
-                        } else {
-                            WindowPlacement.Fullscreen
-                        }
-                        true
                     }
                     Key.Escape -> viewModel.navigateBack()
                     Key.Spacebar -> {

@@ -323,12 +323,13 @@ class AndroidExoPlayerController(
                 "ass", "ssa" -> androidx.media3.common.MimeTypes.TEXT_SSA
                 else -> androidx.media3.common.MimeTypes.APPLICATION_SUBRIP
             }
+            val isSelectedSub = sub.streamIndex == resolved.selectedSubtitleStreamIndex
             val flags = buildList {
-                if (sub.streamIndex == resolved.selectedSubtitleStreamIndex || sub.isDefault) {
+                if (isSelectedSub) {
                     add(C.SELECTION_FLAG_DEFAULT)
-                }
-                if (sub.isForced) {
-                    add(C.SELECTION_FLAG_FORCED)
+                    if (sub.isForced) {
+                        add(C.SELECTION_FLAG_FORCED)
+                    }
                 }
             }.fold(0) { acc, flag -> acc or flag }
 

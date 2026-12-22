@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -56,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
@@ -549,7 +549,7 @@ fun EmbyApp(
                         if (!uiState.errorBanner.isNullOrBlank()) {
                             Surface(
                                 color = EstuaryColors.Error.copy(alpha = 0.92f),
-                                shape = RoundedCornerShape(4.dp),
+                                shape = EstuaryShapes.Button,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(20.dp)
@@ -585,8 +585,8 @@ fun EmbyApp(
                                             onClick = { viewModel.navigateBack() },
                                             modifier = Modifier
                                                 .size(38.dp)
-                                                .estuaryFocusBorder(shape = RoundedCornerShape(4.dp))
-                                                .background(EstuaryColors.Surface, RoundedCornerShape(4.dp))
+                                                .estuaryFocusBorder(shape = EstuaryShapes.Button)
+                                                .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Button)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -623,7 +623,7 @@ fun EmbyApp(
                             if (!uiState.errorBanner.isNullOrBlank()) {
                                 Surface(
                                     color = EstuaryColors.Error.copy(alpha = 0.9f),
-                                    shape = RoundedCornerShape(4.dp),
+                                    shape = EstuaryShapes.Button,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 20.dp, vertical = 4.dp)
@@ -707,7 +707,8 @@ fun EmbyApp(
                                                     viewModel.loadLibraryPreview(
                                                         preview.libraryId,
                                                         preview.title,
-                                                        preview.collectionType
+                                                        preview.collectionType,
+                                                        forceRefresh = true
                                                     )
                                                 }
                                             )
@@ -729,7 +730,7 @@ fun EmbyApp(
                                                 onItemFocus = viewModel::onItemFocused,
                                                 onExitLeftToSidebar = { focusActiveSidebar() },
                                                 onRegisterRecoverFocus = { screenRecoverFocus = it },
-                                                onRefresh = viewModel::loadFavoritesPreview
+                                                onRefresh = { viewModel.loadFavoritesPreview(forceRefresh = true) }
                                             )
                                         }
 
@@ -977,6 +978,32 @@ fun EmbyApp(
                         } else {
                             null
                         },
+                        onOpenSeriesFolder = when {
+                            ctxItem.type.equals("Series", ignoreCase = true) -> {
+                                {
+                                    viewModel.dismissContextMenu()
+                                    viewModel.navigateTo(
+                                        AppRoute.Seasons(
+                                            seriesId = ctxItem.id,
+                                            seriesName = ctxItem.name
+                                        )
+                                    )
+                                }
+                            }
+                            !ctxItem.seriesId.isNullOrBlank() &&
+                                (ctxItem.type.equals("Episode", ignoreCase = true) || ctxItem.type.equals("Season", ignoreCase = true)) -> {
+                                {
+                                    viewModel.dismissContextMenu()
+                                    viewModel.navigateTo(
+                                        AppRoute.Seasons(
+                                            seriesId = ctxItem.seriesId,
+                                            seriesName = ctxItem.seriesName ?: ctxItem.name
+                                        )
+                                    )
+                                }
+                            }
+                            else -> null
+                        },
                         onToggleWatched = { viewModel.toggleWatched(ctxItem) },
                         onToggleFavorite = { viewModel.toggleFavorite(ctxItem) },
                         onShowDetailedInfo = { viewModel.openDetailedInfo(ctxItem) },
@@ -1061,7 +1088,8 @@ fun EmbyApp(
             uiState.voiceStatusMessage?.let { statusMsg ->
                 Surface(
                     color = EstuaryColors.SidebarBackground.copy(alpha = 0.95f),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = EstuaryShapes.Dialog,
+                    shadowElevation = 14.dp,
                     border = androidx.compose.foundation.BorderStroke(1.5.dp, EstuaryColors.AccentBright),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -1129,67 +1157,79 @@ private fun EstuarySidebar(
     onExitRightToContent: () -> Unit,
     onLogout: () -> Unit
 ) {
-    Column(
+    Box(
         modifier = Modifier
             .width(sidebarWidth)
             .fillMaxHeight()
             .background(EstuaryColors.SidebarBackground)
-            .verticalScroll(rememberScrollState())
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight) {
-                    onExitRightToContent()
-                    true
-                } else {
-                    false
-                }
-            }
-            .padding(vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        // Top user + brand bar
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight) {
+                        onExitRightToContent()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .padding(top = 14.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Person,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(30.dp)
-            )
-            Column {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Tv,
-                        contentDescription = null,
-                        tint = EstuaryColors.AccentBright,
-                        modifier = Modifier.size(18.dp)
-                    )
+            // Pinned top user + brand header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Person,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp)
+                )
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Tv,
+                            contentDescription = null,
+                            tint = EstuaryColors.AccentBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "EMBY PLAYER",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     Text(
-                        text = "EMBY PLAYER",
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        text = "$sessionUsername @ $serverName",
+                        color = EstuaryColors.TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = "$sessionUsername @ $serverName",
-                    color = EstuaryColors.TextSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
-        }
 
-        HorizontalDivider(
-            color = EstuaryColors.BorderSubtle,
-            modifier = Modifier.padding(vertical = 8.dp)
-        )
+            HorizontalDivider(
+                color = EstuaryColors.BorderSubtle,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+
+            // Scrollable menu items below pinned header
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = 8.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
 
         SidebarItem(
             label = "Domů",
@@ -1275,15 +1315,17 @@ private fun EstuarySidebar(
             onClick = onLogout
         )
 
-        val settingsReq = remember { FocusRequester() }
-        SidebarItem(
-            label = "Nastavení",
-            icon = Icons.Default.Settings,
-            selected = currentRoute is AppRoute.Settings,
-            focusRequester = settingsReq,
-            onFocused = { onSidebarItemFocused(settingsReq, SidebarPreviewTarget.Settings) },
-            onClick = { onNavigate(AppRoute.Settings) }
-        )
+                val settingsReq = remember { FocusRequester() }
+                SidebarItem(
+                    label = "Nastavení",
+                    icon = Icons.Default.Settings,
+                    selected = currentRoute is AppRoute.Settings,
+                    focusRequester = settingsReq,
+                    onFocused = { onSidebarItemFocused(settingsReq, SidebarPreviewTarget.Settings) },
+                    onClick = { onNavigate(AppRoute.Settings) }
+                )
+            }
+        }
     }
 }
 
@@ -1298,24 +1340,30 @@ private fun SidebarItem(
     onClick: () -> Unit
 ) {
     var hasFocus by remember { mutableStateOf(false) }
-    val bgColor = when {
-        hasFocus -> EstuaryColors.Accent
-        selected -> EstuaryColors.Accent.copy(alpha = 0.28f)
-        else -> Color.Transparent
+    val bgBrush = when {
+        hasFocus -> Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+        selected -> Brush.horizontalGradient(
+            listOf(EstuaryColors.Accent.copy(alpha = 0.30f), EstuaryColors.Accent.copy(alpha = 0.14f))
+        )
+        else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 1.dp)
             .focusRequester(focusRequester)
             .onFocusChanged {
                 val focusedNow = it.isFocused || it.hasFocus
                 hasFocus = focusedNow
                 if (focusedNow) onFocused()
             }
-            .background(bgColor)
+            .clip(EstuaryShapes.RowItem)
+            .background(bgBrush, EstuaryShapes.RowItem)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1457,8 +1505,9 @@ private fun EstuaryBottomNavigation(
                     Column(
                         modifier = Modifier
                             .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
-                            .background(bgColor, RoundedCornerShape(8.dp))
-                            .estuaryFocusBorder(shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.03f)
+                            .clip(EstuaryShapes.Button)
+                            .background(bgColor, EstuaryShapes.Button)
+                            .estuaryFocusBorder(shape = EstuaryShapes.Button, scaleOnFocus = 1.03f)
                             .clickable(onClick = tab.onClick)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,

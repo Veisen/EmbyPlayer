@@ -3,6 +3,7 @@ package cz.embyplayer.desktop
 import cz.embyplayer.storage.CacheStats
 import cz.embyplayer.storage.CachedHomeData
 import cz.embyplayer.storage.CachedLibraryData
+import cz.embyplayer.storage.CachedPreviewData
 import cz.embyplayer.storage.CachedSeriesData
 import cz.embyplayer.storage.LibraryCacheStorage
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,16 @@ class DesktopLibraryCacheStorage : LibraryCacheStorage {
     override suspend fun saveHome(cacheKey: String, data: CachedHomeData) {
         withContext(Dispatchers.IO) {
             writeJsonStream(safeFile("home", cacheKey), data)
+        }
+    }
+
+    override suspend fun loadPreview(cacheKey: String): CachedPreviewData? = withContext(Dispatchers.IO) {
+        readJsonStream<CachedPreviewData>(safeFile("preview", cacheKey))
+    }
+
+    override suspend fun savePreview(cacheKey: String, data: CachedPreviewData) {
+        withContext(Dispatchers.IO) {
+            writeJsonStream(safeFile("preview", cacheKey), data)
         }
     }
 

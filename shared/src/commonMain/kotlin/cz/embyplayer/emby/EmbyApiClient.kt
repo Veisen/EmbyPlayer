@@ -393,13 +393,19 @@ class EmbyApiClient {
             ?: source.defaultAudioStreamIndex
             ?: audioStreams.firstOrNull()?.index
 
+        val selectedAudio = audioStreams.firstOrNull { it.index == resolvedAudioIdx }
+
         val resolvedSubIdx = if (explicitSubtitleSelection) {
             subtitleStreamIndex
         } else {
-            subtitleStreamIndex ?: pickPreferredSubtitleStream(subtitleStreams, playbackSettings, source.defaultSubtitleStreamIndex)
+            subtitleStreamIndex ?: pickPreferredSubtitleStream(
+                subtitleStreams = subtitleStreams,
+                settings = playbackSettings,
+                serverDefaultIndex = source.defaultSubtitleStreamIndex,
+                selectedAudio = selectedAudio
+            )
         }
 
-        val selectedAudio = audioStreams.firstOrNull { it.index == resolvedAudioIdx }
         val videoStream = source.mediaStreams.firstOrNull { it.type == "Video" }
         val audioCodecLower = selectedAudio?.codec?.lowercase()
         val isPassthroughEligible = audioSettings.passthroughEnabled &&
@@ -443,7 +449,7 @@ class EmbyApiClient {
         )
     }
 
-    private fun pickPreferredAudioStream(
+    fun pickPreferredAudioStream(
         audioStreams: List<EmbyMediaStream>,
         settings: PlaybackSettings
     ): EmbyMediaStream? {
@@ -459,24 +465,44 @@ class EmbyApiClient {
         return null
     }
 
-    private fun pickPreferredSubtitleStream(
+    fun pickPreferredSubtitleStream(
         subtitleStreams: List<EmbyMediaStream>,
         settings: PlaybackSettings,
-        serverDefaultIndex: Int?
+        serverDefaultIndex: Int?,
+        selectedAudio: EmbyMediaStream? = null
     ): Int? {
         val primary = settings.preferredSubtitleLanguage.trim().lowercase()
         val fallback = settings.fallbackSubtitleLanguage.trim().lowercase()
 
-        return when (primary) {
-            "off" -> null
+        if (primary == "off") return null
+
+        if (primary == "auto") {
+            val serverDefault = serverDefaultIndex?.let { idx -> subtitleStreams.firstOrNull { it.index == idx } }
+            if (serverDefault != null && selectedAudio != null && !serverDefault.isForced) {
+                val audioLang = selectedAudio.language?.trim()?.lowercase()
+                if (!audioLang.isNullOrBlank() && matchesLanguage(serverDefault, languageAliases(audioLang))) {
+                    return findForcedSubtitle(subtitleStreams, audioLang)?.index
+                }
+            }
+            return serverDefaultIndex
+        }
+
+        val primaryAliases = languageAliases(primary)
+        if (selectedAudio != null && matchesLanguage(selectedAudio, primaryAliases)) {
+            return findForcedSubtitle(subtitleStreams, primary)?.index
+        }
+
+        findMatchingSubtitle(subtitleStreams, primary)?.index?.let { return it }
+        return when (fallback) {
+            "off", "" -> null
             "auto" -> serverDefaultIndex
             else -> {
-                findMatchingSubtitle(subtitleStreams, primary)?.index
-                    ?: when (fallback) {
-                        "off", "" -> null
-                        "auto" -> serverDefaultIndex
-                        else -> findMatchingSubtitle(subtitleStreams, fallback)?.index
-                    }
+                val fallbackAliases = languageAliases(fallback)
+                if (selectedAudio != null && matchesLanguage(selectedAudio, fallbackAliases)) {
+                    findForcedSubtitle(subtitleStreams, fallback)?.index
+                } else {
+                    findMatchingSubtitle(subtitleStreams, fallback)?.index
+                }
             }
         }
     }
@@ -487,6 +513,11 @@ class EmbyApiClient {
             matchesLanguage(stream, aliases) &&
                 stream.title?.contains("commentary", ignoreCase = true) != true
         } ?: streams.firstOrNull { matchesLanguage(it, aliases) }
+    }
+
+    private fun findForcedSubtitle(streams: List<EmbyMediaStream>, langCode: String): EmbyMediaStream? {
+        val aliases = languageAliases(langCode)
+        return streams.firstOrNull { matchesLanguage(it, aliases) && it.isForced }
     }
 
     private fun findMatchingSubtitle(streams: List<EmbyMediaStream>, langCode: String): EmbyMediaStream? {

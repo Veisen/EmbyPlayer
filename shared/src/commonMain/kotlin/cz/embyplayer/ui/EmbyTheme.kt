@@ -25,14 +25,21 @@ object EstuaryColors {
     val BackdropTintTop = Color(0xD9031526)
     val BackdropTintMid = Color(0xB3073052)
     val BackdropTintBottom = Color(0xEB030E1A)
-    val SidebarBackground = Color(0xED051626)
-    val ListPanelBackground = Color(0xB8041526)
+    val SidebarBackground = Color(0xC8051626)
+    val ListPanelBackground = Color(0xB8051A2E)
     val Surface = Color(0xD90A1F33)
+    val SurfaceGlass = Color(0xC8081E34)
     val SurfaceSolid = Color(0xFF0A1F33)
     val SurfaceElevated = Color(0xFF102C46)
+    val CardBackgroundTop = Color(0xFF0E2942)
+    val CardBackgroundBottom = Color(0xFF061626)
     val Accent = Color(0xFF12B5E5)
     val AccentBright = Color(0xFF28C9F7)
+    val AccentGradientStart = Color(0xFF1CC5F2)
+    val AccentGradientEnd = Color(0xFF0B85C4)
     val BannerBlue = Color(0xFF1942C9)
+    val BannerGradientStart = Color(0xFF1D4FD6)
+    val BannerGradientEnd = Color(0xFF0F88C7)
     val Gold = Color(0xFFFFC107)
     val Success = Color(0xFF4CAF50)
     val Warning = Color(0xFFFF9800)
@@ -40,6 +47,19 @@ object EstuaryColors {
     val TextPrimary = Color(0xFFF5F8FC)
     val TextSecondary = Color(0xFFB4C6D8)
     val BorderSubtle = Color(0x3D4692C9)
+    val SurfaceTopHighlight = Color(0x38FFFFFF)
+    val SoftWhiteBorder = Color(0x28FFFFFF)
+}
+
+object EstuaryShapes {
+    val Badge = RoundedCornerShape(6.dp)
+    val RowItem = RoundedCornerShape(8.dp)
+    val Button = RoundedCornerShape(10.dp)
+    val Card = RoundedCornerShape(10.dp)
+    val Poster = RoundedCornerShape(12.dp)
+    val Panel = RoundedCornerShape(14.dp)
+    val Dialog = RoundedCornerShape(18.dp)
+    val Chip = RoundedCornerShape(50)
 }
 
 private val EstuaryDarkScheme = darkColorScheme(
@@ -95,9 +115,16 @@ private class EstuaryFocusBorderNode(
     }
 
     private fun ContentDrawScope.drawBorderOutline() {
-        val strokeWidthPx = (if (hasFocus) 2.5.dp else 1.dp).toPx()
-        val color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle
         val outline = shape.createOutline(size, layoutDirection, this)
+        if (hasFocus) {
+            drawOutline(
+                outline = outline,
+                color = EstuaryColors.AccentBright.copy(alpha = 0.28f),
+                style = Stroke(width = 5.dp.toPx())
+            )
+        }
+        val strokeWidthPx = (if (hasFocus) 2.2.dp else 1.dp).toPx()
+        val color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle
         drawOutline(
             outline = outline,
             color = color,
@@ -139,8 +166,8 @@ private class EstuaryFocusBorderElement(
 }
 
 fun Modifier.estuaryFocusBorder(
-    shape: Shape = RoundedCornerShape(4.dp),
-    scaleOnFocus: Float = 1.02f,
+    shape: Shape = EstuaryShapes.Button,
+    scaleOnFocus: Float = 1.025f,
     addFocusable: Boolean = false,
     onFocused: (() -> Unit)? = null
 ): Modifier {

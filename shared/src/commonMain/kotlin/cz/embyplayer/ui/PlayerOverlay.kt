@@ -14,8 +14,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -78,7 +80,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -568,26 +570,20 @@ fun EstuaryPlayerScreen(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .systemBarsPadding()
                     .displayCutoutPadding()
             ) {
-                // =========================================================================
-                // TOP TRANSLUCENT OSD BAR (EmbyPlayer Logo | Time & SeekBar | Close X)
-                // =========================================================================
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .background(Color(0xC8030A14))
-                        .padding(horizontal = 24.dp, vertical = 10.dp)
-                ) {
+                val isNarrow = maxWidth < 720.dp
+                val hPad = if (isNarrow) 14.dp else 24.dp
+
+                val brandAndAudioSection: @Composable (Modifier) -> Unit = { mod ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = mod,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isNarrow) 10.dp else 18.dp)
                     ) {
                         // Brand logo (EmbyPlayer)
                         Row(
@@ -598,12 +594,12 @@ fun EstuaryPlayerScreen(
                                 imageVector = Icons.Default.Tv,
                                 contentDescription = null,
                                 tint = EstuaryColors.AccentBright,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(if (isNarrow) 22.dp else 26.dp)
                             )
                             Text(
                                 text = "EmbyPlayer",
                                 color = Color.White,
-                                fontSize = 19.sp,
+                                fontSize = if (isNarrow) 16.sp else 19.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -617,202 +613,240 @@ fun EstuaryPlayerScreen(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                 contentDescription = null,
                                 tint = Color(0xFFE2E8F0),
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             if (playerState.passthroughActive) {
                                 Text(
                                     text = "PASSTHROUGH",
                                     color = EstuaryColors.AccentBright,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             }
                         }
+                    }
+                }
 
-                        // Progress Bar + Elapsed/Total timestamps
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                val seekBarSection: @Composable (Modifier) -> Unit = { mod ->
+                    // Progress Bar + Elapsed/Total timestamps
+                    Column(
+                        modifier = mod,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            Text(
+                                text = formatPlayerHms(displayedPosMs),
+                                color = Color.White,
+                                fontSize = if (isNarrow) 12.sp else 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (currentChapter != null) {
                                 Text(
-                                    text = formatPlayerHms(displayedPosMs),
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                if (currentChapter != null) {
-                                    Text(
-                                        text = "${currentChapterIdx + 1}/${chapters.size} • ${currentChapter.name ?: "Kapitola ${currentChapterIdx + 1}"}",
-                                        color = EstuaryColors.AccentBright,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 12.dp).weight(1f, fill = false)
-                                    )
-                                }
-                                Text(
-                                    text = formatPlayerHms(durationMs),
-                                    color = Color(0xFFE2E8F0),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = "${currentChapterIdx + 1}/${chapters.size} • ${currentChapter.name ?: "Kapitola ${currentChapterIdx + 1}"}",
+                                    color = EstuaryColors.AccentBright,
+                                    fontSize = if (isNarrow) 11.sp else 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp).weight(1f, fill = false)
                                 )
                             }
+                            Text(
+                                text = formatPlayerHms(durationMs),
+                                color = Color(0xFFE2E8F0),
+                                fontSize = if (isNarrow) 12.sp else 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
 
-                            var isSliderFocused by remember { mutableStateOf(false) }
+                        var isSliderFocused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(26.dp)
+                                .focusRequester(seekBarFocusRequester)
+                                .onFocusChanged { isSliderFocused = it.isFocused || it.hasFocus }
+                                .onPreviewKeyEvent { keyEvent ->
+                                    when (keyEvent.key) {
+                                        Key.DirectionLeft -> {
+                                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                                lastInteractionTick++
+                                                onSeekBy(-10_000L)
+                                            }
+                                            true
+                                        }
+                                        Key.DirectionRight -> {
+                                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                                lastInteractionTick++
+                                                onSeekBy(30_000L)
+                                            }
+                                            true
+                                        }
+                                        Key.DirectionDown -> {
+                                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                                lastInteractionTick++
+                                                runCatching { playPauseFocusRequester.requestFocus() }
+                                            }
+                                            true
+                                        }
+                                        Key.DirectionUp -> {
+                                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                                lastInteractionTick++
+                                                runCatching { closeButtonFocusRequester.requestFocus() }
+                                            }
+                                            true
+                                        }
+                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                                lastInteractionTick++
+                                                onTogglePlayPause()
+                                            }
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                }
+                                .focusable()
+                                .then(
+                                    if (isSliderFocused) {
+                                        Modifier.border(
+                                            BorderStroke(1.5.dp, EstuaryColors.AccentBright),
+                                            RoundedCornerShape(4.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            // Custom crisp blue progress track with buffered reserve & chapter tick markers underneath touch-only Slider
+                            val bufferedFraction = (playerState.bufferedPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(26.dp)
-                                    .focusRequester(seekBarFocusRequester)
-                                    .onFocusChanged { isSliderFocused = it.isFocused || it.hasFocus }
-                                    .onPreviewKeyEvent { keyEvent ->
-                                        when (keyEvent.key) {
-                                            Key.DirectionLeft -> {
-                                                if (keyEvent.type == KeyEventType.KeyDown) {
-                                                    lastInteractionTick++
-                                                    onSeekBy(-10_000L)
-                                                }
-                                                true
-                                            }
-                                            Key.DirectionRight -> {
-                                                if (keyEvent.type == KeyEventType.KeyDown) {
-                                                    lastInteractionTick++
-                                                    onSeekBy(30_000L)
-                                                }
-                                                true
-                                            }
-                                            Key.DirectionDown -> {
-                                                if (keyEvent.type == KeyEventType.KeyDown) {
-                                                    lastInteractionTick++
-                                                    runCatching { playPauseFocusRequester.requestFocus() }
-                                                }
-                                                true
-                                            }
-                                            Key.DirectionUp -> {
-                                                if (keyEvent.type == KeyEventType.KeyDown) {
-                                                    lastInteractionTick++
-                                                    runCatching { closeButtonFocusRequester.requestFocus() }
-                                                }
-                                                true
-                                            }
-                                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                                                if (keyEvent.type == KeyEventType.KeyDown) {
-                                                    lastInteractionTick++
-                                                    onTogglePlayPause()
-                                                }
-                                                true
-                                            }
-                                            else -> false
-                                        }
-                                    }
-                                    .focusable()
-                                    .then(
-                                        if (isSliderFocused) {
-                                            Modifier.border(
-                                                BorderStroke(1.5.dp, EstuaryColors.AccentBright),
-                                                RoundedCornerShape(4.dp)
-                                            )
-                                        } else {
-                                            Modifier
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
+                                    .padding(horizontal = 6.dp)
+                                    .height(8.dp)
+                                    .background(Color(0x40FFFFFF))
                             ) {
-                                // Custom crisp blue progress track with buffered reserve & chapter tick markers underneath touch-only Slider
-                                val bufferedFraction = (playerState.bufferedPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 6.dp)
-                                        .height(8.dp)
-                                        .background(Color(0x40FFFFFF))
-                                ) {
-                                    if (bufferedFraction > 0.002f) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(bufferedFraction)
-                                                .fillMaxHeight()
-                                                .background(Color(0x66A8E1FA))
-                                        )
-                                    }
+                                if (bufferedFraction > 0.002f) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth(displayedFraction.coerceIn(0f, 1f))
+                                            .fillMaxWidth(bufferedFraction)
                                             .fillMaxHeight()
-                                            .background(EstuaryColors.AccentBright)
+                                            .background(Color(0x66A8E1FA))
                                     )
-                                    if (chapters.size > 1 && durationMs > 0L) {
-                                        Canvas(modifier = Modifier.fillMaxSize()) {
-                                            chapters.drop(1).forEach { chap ->
-                                                val frac = (chap.startPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                                                val x = size.width * frac
-                                                drawLine(
-                                                    color = Color(0xEE030A14),
-                                                    start = Offset(x, 0f),
-                                                    end = Offset(x, size.height),
-                                                    strokeWidth = 2.dp.toPx()
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
-
-                                Slider(
-                                    value = displayedFraction,
-                                    onValueChange = { fraction ->
-                                        lastInteractionTick++
-                                        draggingFraction = fraction
-                                    },
-                                    onValueChangeFinished = {
-                                        val target = draggingFraction
-                                        draggingFraction = null
-                                        if (target != null) {
-                                            lastInteractionTick++
-                                            onSeekTo((target * durationMs).toLong())
-                                        }
-                                    },
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = Color.Transparent,
-                                        activeTrackColor = Color.Transparent,
-                                        inactiveTrackColor = Color.Transparent
-                                    ),
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusProperties { canFocus = false }
+                                        .fillMaxWidth(displayedFraction.coerceIn(0f, 1f))
+                                        .fillMaxHeight()
+                                        .background(EstuaryColors.AccentBright)
                                 )
-                            }
-                        }
-
-                        // Top-right Close (X) button
-                        IconButton(
-                            onClick = effectiveStop,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .focusRequester(closeButtonFocusRequester)
-                                .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
-                                        lastInteractionTick++
-                                        runCatching { seekBarFocusRequester.requestFocus() }
-                                        true
-                                    } else {
-                                        false
+                                if (chapters.size > 1 && durationMs > 0L) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        chapters.drop(1).forEach { chap ->
+                                            val frac = (chap.startPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                                            val x = size.width * frac
+                                            drawLine(
+                                                color = Color(0xEE030A14),
+                                                start = Offset(x, 0f),
+                                                end = Offset(x, size.height),
+                                                strokeWidth = 2.dp.toPx()
+                                            )
+                                        }
                                     }
                                 }
-                                .estuaryFocusBorder(shape = CircleShape)
-                                .background(Color(0x55102C46), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Zavřít přehrávač",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                            }
+
+                            Slider(
+                                value = displayedFraction,
+                                onValueChange = { fraction ->
+                                    lastInteractionTick++
+                                    draggingFraction = fraction
+                                },
+                                onValueChangeFinished = {
+                                    val target = draggingFraction
+                                    draggingFraction = null
+                                    if (target != null) {
+                                        lastInteractionTick++
+                                        onSeekTo((target * durationMs).toLong())
+                                    }
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.Transparent,
+                                    activeTrackColor = Color.Transparent,
+                                    inactiveTrackColor = Color.Transparent
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusProperties { canFocus = false }
                             )
+                        }
+                    }
+                }
+
+                val closeButton: @Composable () -> Unit = {
+                    IconButton(
+                        onClick = effectiveStop,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .focusRequester(closeButtonFocusRequester)
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                    lastInteractionTick++
+                                    runCatching { seekBarFocusRequester.requestFocus() }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            .estuaryFocusBorder(shape = CircleShape)
+                            .background(Color(0x55102C46), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít přehrávač",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                // =========================================================================
+                // TOP TRANSLUCENT OSD BAR (EmbyPlayer Logo | Time & SeekBar | Close X)
+                // =========================================================================
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .background(Color(0xC8030A14))
+                        .padding(horizontal = hPad, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isNarrow) 8.dp else 0.dp)
+                ) {
+                    if (isNarrow) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            brandAndAudioSection(Modifier.weight(1f))
+                            closeButton()
+                        }
+                        seekBarSection(Modifier.fillMaxWidth())
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            brandAndAudioSection(Modifier)
+                            seekBarSection(Modifier.weight(1f))
+                            closeButton()
                         }
                     }
                 }
@@ -863,28 +897,27 @@ fun EstuaryPlayerScreen(
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .background(Color(0xCC030A14))
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                        .padding(horizontal = hPad, vertical = if (isNarrow) 12.dp else 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Upper tier: Thumbnail | Metadata | 2x2 Technical Flags + End Time
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        // Left: 16:9 Framed Thumbnail
-                        val thumbUrl = remember(session?.serverUrl, session?.userId, item?.id) {
-                            if (session != null && apiClient != null && item != null) {
-                                apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 480)
-                            } else {
-                                null
-                            }
+                    val thumbUrl = remember(session?.serverUrl, session?.userId, item?.id) {
+                        if (session != null && apiClient != null && item != null) {
+                            apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 480)
+                        } else {
+                            null
                         }
+                    }
+                    val thumbBox: @Composable () -> Unit = {
                         Box(
                             modifier = Modifier
-                                .width(154.dp)
+                                .width(if (isNarrow) 96.dp else 154.dp)
                                 .aspectRatio(16f / 9f)
-                                .border(1.5.dp, Color(0xBBFFFFFF), RectangleShape)
+                                .graphicsLayer {
+                                    shadowElevation = 10.dp.toPx()
+                                    shape = EstuaryShapes.Card
+                                    clip = true
+                                }
+                                .border(1.5.dp, EstuaryColors.SurfaceTopHighlight, EstuaryShapes.Card)
                                 .background(EstuaryColors.SurfaceElevated),
                             contentAlignment = Alignment.Center
                         ) {
@@ -900,14 +933,15 @@ fun EstuaryPlayerScreen(
                                     imageVector = Icons.Default.Movie,
                                     contentDescription = null,
                                     tint = EstuaryColors.TextSecondary,
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(if (isNarrow) 26.dp else 34.dp)
                                 )
                             }
                         }
+                    }
 
-                        // Middle: Series/Year + Large Title + Season/Episode or Chapter/HDMI info
+                    val metadataColumn: @Composable (Modifier) -> Unit = { mod ->
                         Column(
-                            modifier = Modifier.weight(1f),
+                            modifier = mod,
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             val isEpisode = item?.type.equals("Episode", ignoreCase = true)
@@ -923,7 +957,7 @@ fun EstuaryPlayerScreen(
                                 Text(
                                     text = topSubtitle,
                                     color = Color(0xFFE2E8F0),
-                                    fontSize = 15.sp,
+                                    fontSize = if (isNarrow) 12.sp else 15.sp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -933,9 +967,9 @@ fun EstuaryPlayerScreen(
                             Text(
                                 text = item?.name ?: "Přehrávač",
                                 color = Color.White,
-                                fontSize = 23.sp,
+                                fontSize = if (isNarrow) 17.sp else 23.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = if (isNarrow) 2 else 1,
                                 overflow = TextOverflow.Ellipsis
                             )
 
@@ -946,12 +980,12 @@ fun EstuaryPlayerScreen(
                                     seasonNum?.let { "Sezóna: $it" },
                                     epNum?.let { "Epizoda: $it" },
                                     playerState.displayModeLabel.takeIf { it.isNotBlank() }?.let { "HDMI: $it" }
-                                ).joinToString("    ")
+                                ).joinToString(if (isNarrow) " • " else "    ")
                                 if (seParts.isNotBlank()) {
                                     Text(
                                         text = seParts,
                                         color = Color(0xFFCBD5E1),
-                                        fontSize = 14.sp,
+                                        fontSize = if (isNarrow) 12.sp else 14.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -968,64 +1002,101 @@ fun EstuaryPlayerScreen(
                                     Text(
                                         text = subLine,
                                         color = Color(0xFFCBD5E1),
-                                        fontSize = 13.sp,
+                                        fontSize = if (isNarrow) 12.sp else 13.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
+                    }
 
-                        // Right: 2x2 Bordered Media Flags Grid + End Clock Time
-                        val summary = remember(item?.id, item?.mediaSources) { item?.primaryMediaSummary() }
-                        val vCodec = playerState.videoCodecLabel.ifBlank { summary?.videoCodec ?: "VIDEO" }.uppercase()
-                        val vRes = when {
-                            playerState.videoWidth >= 3800 -> "4K UHD"
-                            playerState.videoWidth >= 1900 -> "1080 HD"
-                            playerState.videoWidth >= 1260 -> "720p"
-                            playerState.videoHeight > 0 -> "${playerState.videoHeight}p"
-                            else -> summary?.resolutionLabel ?: "HD"
-                        } + if (playerState.isHdrVideo) " HDR" else ""
-                        val rawAudio = playerState.audioCodecLabel.ifBlank { summary?.audioCodec ?: "AUDIO" }.uppercase()
-                        val aCodec = when (rawAudio) {
-                            "EAC3" -> "DD+"
-                            "AC3" -> "DOLBY"
-                            "TRUEHD" -> "TrueHD"
-                            else -> rawAudio
-                        }
-                        val aChannels = summary?.audioChannels ?: "2.0"
+                    val summary = remember(item?.id, item?.mediaSources) { item?.primaryMediaSummary() }
+                    val vCodec = playerState.videoCodecLabel.ifBlank { summary?.videoCodec ?: "VIDEO" }.uppercase()
+                    val vRes = when {
+                        playerState.videoWidth >= 3800 -> "4K UHD"
+                        playerState.videoWidth >= 1900 -> "1080 HD"
+                        playerState.videoWidth >= 1260 -> "720p"
+                        playerState.videoHeight > 0 -> "${playerState.videoHeight}p"
+                        else -> summary?.resolutionLabel ?: "HD"
+                    } + if (playerState.isHdrVideo) " HDR" else ""
+                    val rawAudio = playerState.audioCodecLabel.ifBlank { summary?.audioCodec ?: "AUDIO" }.uppercase()
+                    val aCodec = when (rawAudio) {
+                        "EAC3" -> "DD+"
+                        "AC3" -> "DOLBY"
+                        "TRUEHD" -> "TrueHD"
+                        else -> rawAudio
+                    }
+                    val aChannels = summary?.audioChannels ?: "2.0"
 
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                    // Upper tier: Thumbnail | Metadata | Technical Flags + End Time
+                    if (isNarrow) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                PlayerOsdFlagBox(text = vCodec)
-                                PlayerOsdFlagBox(text = vRes)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                PlayerOsdFlagBox(text = aCodec)
-                                PlayerOsdFlagBox(text = aChannels)
-                            }
+                            thumbBox()
+                            metadataColumn(Modifier.weight(1f))
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PlayerOsdFlagBox(text = vCodec, compact = true)
+                            PlayerOsdFlagBox(text = vRes, compact = true)
+                            PlayerOsdFlagBox(text = aCodec, compact = true)
+                            PlayerOsdFlagBox(text = aChannels, compact = true)
                             if (endClockLabel.isNotBlank()) {
                                 Text(
-                                    text = "Čas ukončení $endClockLabel",
+                                    text = "Konec $endClockLabel",
                                     color = Color(0xFFE2E8F0),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(start = 4.dp)
                                 )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            thumbBox()
+                            metadataColumn(Modifier.weight(1f))
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PlayerOsdFlagBox(text = vCodec)
+                                    PlayerOsdFlagBox(text = vRes)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PlayerOsdFlagBox(text = aCodec)
+                                    PlayerOsdFlagBox(text = aChannels)
+                                }
+                                if (endClockLabel.isNotBlank()) {
+                                    Text(
+                                        text = "Čas ukončení $endClockLabel",
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
                         }
                     }
 
                     HorizontalDivider(color = Color(0x26FFFFFF))
 
-                    // Lower tier: Transport Controls (|◄ ◄◄ ❚❚ ■ ►► ►|) + Right Quick Actions (Chapters, Audio, Subtitles, Gear)
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        // Centered Transport Icons
+                    val transportControls: @Composable (Modifier) -> Unit = { mod ->
                         Row(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = mod,
+                            horizontalArrangement = Arrangement.spacedBy(if (isNarrow) 4.dp else 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             PlayerOsdIconButton(
@@ -1084,39 +1155,58 @@ fun EstuaryPlayerScreen(
                                 onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
                             )
                         }
+                    }
 
-                        // Right-side Quick Actions: Chapters, Audio, Subtitles, Settings
-                        Row(
-                            modifier = Modifier.align(Alignment.CenterEnd),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    val quickActionsContent: @Composable () -> Unit = {
+                        if (chapters.isNotEmpty()) {
+                            PlayerOsdSmallAction(
+                                icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                label = "Kapitoly (${chapters.size})",
+                                onClick = { showChaptersDialog = true },
+                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            )
+                        }
+                        PlayerOsdIconButton(
+                            icon = Icons.Default.Audiotrack,
+                            contentDescription = "Zvukové stopy",
+                            onClick = { showAudioDialog = true },
+                            onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                        )
+                        PlayerOsdIconButton(
+                            icon = Icons.Default.Subtitles,
+                            contentDescription = "Titulky",
+                            onClick = { showSubtitleDialog = true },
+                            onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                        )
+                        PlayerOsdIconButton(
+                            icon = Icons.Default.Settings,
+                            contentDescription = "Nastavení přehrávání",
+                            onClick = { showToolsDialog = true },
+                            onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                        )
+                    }
+
+                    // Lower tier: Transport Controls + Quick Actions (stacked cleanly on narrow portrait)
+                    if (isNarrow) {
+                        transportControls(Modifier.align(Alignment.CenterHorizontally))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (chapters.isNotEmpty()) {
-                                PlayerOsdSmallAction(
-                                    icon = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                    label = "Kapitoly (${chapters.size})",
-                                    onClick = { showChaptersDialog = true },
-                                    onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
-                                )
+                            quickActionsContent()
+                        }
+                    } else {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            transportControls(Modifier.align(Alignment.Center))
+                            Row(
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                quickActionsContent()
                             }
-                            PlayerOsdIconButton(
-                                icon = Icons.Default.Audiotrack,
-                                contentDescription = "Zvukové stopy",
-                                onClick = { showAudioDialog = true },
-                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
-                            )
-                            PlayerOsdIconButton(
-                                icon = Icons.Default.Subtitles,
-                                contentDescription = "Titulky",
-                                onClick = { showSubtitleDialog = true },
-                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
-                            )
-                            PlayerOsdIconButton(
-                                icon = Icons.Default.Settings,
-                                contentDescription = "Nastavení přehrávání",
-                                onClick = { showToolsDialog = true },
-                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
-                            )
                         }
                     }
                 }
@@ -1217,19 +1307,20 @@ fun EstuaryPlayerScreen(
 }
 
 @Composable
-private fun PlayerOsdFlagBox(text: String) {
+private fun PlayerOsdFlagBox(text: String, compact: Boolean = false) {
     Box(
         modifier = Modifier
-            .widthIn(min = 82.dp)
-            .border(BorderStroke(1.2.dp, Color(0xCCFFFFFF)), RectangleShape)
-            .background(Color(0x99020B14))
-            .padding(horizontal = 10.dp, vertical = 3.dp),
+            .widthIn(min = if (compact) 48.dp else 82.dp)
+            .clip(EstuaryShapes.Badge)
+            .background(Color(0xB3071C30))
+            .border(BorderStroke(1.dp, Color(0x55A8D8FF)), EstuaryShapes.Badge)
+            .padding(horizontal = if (compact) 7.dp else 10.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = Color.White,
-            fontSize = 12.sp,
+            fontSize = if (compact) 11.sp else 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1
         )

@@ -97,6 +97,7 @@ data class PlaybackSettings(
     val forceTranscoding: Boolean = false,
     val preferHevcInTranscode: Boolean = true,
     val autoSwitchDisplayMode: Boolean = true,
+    val autoPlayNextEpisode: Boolean = true,
     val preferredAudioLanguage: String = "ces",
     val fallbackAudioLanguage: String = "eng",
     val preferredSubtitleLanguage: String = "ces",
