@@ -1,6 +1,5 @@
 package cz.embyplayer.ui
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -1430,7 +1429,7 @@ private fun EstuaryBackdrop(
     val liveFocusedItem by focusedItemFlow.collectAsState()
     val focusedItem = liveFocusedItem ?: fallbackItem
     val targetUrl = remember(session.serverUrl, session.userId, focusedItem?.id) {
-        focusedItem?.let { apiClient.backdropImageUrl(session, it, maxWidth = 1280) }
+        focusedItem?.let { apiClient.backdropImageUrl(session, it, maxWidth = 960) }
     }
     var settledUrl by remember { mutableStateOf(targetUrl) }
     LaunchedEffect(targetUrl) {
@@ -1439,18 +1438,16 @@ private fun EstuaryBackdrop(
         } else if (settledUrl == null) {
             settledUrl = targetUrl
         } else {
-            delay(220)
+            delay(320)
             settledUrl = targetUrl
         }
     }
-    Crossfade(targetState = settledUrl, modifier = Modifier.fillMaxSize()) { url ->
-        if (url != null) {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+    if (settledUrl != null) {
+        AsyncImage(
+            model = settledUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }

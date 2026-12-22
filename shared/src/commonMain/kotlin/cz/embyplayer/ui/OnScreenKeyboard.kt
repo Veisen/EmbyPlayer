@@ -423,40 +423,42 @@ private fun OnScreenKeyboardOverlay(
         val viewportWidth = (textScrollState.viewportSize).takeIf { it > 0 } ?: 400
         when {
             cursorPixelX < current + margin -> {
-                textScrollState.animateScrollTo((cursorPixelX - margin).coerceIn(0, maxScroll))
+                textScrollState.scrollTo((cursorPixelX - margin).coerceIn(0, maxScroll))
             }
             cursorPixelX > current + viewportWidth - margin -> {
-                textScrollState.animateScrollTo((cursorPixelX - viewportWidth + margin).coerceIn(0, maxScroll))
+                textScrollState.scrollTo((cursorPixelX - viewportWidth + margin).coerceIn(0, maxScroll))
             }
         }
     }
 
-    val digitRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-    val rows: List<List<String>> = when (mode) {
-        OskLayoutMode.LETTERS -> listOf(
-            digitRow,
-            listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
-            listOf("a", "s", "d", "f", "g", "h", "j", "k", "l", "-"),
-            listOf("z", "x", "c", "v", "b", "n", "m", ".", "/", ":")
-        ).map { row ->
-            if (uppercase) row.map { it.uppercase() } else row
-        }
+    val rows: List<List<String>> = remember(mode, uppercase) {
+        val digitRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+        when (mode) {
+            OskLayoutMode.LETTERS -> listOf(
+                digitRow,
+                listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
+                listOf("a", "s", "d", "f", "g", "h", "j", "k", "l", "-"),
+                listOf("z", "x", "c", "v", "b", "n", "m", ".", "/", ":")
+            ).map { row ->
+                if (uppercase) row.map { it.uppercase() } else row
+            }
 
-        OskLayoutMode.CZECH -> listOf(
-            digitRow,
-            listOf("á", "č", "ď", "é", "ě", "í", "ň", "ó", "ř", "š"),
-            listOf("ť", "ú", "ů", "ý", "ž", "ä", "ö", "ü", "ľ", "ĺ"),
-            listOf(".", ",", "-", ":", "/", "@", "?", "!", "'", "\"")
-        ).map { row ->
-            if (uppercase) row.map { it.uppercase() } else row
-        }
+            OskLayoutMode.CZECH -> listOf(
+                digitRow,
+                listOf("á", "č", "ď", "é", "ě", "í", "ň", "ó", "ř", "š"),
+                listOf("ť", "ú", "ů", "ý", "ž", "ä", "ö", "ü", "ľ", "ĺ"),
+                listOf(".", ",", "-", ":", "/", "@", "?", "!", "'", "\"")
+            ).map { row ->
+                if (uppercase) row.map { it.uppercase() } else row
+            }
 
-        OskLayoutMode.SYMBOLS -> listOf(
-            digitRow,
-            listOf(":", "/", ".", "-", "_", "@", "?", "=", "&", "+"),
-            listOf("#", "!", "*", "(", ")", "[", "]", "{", "}", "%"),
-            listOf("$", "~", ";", ",", "'", "\"", "\\", "|", "<", ">")
-        )
+            OskLayoutMode.SYMBOLS -> listOf(
+                digitRow,
+                listOf(":", "/", ".", "-", "_", "@", "?", "=", "&", "+"),
+                listOf("#", "!", "*", "(", ")", "[", "]", "{", "}", "%"),
+                listOf("$", "~", ";", ",", "'", "\"", "\\", "|", "<", ">")
+            )
+        }
     }
 
     Box(
@@ -806,8 +808,8 @@ private fun OnScreenKeyboardOverlay(
                         onClick = deleteBeforeCursor
                     )
                     OskKeyButton(
-                        label = "Vše",
-                        modifier = Modifier.weight(0.95f).focusRequester(clearReq),
+                        label = "Smazat vše",
+                        modifier = Modifier.weight(1.4f).focusRequester(clearReq),
                         onFocused = { lastKeyFocusRequester = clearReq },
                         onClick = {
                             text = ""
@@ -920,10 +922,11 @@ private fun OskKeyButton(
             Text(
                 text = label,
                 color = Color.White,
-                fontSize = 15.sp,
+                fontSize = if (label.length > 7) 12.sp else 15.sp,
                 fontWeight = if (hasFocus || isPrimary) FontWeight.Bold else FontWeight.Medium,
                 textAlign = TextAlign.Center,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

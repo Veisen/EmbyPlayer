@@ -2,6 +2,9 @@ package cz.embyplayer.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +23,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -49,6 +53,13 @@ import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
+// Disable Android TV's default PivotBringIntoViewSpec (which pivots focused LazyRow items
+// to 30% from the left edge and causes every subsequent Down press to shift rows horizontally).
+@OptIn(ExperimentalFoundationApi::class)
+private val NoOpBringIntoViewSpec = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
 private class HomeNavCursor {
     var activeSecIdx: Int = 0
     var activeColIdx: Int = 0
@@ -60,6 +71,7 @@ private class HomeNavCursor {
     var backdropJob: Job? = null
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     session: ServerSession,
@@ -170,7 +182,7 @@ fun HomeScreen(
                 if (smooth) {
                     listState.animateScrollBy(
                         delta,
-                        animationSpec = tween(durationMillis = 85, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 65, easing = FastOutSlowInEasing)
                     )
                 } else {
                     listState.scrollBy(delta)
@@ -442,83 +454,85 @@ fun HomeScreen(
         }
         val sectionSpacing = if (isCompactWidth || isCompactHeight) 12.dp else 20.dp
 
-        LazyColumn(
-            state = verticalListState,
-            contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(sectionSpacing),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            itemsIndexed(sections, key = { _, sec -> sec.id }) { secIndex, section ->
-                val rowListState = rowStateFor(section.id)
-                val rowItemRequesters = reqMapFor(section.id)
+        CompositionLocalProvider(LocalBringIntoViewSpec provides NoOpBringIntoViewSpec) {
+            LazyColumn(
+                state = verticalListState,
+                contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(sectionSpacing),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(sections, key = { _, sec -> sec.id }) { secIndex, section ->
+                    val rowListState = rowStateFor(section.id)
+                    val rowItemRequesters = reqMapFor(section.id)
 
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
-                ) {
-                    Text(
-                        text = section.title,
-                        color = Color.White,
-                        fontSize = if (isCompactWidth || isCompactHeight) 15.sp else 19.sp,
-                        fontWeight = FontWeight.Normal,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-
-                    LazyRow(
-                        state = rowListState,
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
                     ) {
-                        itemsIndexed(section.items, key = { _, item -> "${section.id}-${item.id}" }) { itemIndex, item ->
-                            val imageUrl = remember(session.serverUrl, session.userId, item.id) {
-                                apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 420)
-                            }
-                            val itemReq = remember(section.id, item.id) { FocusRequester() }
-                            DisposableEffect(section.id, itemIndex, itemReq) {
-                                rowItemRequesters[itemIndex] = itemReq
-                                onDispose {
-                                    if (rowItemRequesters[itemIndex] === itemReq) {
-                                        rowItemRequesters.remove(itemIndex)
-                                    }
-                                }
-                            }
-                            val tileMod = Modifier
-                                .focusRequester(itemReq)
-                                .let { m ->
-                                    if (secIndex == 0 && itemIndex == 0) {
-                                        m.focusRequester(firstTileFocusRequester)
-                                    } else {
-                                        m
-                                    }
-                                }
+                        Text(
+                            text = section.title,
+                            color = Color.White,
+                            fontSize = if (isCompactWidth || isCompactHeight) 15.sp else 19.sp,
+                            fontWeight = FontWeight.Normal,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
 
-                            KodiHomeTile(
-                                item = item,
-                                imageUrl = imageUrl,
-                                tileWidth = tileWidth,
-                                onClick = { onItemClick(item) },
-                                onContextMenu = { onItemContextMenu(item) },
-                                onFocus = {
-                                    cursor.activeSecIdx = secIndex
-                                    cursor.activeColIdx = itemIndex
-                                    cursor.activeItemId = item.id
-                                    lastColBySectionId[section.id] = itemIndex
-                                    if (!cursor.suppressCenterXCapture) {
-                                        val vis = rowListState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == itemIndex }
-                                        if (vis != null) {
-                                            cursor.preferredCenterX = vis.offset + vis.size / 2f
+                        LazyRow(
+                            state = rowListState,
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            itemsIndexed(section.items, key = { _, item -> "${section.id}-${item.id}" }) { itemIndex, item ->
+                                val imageUrl = remember(session.serverUrl, session.userId, item.id) {
+                                    apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 360)
+                                }
+                                val itemReq = remember(section.id, item.id) { FocusRequester() }
+                                DisposableEffect(section.id, itemIndex, itemReq) {
+                                    rowItemRequesters[itemIndex] = itemReq
+                                    onDispose {
+                                        if (rowItemRequesters[itemIndex] === itemReq) {
+                                            rowItemRequesters.remove(itemIndex)
                                         }
                                     }
-                                    cursor.backdropJob?.cancel()
-                                    cursor.backdropJob = coroutineScope.launch {
-                                        delay(160.milliseconds)
-                                        onItemFocus(item)
+                                }
+                                val tileMod = Modifier
+                                    .focusRequester(itemReq)
+                                    .let { m ->
+                                        if (secIndex == 0 && itemIndex == 0) {
+                                            m.focusRequester(firstTileFocusRequester)
+                                        } else {
+                                            m
+                                        }
                                     }
-                                },
-                                modifier = tileMod
-                            )
+
+                                KodiHomeTile(
+                                    item = item,
+                                    imageUrl = imageUrl,
+                                    tileWidth = tileWidth,
+                                    onClick = { onItemClick(item) },
+                                    onContextMenu = { onItemContextMenu(item) },
+                                    onFocus = {
+                                        cursor.activeSecIdx = secIndex
+                                        cursor.activeColIdx = itemIndex
+                                        cursor.activeItemId = item.id
+                                        lastColBySectionId[section.id] = itemIndex
+                                        if (!cursor.suppressCenterXCapture) {
+                                            val vis = rowListState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == itemIndex }
+                                            if (vis != null) {
+                                                cursor.preferredCenterX = vis.offset + vis.size / 2f
+                                            }
+                                        }
+                                        cursor.backdropJob?.cancel()
+                                        cursor.backdropJob = coroutineScope.launch {
+                                            delay(260.milliseconds)
+                                            onItemFocus(item)
+                                        }
+                                    },
+                                    modifier = tileMod
+                                )
+                            }
                         }
                     }
                 }
