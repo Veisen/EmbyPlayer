@@ -9,11 +9,19 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.awt.Color
 import java.awt.Desktop
+import java.awt.GraphicsEnvironment
+import java.awt.RenderingHints
+import java.awt.SystemTray
+import java.awt.TrayIcon
+import java.awt.image.BufferedImage
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
+import javax.swing.SwingUtilities
 import kotlin.coroutines.coroutineContext
 
 class DesktopOfflineDownloadStorage : OfflineDownloadStorage {
@@ -23,9 +31,73 @@ class DesktopOfflineDownloadStorage : OfflineDownloadStorage {
         "Downloads/EmbyPlayer"
     ).apply { mkdirs() }
     private val indexFile: File = File(downloadDir, "downloads.json")
+    private var trayIcon: TrayIcon? = null
 
     override val downloadDirectoryPath: String get() = downloadDir.absolutePath
     override val canOpenDirectory: Boolean = true
+
+    private fun formatBytes(bytes: Long): String {
+        val mb = bytes.toDouble() / (1024.0 * 1024.0)
+        return if (mb >= 1024.0) {
+            String.format(Locale.US, "%.2f GB", mb / 1024.0)
+        } else {
+            String.format(Locale.US, "%.1f MB", mb)
+        }
+    }
+
+    private fun ensureTrayIcon(): TrayIcon? {
+        trayIcon?.let { return it }
+        if (GraphicsEnvironment.isHeadless() || !SystemTray.isSupported()) return null
+        return runCatching {
+            val img = BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB).apply {
+                val g = createGraphics()
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+                g.color = Color(0x12, 0xB5, 0xE5)
+                g.fillOval(0, 0, 16, 16)
+                g.color = Color.WHITE
+                g.fillPolygon(intArrayOf(6, 12, 6), intArrayOf(4, 8, 12), 3)
+                g.dispose()
+            }
+            TrayIcon(img, "EmbyPlayer").apply {
+                isImageAutoSize = true
+                addActionListener { openDownloadDirectory() }
+                SystemTray.getSystemTray().add(this)
+            }.also { trayIcon = it }
+        }.getOrNull()
+    }
+
+    private fun showSystemToast(title: String, message: String, type: TrayIcon.MessageType) {
+        SwingUtilities.invokeLater {
+            runCatching {
+                ensureTrayIcon()?.displayMessage(title, message, type)
+            }
+        }
+    }
+
+    override fun onDownloadStarted(itemId: String, title: String) {
+        showSystemToast("Stahování zahájeno", title, TrayIcon.MessageType.INFO)
+    }
+
+    override fun onDownloadCompleted(itemId: String, title: String, totalBytes: Long) {
+        val suffix = if (totalBytes > 0L) " (${formatBytes(totalBytes)})" else ""
+        showSystemToast("Staženo pro offline", "$title$suffix", TrayIcon.MessageType.INFO)
+    }
+
+    override fun onDownloadFailed(itemId: String, title: String, errorMessage: String) {
+        showSystemToast("Chyba stahování", "$title — ${errorMessage.take(100)}", TrayIcon.MessageType.ERROR)
+    }
+
+    override fun release() {
+        val existing = trayIcon ?: return
+        trayIcon = null
+        SwingUtilities.invokeLater {
+            runCatching {
+                if (SystemTray.isSupported()) {
+                    SystemTray.getSystemTray().remove(existing)
+                }
+            }
+        }
+    }
 
     override fun openDownloadDirectory() {
         runCatching {

@@ -175,6 +175,7 @@ data class EmbyAppUiState(
     val isLoadingPlaylists: Boolean = false,
     val playlistActionStatus: String? = null,
     val offlineDownloads: List<OfflineDownloadItem> = emptyList(),
+    val downloadToast: DownloadToast? = null,
     val downloadDirectoryPath: String = "",
     val canOpenDownloadDirectory: Boolean = false,
     val connectionTestStatus: String? = null,
@@ -232,6 +233,17 @@ data class PendingResumeChoice(
     val mediaSourceId: String? = null
 )
 
+enum class DownloadToastKind { STARTED, COMPLETED, FAILED }
+
+data class DownloadToast(
+    val id: Long,
+    val itemId: String,
+    val title: String,
+    val message: String,
+    val kind: DownloadToastKind,
+    val playableEntry: OfflineDownloadItem? = null
+)
+
 class EmbyAppViewModel(
     val apiClient: EmbyApiClient,
     private val storage: PreferencesStorage,
@@ -277,6 +289,8 @@ class EmbyAppViewModel(
     private var aiJob: Job? = null
     private var pendingPinAction: (() -> Unit)? = null
     private val activeDownloadJobs = mutableMapOf<String, Job>()
+    private var downloadToastJob: Job? = null
+    private var downloadToastCounter: Long = 0L
     var playerBackIntercept: (() -> Boolean)? = null
     var customKeyboardBackIntercept: (() -> Boolean)? = null
 
@@ -2646,12 +2660,21 @@ class EmbyAppViewModel(
             val updatedList = listOf(initialEntry) + _uiState.value.offlineDownloads.filterNot { it.itemId == item.id }
             _uiState.update { it.copy(offlineDownloads = updatedList) }
             downloadStorage.saveIndex(updatedList)
+            downloadStorage.onDownloadStarted(item.id, displayTitle)
+            showDownloadToast(
+                itemId = item.id,
+                title = displayTitle,
+                message = "Stahování zahájeno",
+                kind = DownloadToastKind.STARTED,
+                autoDismissMs = 3500L
+            )
             runCatching {
                 downloadStorage.downloadFile(
                     url = url,
                     headers = headers,
                     destPath = destPath,
                     onProgress = { downloaded, total ->
+                        downloadStorage.onDownloadProgress(item.id, displayTitle, downloaded, total)
                         _uiState.update { state ->
                             state.copy(
                                 offlineDownloads = state.offlineDownloads.map {
@@ -2667,46 +2690,107 @@ class EmbyAppViewModel(
                 )
             }.onSuccess { bytes ->
                 activeDownloadJobs.remove(item.id)
+                var completedEntry: OfflineDownloadItem? = null
+                var finalBytes = bytes
                 val finalList = _uiState.value.offlineDownloads.map {
                     if (it.itemId == item.id) {
-                        it.copy(
+                        finalBytes = if (it.totalBytes > 0L) it.totalBytes else bytes
+                        val done = it.copy(
                             status = DownloadStatus.COMPLETED,
                             downloadedBytes = bytes,
-                            totalBytes = if (it.totalBytes > 0L) it.totalBytes else bytes,
+                            totalBytes = finalBytes,
                             errorMessage = null
                         )
+                        completedEntry = done
+                        done
                     } else {
                         it
                     }
                 }
                 _uiState.update { it.copy(offlineDownloads = finalList) }
                 downloadStorage.saveIndex(finalList)
+                downloadStorage.onDownloadCompleted(item.id, displayTitle, finalBytes)
+                showDownloadToast(
+                    itemId = item.id,
+                    title = displayTitle,
+                    message = "Staženo — klepnutím přehraješ offline",
+                    kind = DownloadToastKind.COMPLETED,
+                    playableEntry = completedEntry,
+                    autoDismissMs = 6500L
+                )
             }.onFailure { err ->
                 activeDownloadJobs.remove(item.id)
                 if (err is kotlinx.coroutines.CancellationException) return@onFailure
+                val errMsg = err.message ?: err.toString()
                 val finalList = _uiState.value.offlineDownloads.map {
                     if (it.itemId == item.id) {
-                        it.copy(status = DownloadStatus.FAILED, errorMessage = err.message ?: err.toString())
+                        it.copy(status = DownloadStatus.FAILED, errorMessage = errMsg)
                     } else {
                         it
                     }
                 }
                 _uiState.update { it.copy(offlineDownloads = finalList) }
                 downloadStorage.saveIndex(finalList)
+                downloadStorage.onDownloadFailed(item.id, displayTitle, errMsg)
+                showDownloadToast(
+                    itemId = item.id,
+                    title = displayTitle,
+                    message = "Chyba stahování: ${errMsg.take(80)}",
+                    kind = DownloadToastKind.FAILED,
+                    autoDismissMs = 6500L
+                )
             }
         }
         activeDownloadJobs[item.id] = job
     }
 
+    private fun showDownloadToast(
+        itemId: String,
+        title: String,
+        message: String,
+        kind: DownloadToastKind,
+        playableEntry: OfflineDownloadItem? = null,
+        autoDismissMs: Long = 4500L
+    ) {
+        downloadToastJob?.cancel()
+        val toast = DownloadToast(
+            id = ++downloadToastCounter,
+            itemId = itemId,
+            title = title,
+            message = message,
+            kind = kind,
+            playableEntry = playableEntry
+        )
+        _uiState.update { it.copy(downloadToast = toast) }
+        downloadToastJob = scope.launch {
+            delay(autoDismissMs)
+            _uiState.update { state ->
+                if (state.downloadToast?.id == toast.id) state.copy(downloadToast = null) else state
+            }
+        }
+    }
+
+    fun dismissDownloadToast() {
+        downloadToastJob?.cancel()
+        downloadToastJob = null
+        _uiState.update { it.copy(downloadToast = null) }
+    }
+
     fun cancelOrDeleteDownload(itemId: String) {
         activeDownloadJobs.remove(itemId)?.cancel()
+        downloadStorage.onDownloadCancelled(itemId)
         val target = _uiState.value.offlineDownloads.firstOrNull { it.itemId == itemId }
         if (target != null) {
             downloadStorage.deleteFile(target.filePath)
         }
         scope.launch {
             val remaining = _uiState.value.offlineDownloads.filterNot { it.itemId == itemId }
-            _uiState.update { it.copy(offlineDownloads = remaining) }
+            _uiState.update { state ->
+                state.copy(
+                    offlineDownloads = remaining,
+                    downloadToast = if (state.downloadToast?.itemId == itemId) null else state.downloadToast
+                )
+            }
             downloadStorage.saveIndex(remaining)
         }
     }

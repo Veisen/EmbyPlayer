@@ -1,5 +1,6 @@
 package cz.embyplayer
 
+import android.Manifest
 import android.app.PictureInPictureParams
 import android.app.UiModeManager
 import android.content.Context
@@ -23,6 +24,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +63,9 @@ class MainActivity : ComponentActivity() {
     private var composeDirectionalHandler: ((FocusDirection) -> Boolean)? = null
     private var currentPreferredDisplayModeId: Int = 0
     private var hasHardwareKeyboard by mutableStateOf(false)
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* handled gracefully by AndroidOfflineDownloadStorage */ }
 
     @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,7 +101,16 @@ class MainActivity : ComponentActivity() {
             platformKind = platformKind,
             cacheStorage = AndroidLibraryCacheStorage(applicationContext),
             voiceSearchController = voiceSearchController,
-            downloadStorage = AndroidOfflineDownloadStorage(applicationContext)
+            downloadStorage = AndroidOfflineDownloadStorage(
+                context = applicationContext,
+                onEnsureNotificationPermission = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        runCatching {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
+            )
         )
 
         onBackPressedDispatcher.addCallback(

@@ -133,6 +133,8 @@ fun SettingsScreen(
     onToggleCodec: (AudioCodec, Boolean) -> Unit,
     onTogglePcmFallback: (Boolean) -> Unit,
     onUpdatePlaybackSettings: (PlaybackSettings) -> Unit,
+    isDesktopFullscreen: Boolean = false,
+    onSetDesktopFullscreen: ((Boolean) -> Unit)? = null,
     onUpdateAiSettings: (AiAssistantSettings) -> Unit = {},
     onTestAiConnection: () -> Unit = {},
     onUpdateConnectionConfig: (localUrl: String, remoteUrl: String, headerName: String, token: String) -> Unit = { _, _, _, _ -> },
@@ -351,6 +353,14 @@ fun SettingsScreen(
                 )
 
                 if (platformKind == PlatformKind.DESKTOP) {
+                    if (onSetDesktopFullscreen != null) {
+                        SettingsToggleRow(
+                            title = "Celoobrazovkový režim (Fullscreen)",
+                            subtitle = "Přepne okno a celou obrazovku (také F11 nebo Alt+Enter). Poslední stav se uloží a obnoví při dalším spuštění.",
+                            checked = isDesktopFullscreen,
+                            onCheckedChange = onSetDesktopFullscreen
+                        )
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     EstuaryTextInput(
                         value = playbackSettings.vlcLibraryPath,

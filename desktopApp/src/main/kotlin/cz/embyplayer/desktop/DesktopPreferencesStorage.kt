@@ -17,10 +17,13 @@ private data class DesktopConfigFile(
     val savedSessions: List<ServerSession> = emptyList(),
     val audioSettings: AudioPassthroughSettings = AudioPassthroughSettings(),
     val playbackSettings: PlaybackSettings = PlaybackSettings(),
-    val aiSettings: AiAssistantSettings = AiAssistantSettings()
+    val aiSettings: AiAssistantSettings = AiAssistantSettings(),
+    val startFullscreen: Boolean = true
 )
 
 class DesktopPreferencesStorage : PreferencesStorage {
+
+    private val fileLock = Any()
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -34,18 +37,35 @@ class DesktopPreferencesStorage : PreferencesStorage {
         File(dir, "config.json")
     }
 
-    private suspend fun readConfig(): DesktopConfigFile = withContext(Dispatchers.IO) {
-        if (!configFile.exists()) return@withContext DesktopConfigFile()
+    private fun readConfigSync(): DesktopConfigFile = synchronized(fileLock) {
+        if (!configFile.exists()) return@synchronized DesktopConfigFile()
         runCatching {
             json.decodeFromString<DesktopConfigFile>(configFile.readText())
         }.getOrDefault(DesktopConfigFile())
     }
 
+    private fun writeConfigSync(transform: (DesktopConfigFile) -> DesktopConfigFile) = synchronized(fileLock) {
+        val current = readConfigSync()
+        val updated = transform(current)
+        runCatching {
+            configFile.parentFile?.mkdirs()
+            configFile.writeText(json.encodeToString(updated))
+        }
+    }
+
+    fun loadStartFullscreenBlocking(): Boolean = readConfigSync().startFullscreen
+
+    fun saveStartFullscreenBlocking(fullscreen: Boolean) {
+        writeConfigSync { it.copy(startFullscreen = fullscreen) }
+    }
+
+    private suspend fun readConfig(): DesktopConfigFile = withContext(Dispatchers.IO) {
+        readConfigSync()
+    }
+
     private suspend fun writeConfig(transform: (DesktopConfigFile) -> DesktopConfigFile) {
         withContext(Dispatchers.IO) {
-            val current = readConfig()
-            val updated = transform(current)
-            configFile.writeText(json.encodeToString(updated))
+            writeConfigSync(transform)
         }
     }
 

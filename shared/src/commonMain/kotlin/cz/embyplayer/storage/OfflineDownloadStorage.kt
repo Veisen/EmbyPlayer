@@ -42,6 +42,12 @@ interface OfflineDownloadStorage {
         destPath: String,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Long
+    fun onDownloadStarted(itemId: String, title: String) {}
+    fun onDownloadProgress(itemId: String, title: String, downloadedBytes: Long, totalBytes: Long) {}
+    fun onDownloadCompleted(itemId: String, title: String, totalBytes: Long) {}
+    fun onDownloadFailed(itemId: String, title: String, errorMessage: String) {}
+    fun onDownloadCancelled(itemId: String) {}
+    fun release() {}
 }
 
 object NoOpOfflineDownloadStorage : OfflineDownloadStorage {

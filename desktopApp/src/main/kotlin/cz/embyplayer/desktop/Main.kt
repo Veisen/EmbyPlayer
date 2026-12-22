@@ -48,41 +48,47 @@ fun main() = application {
     val isWindows = remember {
         System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
     }
+    val prefsStorage = remember { DesktopPreferencesStorage() }
+    val initialFullscreen = remember { prefsStorage.loadStartFullscreenBlocking() }
     val playerController = DesktopEmbeddedPlayerController()
     val voiceSearchController = DesktopVoiceSearchController()
+    val downloadStorage = remember { DesktopOfflineDownloadStorage() }
     val viewModel = EmbyAppViewModel(
         apiClient = EmbyApiClient(),
-        storage = DesktopPreferencesStorage(),
+        storage = prefsStorage,
         playerController = playerController,
         platformKind = PlatformKind.DESKTOP,
         cacheStorage = DesktopLibraryCacheStorage(),
         voiceSearchController = voiceSearchController,
-        downloadStorage = DesktopOfflineDownloadStorage()
+        downloadStorage = downloadStorage
     )
-    var isFullscreen by remember { mutableStateOf(true) }
+    var isFullscreen by remember { mutableStateOf(initialFullscreen) }
     var awtWindow by remember { mutableStateOf<AwtWindow?>(null) }
     val windowState = rememberWindowState(
-        placement = if (isWindows) WindowPlacement.Floating else WindowPlacement.Fullscreen,
+        placement = if (isWindows || !initialFullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen,
         position = WindowPosition.Aligned(Alignment.Center),
         width = 1280.dp,
         height = 760.dp
     )
-    fun toggleFullscreen() {
-        val next = !isFullscreen
-        isFullscreen = next
+    fun setFullscreenMode(fullscreen: Boolean) {
+        isFullscreen = fullscreen
+        prefsStorage.saveStartFullscreenBlocking(fullscreen)
         if (isWindows) {
             awtWindow?.let { win ->
                 SwingUtilities.invokeLater {
-                    WindowsBorderlessFullscreen.setFullscreen(win, next)
+                    WindowsBorderlessFullscreen.setFullscreen(win, fullscreen)
                 }
             }
         } else {
-            windowState.placement = if (next) {
+            windowState.placement = if (fullscreen) {
                 WindowPlacement.Fullscreen
             } else {
                 WindowPlacement.Floating
             }
         }
+    }
+    fun toggleFullscreen() {
+        setFullscreenMode(!isFullscreen)
     }
     val focusBridge = remember {
         object {
@@ -94,6 +100,7 @@ fun main() = application {
     fun shutdownAndExit() {
         if (focusBridge.isClosing) return
         focusBridge.isClosing = true
+        prefsStorage.saveStartFullscreenBlocking(isFullscreen)
         voiceSearchController.cancelVoiceSearch()
         runBlocking {
             withTimeoutOrNull(1500.milliseconds) {
@@ -101,6 +108,7 @@ fun main() = application {
             }
         }
         playerController.releaseResources()
+        downloadStorage.release()
         exitApplication()
     }
 
@@ -206,6 +214,8 @@ fun main() = application {
         val videoFrame by playerController.videoFrameFlow.collectAsState()
         EmbyApp(
             viewModel = viewModel,
+            isDesktopFullscreen = isFullscreen,
+            onSetDesktopFullscreen = ::setFullscreenMode,
             videoSurface = { modifier ->
                 Box(
                     modifier = modifier.background(Color.Black),

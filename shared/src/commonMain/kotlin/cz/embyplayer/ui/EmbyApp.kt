@@ -29,6 +29,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
@@ -97,8 +101,10 @@ import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.AppRoute
+import cz.embyplayer.state.DownloadToastKind
 import cz.embyplayer.state.EmbyAppViewModel
 import cz.embyplayer.state.LibraryFilterPreset
+import cz.embyplayer.storage.DownloadStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.TimeZone
@@ -110,6 +116,8 @@ import kotlin.time.Duration.Companion.seconds
 fun EmbyApp(
     viewModel: EmbyAppViewModel,
     hasHardwareKeyboard: Boolean = (viewModel.platformKind == PlatformKind.DESKTOP),
+    isDesktopFullscreen: Boolean = false,
+    onSetDesktopFullscreen: ((Boolean) -> Unit)? = null,
     videoSurface: @Composable (Modifier) -> Unit,
     onFocusEnvironment: (FocusManager, InputModeManager) -> Unit = { _, _ -> },
     onRegisterDirectionalHandler: ((FocusDirection) -> Boolean) -> Unit = {}
@@ -892,6 +900,8 @@ fun EmbyApp(
                                         platformKind = viewModel.platformKind,
                                         audioSettings = uiState.audioSettings,
                                         playbackSettings = uiState.playbackSettings,
+                                        isDesktopFullscreen = isDesktopFullscreen,
+                                        onSetDesktopFullscreen = onSetDesktopFullscreen,
                                         aiSettings = uiState.aiSettings,
                                         aiTestStatus = uiState.aiTestStatus,
                                         isTestingAi = uiState.isTestingAi,
@@ -926,6 +936,15 @@ fun EmbyApp(
                         }
                     }
 
+                    val activeDownloads = uiState.offlineDownloads.filter { it.status == DownloadStatus.DOWNLOADING }
+                    val downloadBadgeText = if (activeDownloads.isNotEmpty()) {
+                        val first = activeDownloads.first()
+                        val pctText = if (first.totalBytes > 0L) "${(first.progressFraction * 100).toInt()} %" else "…"
+                        if (activeDownloads.size == 1) pctText else "${activeDownloads.size} • $pctText"
+                    } else {
+                        null
+                    }
+
                     if (useBottomNav) {
                         LaunchedEffect(uiState.currentRoute, uiState.homeSections.isNotEmpty()) {
                             if (uiState.currentRoute is AppRoute.Home && uiState.homeSections.isNotEmpty() && !anyChildHasFocus) {
@@ -945,6 +964,7 @@ fun EmbyApp(
                                 libraries = uiState.libraries,
                                 voiceSearchSupported = uiState.voiceSearchSupported,
                                 isVoiceListening = uiState.isVoiceListening,
+                                downloadBadgeText = downloadBadgeText,
                                 onNavigate = { viewModel.navigateTo(it, addToBackStack = (uiState.currentRoute != it)) },
                                 onOpenAiAssistant = viewModel::openAiAssistantDialog,
                                 onVoiceSearch = viewModel::startVoiceSearch,
@@ -970,6 +990,7 @@ fun EmbyApp(
                                 libraries = uiState.libraries,
                                 voiceSearchSupported = uiState.voiceSearchSupported,
                                 isVoiceListening = uiState.isVoiceListening,
+                                downloadBadgeText = downloadBadgeText,
                                 homeFocusRequester = homeNavFocusRequester,
                                 onSidebarItemFocused = { req, target ->
                                     lastSidebarItemFocus = req
@@ -1299,6 +1320,88 @@ fun EmbyApp(
                     }
                 }
             }
+
+            if (!playerState.isActive) {
+                uiState.downloadToast?.let { toast ->
+                    val accent = when (toast.kind) {
+                        DownloadToastKind.STARTED -> EstuaryColors.AccentBright
+                        DownloadToastKind.COMPLETED -> EstuaryColors.Success
+                        DownloadToastKind.FAILED -> EstuaryColors.Error
+                    }
+                    val icon = when (toast.kind) {
+                        DownloadToastKind.STARTED -> Icons.Default.Download
+                        DownloadToastKind.COMPLETED -> Icons.Default.CheckCircle
+                        DownloadToastKind.FAILED -> Icons.Default.ErrorOutline
+                    }
+                    Surface(
+                        color = EstuaryColors.SidebarBackground.copy(alpha = 0.96f),
+                        shape = EstuaryShapes.Panel,
+                        shadowElevation = 14.dp,
+                        border = androidx.compose.foundation.BorderStroke(1.5.dp, accent),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .systemBarsPadding()
+                            .displayCutoutPadding()
+                            .padding(top = 20.dp, end = 20.dp)
+                            .widthIn(min = 240.dp, max = 380.dp)
+                            .focusProperties { canFocus = false }
+                            .clickable {
+                                val playable = toast.playableEntry
+                                viewModel.dismissDownloadToast()
+                                if (toast.kind == DownloadToastKind.COMPLETED && playable != null) {
+                                    viewModel.playOfflineDownload(playable)
+                                } else {
+                                    viewModel.navigateTo(AppRoute.Settings)
+                                }
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = toast.title,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = toast.message,
+                                    color = EstuaryColors.TextSecondary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = viewModel::dismissDownloadToast,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .focusProperties { canFocus = false }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Zavřít",
+                                    tint = EstuaryColors.TextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         }
     }
@@ -1314,6 +1417,7 @@ private fun EstuarySidebar(
     libraries: List<EmbyItem>,
     voiceSearchSupported: Boolean,
     isVoiceListening: Boolean,
+    downloadBadgeText: String? = null,
     homeFocusRequester: FocusRequester,
     onSidebarItemFocused: (FocusRequester, SidebarPreviewTarget) -> Unit,
     onNavigate: (AppRoute) -> Unit,
@@ -1486,6 +1590,7 @@ private fun EstuarySidebar(
                     icon = Icons.Default.Settings,
                     selected = currentRoute is AppRoute.Settings,
                     focusRequester = settingsReq,
+                    badgeText = downloadBadgeText,
                     onFocused = { onSidebarItemFocused(settingsReq, SidebarPreviewTarget.Settings) },
                     onClick = { onNavigate(AppRoute.Settings) }
                 )
@@ -1502,6 +1607,7 @@ private fun SidebarItem(
     focusRequester: FocusRequester,
     onFocused: () -> Unit,
     modifier: Modifier = Modifier,
+    badgeText: String? = null,
     onClick: () -> Unit
 ) {
     var hasFocus by remember { mutableStateOf(false) }
@@ -1544,8 +1650,22 @@ private fun SidebarItem(
             fontWeight = if (hasFocus || selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (hasFocus || selected) Color.White else EstuaryColors.TextPrimary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
+        if (!badgeText.isNullOrBlank()) {
+            Text(
+                text = badgeText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(EstuaryShapes.Chip)
+                    .background(EstuaryColors.Accent.copy(alpha = 0.85f))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            )
+        }
     }
 }
 
@@ -1554,6 +1674,7 @@ private data class BottomNavTab(
     val label: String,
     val icon: ImageVector,
     val selected: Boolean,
+    val badgeText: String? = null,
     val onClick: () -> Unit
 )
 
@@ -1563,6 +1684,7 @@ private fun EstuaryBottomNavigation(
     libraries: List<EmbyItem>,
     voiceSearchSupported: Boolean,
     isVoiceListening: Boolean,
+    downloadBadgeText: String? = null,
     onNavigate: (AppRoute) -> Unit,
     onOpenAiAssistant: () -> Unit,
     onVoiceSearch: () -> Unit,
@@ -1642,6 +1764,7 @@ private fun EstuaryBottomNavigation(
                 label = "Nastavení",
                 icon = Icons.Default.Settings,
                 selected = currentRoute is AppRoute.Settings,
+                badgeText = downloadBadgeText,
                 onClick = { onNavigate(AppRoute.Settings) }
             )
         )
@@ -1687,12 +1810,30 @@ private fun EstuaryBottomNavigation(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (tab.selected && !hasFocus) EstuaryColors.AccentBright else fgColor,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (tab.selected && !hasFocus) EstuaryColors.AccentBright else fgColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            if (!tab.badgeText.isNullOrBlank()) {
+                                Text(
+                                    text = tab.badgeText,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .clip(EstuaryShapes.Chip)
+                                        .background(EstuaryColors.Accent.copy(alpha = 0.9f))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = tab.label,
                             fontSize = 11.sp,
