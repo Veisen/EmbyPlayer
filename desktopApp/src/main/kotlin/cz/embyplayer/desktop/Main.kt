@@ -56,7 +56,8 @@ fun main() = application {
         playerController = playerController,
         platformKind = PlatformKind.DESKTOP,
         cacheStorage = DesktopLibraryCacheStorage(),
-        voiceSearchController = voiceSearchController
+        voiceSearchController = voiceSearchController,
+        downloadStorage = DesktopOfflineDownloadStorage()
     )
     var isFullscreen by remember { mutableStateOf(true) }
     var awtWindow by remember { mutableStateOf<AwtWindow?>(null) }

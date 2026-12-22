@@ -29,8 +29,12 @@ import cz.embyplayer.storage.CachedHomeSection
 import cz.embyplayer.storage.CachedLibraryData
 import cz.embyplayer.storage.CachedPreviewData
 import cz.embyplayer.storage.CachedSeriesData
+import cz.embyplayer.storage.DownloadStatus
 import cz.embyplayer.storage.LibraryCacheStorage
 import cz.embyplayer.storage.NoOpLibraryCacheStorage
+import cz.embyplayer.storage.NoOpOfflineDownloadStorage
+import cz.embyplayer.storage.OfflineDownloadItem
+import cz.embyplayer.storage.OfflineDownloadStorage
 import cz.embyplayer.storage.PreferencesStorage
 import cz.embyplayer.voice.AiAssistantClient
 import cz.embyplayer.voice.AiChatTurn
@@ -170,6 +174,9 @@ data class EmbyAppUiState(
     val playlists: List<EmbyItem> = emptyList(),
     val isLoadingPlaylists: Boolean = false,
     val playlistActionStatus: String? = null,
+    val offlineDownloads: List<OfflineDownloadItem> = emptyList(),
+    val downloadDirectoryPath: String = "",
+    val canOpenDownloadDirectory: Boolean = false,
     val connectionTestStatus: String? = null,
     val isTestingConnection: Boolean = false,
     val pendingPinPromptTitle: String? = null,
@@ -231,7 +238,8 @@ class EmbyAppViewModel(
     val playerController: PlayerController,
     val platformKind: PlatformKind,
     private val cacheStorage: LibraryCacheStorage = NoOpLibraryCacheStorage,
-    private val voiceSearchController: VoiceSearchController = UnsupportedVoiceSearchController
+    private val voiceSearchController: VoiceSearchController = UnsupportedVoiceSearchController,
+    private val downloadStorage: OfflineDownloadStorage = NoOpOfflineDownloadStorage
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -268,6 +276,7 @@ class EmbyAppViewModel(
     private val webMovieSearchClient = WebMovieSearchClient()
     private var aiJob: Job? = null
     private var pendingPinAction: (() -> Unit)? = null
+    private val activeDownloadJobs = mutableMapOf<String, Job>()
     var playerBackIntercept: (() -> Boolean)? = null
     var customKeyboardBackIntercept: (() -> Boolean)? = null
 
@@ -286,6 +295,13 @@ class EmbyAppViewModel(
             val savedSession = storage.loadSession()
             val savedSessions = storage.loadSavedSessions()
             val stats = cacheStorage.getCacheStats()
+            val savedDownloads = downloadStorage.loadIndex().map { entry ->
+                if (entry.status == DownloadStatus.DOWNLOADING) {
+                    entry.copy(status = DownloadStatus.FAILED, errorMessage = "Přerušeno při restartu")
+                } else {
+                    entry
+                }
+            }
             playerController.applyAudioSettings(savedAudio)
             _uiState.update {
                 it.copy(
@@ -296,6 +312,9 @@ class EmbyAppViewModel(
                     playbackSettings = savedPlayback,
                     aiSettings = savedAi,
                     cacheStats = stats,
+                    offlineDownloads = savedDownloads,
+                    downloadDirectoryPath = downloadStorage.downloadDirectoryPath,
+                    canOpenDownloadDirectory = downloadStorage.canOpenDirectory,
                     voiceSearchSupported = voiceSearchController.isSupported
                 )
             }
@@ -2590,6 +2609,154 @@ class EmbyAppViewModel(
             apiKey = bundle.aiApiKey ?: current.apiKey
         )
         updateAiSettings(next)
+    }
+
+    fun startOfflineDownload(item: EmbyItem) {
+        val session = _uiState.value.session ?: return
+        if (activeDownloadJobs.containsKey(item.id)) return
+        val container = item.mediaSources.firstOrNull()?.container?.takeIf { it.isNotBlank() } ?: "mkv"
+        val displayTitle = if (!item.seriesName.isNullOrBlank() && item.indexNumber != null) {
+            "${item.seriesName} - S${item.parentIndexNumber ?: 1}E${item.indexNumber} - ${item.name}"
+        } else {
+            item.name
+        }
+        val destPath = downloadStorage.targetFilePath(item.id, displayTitle, container)
+        if (destPath.isBlank()) {
+            _uiState.update { it.copy(errorBanner = "Stahování není na této platformě podporováno.") }
+            return
+        }
+        val url = apiClient.itemDownloadUrl(session, item.id)
+        val headers = buildMap {
+            putAll(session.activeRemoteAuthHeaders())
+            put("X-Emby-Token", session.accessToken)
+        }
+        val initialEntry = OfflineDownloadItem(
+            itemId = item.id,
+            title = displayTitle,
+            seriesName = item.seriesName,
+            type = item.type,
+            container = container,
+            filePath = destPath,
+            totalBytes = 0L,
+            downloadedBytes = 0L,
+            status = DownloadStatus.DOWNLOADING,
+            addedAtEpochMs = Clock.System.now().toEpochMilliseconds()
+        )
+        val job = scope.launch {
+            val updatedList = listOf(initialEntry) + _uiState.value.offlineDownloads.filterNot { it.itemId == item.id }
+            _uiState.update { it.copy(offlineDownloads = updatedList) }
+            downloadStorage.saveIndex(updatedList)
+            runCatching {
+                downloadStorage.downloadFile(
+                    url = url,
+                    headers = headers,
+                    destPath = destPath,
+                    onProgress = { downloaded, total ->
+                        _uiState.update { state ->
+                            state.copy(
+                                offlineDownloads = state.offlineDownloads.map {
+                                    if (it.itemId == item.id) {
+                                        it.copy(downloadedBytes = downloaded, totalBytes = total)
+                                    } else {
+                                        it
+                                    }
+                                }
+                            )
+                        }
+                    }
+                )
+            }.onSuccess { bytes ->
+                activeDownloadJobs.remove(item.id)
+                val finalList = _uiState.value.offlineDownloads.map {
+                    if (it.itemId == item.id) {
+                        it.copy(
+                            status = DownloadStatus.COMPLETED,
+                            downloadedBytes = bytes,
+                            totalBytes = if (it.totalBytes > 0L) it.totalBytes else bytes,
+                            errorMessage = null
+                        )
+                    } else {
+                        it
+                    }
+                }
+                _uiState.update { it.copy(offlineDownloads = finalList) }
+                downloadStorage.saveIndex(finalList)
+            }.onFailure { err ->
+                activeDownloadJobs.remove(item.id)
+                if (err is kotlinx.coroutines.CancellationException) return@onFailure
+                val finalList = _uiState.value.offlineDownloads.map {
+                    if (it.itemId == item.id) {
+                        it.copy(status = DownloadStatus.FAILED, errorMessage = err.message ?: err.toString())
+                    } else {
+                        it
+                    }
+                }
+                _uiState.update { it.copy(offlineDownloads = finalList) }
+                downloadStorage.saveIndex(finalList)
+            }
+        }
+        activeDownloadJobs[item.id] = job
+    }
+
+    fun cancelOrDeleteDownload(itemId: String) {
+        activeDownloadJobs.remove(itemId)?.cancel()
+        val target = _uiState.value.offlineDownloads.firstOrNull { it.itemId == itemId }
+        if (target != null) {
+            downloadStorage.deleteFile(target.filePath)
+        }
+        scope.launch {
+            val remaining = _uiState.value.offlineDownloads.filterNot { it.itemId == itemId }
+            _uiState.update { it.copy(offlineDownloads = remaining) }
+            downloadStorage.saveIndex(remaining)
+        }
+    }
+
+    fun openDownloadDirectory() {
+        downloadStorage.openDownloadDirectory()
+    }
+
+    fun playOfflineDownload(entry: OfflineDownloadItem) {
+        if (!downloadStorage.fileExists(entry.filePath)) {
+            _uiState.update { it.copy(errorBanner = "Stažený soubor už na disku neexistuje.") }
+            return
+        }
+        val session = _uiState.value.session ?: ServerSession(
+            serverUrl = "http://localhost",
+            userId = "offline",
+            username = "Offline",
+            accessToken = ""
+        )
+        val localSession = session.copy(isUsingRemoteUrl = false, remoteAuthToken = "")
+        val offlineItem = EmbyItem(
+            id = entry.itemId,
+            name = entry.title,
+            type = entry.type,
+            seriesName = entry.seriesName
+        )
+        val fileUrl = if (entry.filePath.startsWith("file://")) entry.filePath else "file://${entry.filePath.replace('\\', '/')}"
+        val resolved = cz.embyplayer.emby.ResolvedPlayback(
+            item = offlineItem,
+            mediaSource = cz.embyplayer.model.EmbyMediaSource(
+                id = "offline-${entry.itemId}",
+                name = "Offline soubor",
+                container = entry.container
+            ),
+            streamUrl = fileUrl,
+            playbackMethod = cz.embyplayer.model.PlaybackMethod.DIRECT_PLAY,
+            playSessionId = null,
+            selectedAudioStreamIndex = null,
+            selectedSubtitleStreamIndex = null,
+            isPassthroughEligible = false,
+            audioCodec = null,
+            videoCodec = null,
+            startPositionMs = 0L
+        )
+        playerController.play(
+            resolved = resolved,
+            session = localSession,
+            audioSettings = _uiState.value.audioSettings,
+            playbackSettings = _uiState.value.playbackSettings
+        )
     }
 
     fun toggleWatched(item: EmbyItem) {

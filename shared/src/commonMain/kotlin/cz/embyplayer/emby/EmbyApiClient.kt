@@ -282,6 +282,9 @@ class EmbyApiClient {
         return response["Id"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()
     }
 
+    fun itemDownloadUrl(session: ServerSession, itemId: String): String =
+        "${session.serverUrl}/Items/$itemId/Download?api_key=${session.accessToken}"
+
     suspend fun getLibraries(session: ServerSession): List<EmbyItem> {
         val response: EmbyItemsResponse = client.get("${session.serverUrl}/Users/${session.userId}/Views") {
             applySessionHeaders(session)

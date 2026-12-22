@@ -52,12 +52,14 @@ kotlin {
 
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
+            implementation(libs.zxing.core)
         }
 
         val desktopMain by getting {
             dependencies {
                 implementation(libs.ktor.client.cio)
                 implementation(libs.kotlinx.coroutines.swing)
+                implementation(libs.zxing.core)
             }
         }
 

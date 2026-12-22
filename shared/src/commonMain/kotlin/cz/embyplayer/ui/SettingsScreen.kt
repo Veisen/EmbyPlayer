@@ -17,13 +17,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -59,6 +62,8 @@ import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.model.SharedConfigBundle
 import cz.embyplayer.storage.CacheStats
+import cz.embyplayer.storage.DownloadStatus
+import cz.embyplayer.storage.OfflineDownloadItem
 
 private data class BitrateOption(val mbps: Int, val label: String)
 
@@ -118,6 +123,12 @@ fun SettingsScreen(
     isTestingConnection: Boolean = false,
     detectedCapabilities: DetectedAudioCapabilities,
     cacheStats: CacheStats,
+    offlineDownloads: List<OfflineDownloadItem> = emptyList(),
+    downloadDirectoryPath: String = "",
+    canOpenDownloadDirectory: Boolean = false,
+    onPlayOfflineDownload: (OfflineDownloadItem) -> Unit = {},
+    onCancelOrDeleteDownload: (String) -> Unit = {},
+    onOpenDownloadDirectory: () -> Unit = {},
     onTogglePassthrough: (Boolean) -> Unit,
     onToggleCodec: (AudioCodec, Boolean) -> Unit,
     onTogglePcmFallback: (Boolean) -> Unit,
@@ -633,6 +644,94 @@ fun SettingsScreen(
             }
         }
 
+        // Offline / External Downloads section (Android & Desktop PC)
+        SettingsCard(title = "Stažené soubory (Offline / PC)") {
+            if (downloadDirectoryPath.isNotBlank()) {
+                Text(
+                    text = "Složka: $downloadDirectoryPath",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = EstuaryColors.TextSecondary
+                )
+            }
+            if (canOpenDownloadDirectory) {
+                EstuaryActionButton(
+                    text = "Otevřít složku se soubory",
+                    isPrimary = false,
+                    onClick = onOpenDownloadDirectory,
+                    leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) }
+                )
+            }
+            if (offlineDownloads.isEmpty()) {
+                Text(
+                    text = "Zatím nejsou žádné stažené filmy ani epizody. Tlačítko „Stáhnout offline“ najdeš na detailu každého filmu nebo epizody.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EstuaryColors.TextSecondary
+                )
+            } else {
+                offlineDownloads.forEach { dl ->
+                    val mbDone = (dl.downloadedBytes / (1024.0 * 1024.0))
+                    val mbTotal = (dl.totalBytes / (1024.0 * 1024.0))
+                    val sizeText = if (dl.totalBytes > 0L) {
+                        "${((mbDone * 10).toInt() / 10.0)} / ${((mbTotal * 10).toInt() / 10.0)} MB"
+                    } else {
+                        "${((mbDone * 10).toInt() / 10.0)} MB"
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EstuaryColors.SurfaceElevated.copy(alpha = 0.7f))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = dl.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EstuaryColors.TextPrimary
+                        )
+                        val statusText = when (dl.status) {
+                            DownloadStatus.DOWNLOADING -> "Stahuje se… $sizeText (${(dl.progressFraction * 100).toInt()} %)"
+                            DownloadStatus.COMPLETED -> "Připraveno offline • $sizeText"
+                            DownloadStatus.FAILED -> "Chyba: ${dl.errorMessage ?: "neznámá"}"
+                        }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when (dl.status) {
+                                DownloadStatus.COMPLETED -> EstuaryColors.Success
+                                DownloadStatus.FAILED -> EstuaryColors.Error
+                                DownloadStatus.DOWNLOADING -> EstuaryColors.AccentBright
+                            }
+                        )
+                        if (dl.status == DownloadStatus.DOWNLOADING) {
+                            LinearProgressIndicator(
+                                progress = { dl.progressFraction },
+                                color = EstuaryColors.AccentBright,
+                                trackColor = Color(0x44FFFFFF),
+                                modifier = Modifier.fillMaxWidth().height(4.dp)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (dl.status == DownloadStatus.COMPLETED) {
+                                EstuaryActionButton(
+                                    text = "Přehrát offline",
+                                    isPrimary = true,
+                                    onClick = { onPlayOfflineDownload(dl) }
+                                )
+                            }
+                            EstuaryActionButton(
+                                text = if (dl.status == DownloadStatus.DOWNLOADING) "Zrušit" else "Smazat",
+                                isPrimary = false,
+                                onClick = { onCancelOrDeleteDownload(dl.itemId) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Disk cache section
         SettingsCard(title = "Cache knihovny na disku") {
                 val mb = (cacheStats.totalBytes / (1024.0 * 1024.0))
@@ -877,25 +976,34 @@ fun SettingsScreen(
                 )
             }
 
-            // Export / Import config bundle for fast TV setup
+            // Export / Import config bundle + QR code for fast TV setup
             var importBundleInput by remember { mutableStateOf("") }
             var includeAiInExport by remember { mutableStateOf(false) }
+            var showQrCode by remember { mutableStateOf(false) }
+            val exportCode = remember(localUrl, remoteUrl, headerName, token, includeAiInExport, aiSettings) {
+                ConfigTransfer.encode(
+                    localServerUrl = localUrl,
+                    remoteServerUrl = remoteUrl,
+                    remoteAuthHeaderName = headerName,
+                    remoteAuthToken = token,
+                    aiSettings = if (includeAiInExport) aiSettings else null
+                )
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 EstuaryActionButton(
+                    text = if (showQrCode) "Skrýt QR kód" else "Zobrazit QR kód",
+                    isPrimary = false,
+                    onClick = { showQrCode = !showQrCode },
+                    leadingIcon = { Icon(Icons.Default.QrCode2, contentDescription = null) }
+                )
+                EstuaryActionButton(
                     text = "Exportovat konfig (pro TV)",
                     isPrimary = false,
                     onClick = {
-                        val code = ConfigTransfer.encode(
-                            localServerUrl = localUrl,
-                            remoteServerUrl = remoteUrl,
-                            remoteAuthHeaderName = headerName,
-                            remoteAuthToken = token,
-                            aiSettings = if (includeAiInExport) aiSettings else null
-                        )
-                        clipboard.setText(AnnotatedString(code))
+                        clipboard.setText(AnnotatedString(exportCode))
                         copiedNotice = "Konfigurační kód (EMBYCFG:…) zkopírován do schránky."
                     },
                     leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
@@ -905,6 +1013,20 @@ fun SettingsScreen(
                     onClick = { includeAiInExport = !includeAiInExport },
                     label = if (includeAiInExport) "Včetně AI klíče ✓" else "Přibalit AI klíč"
                 )
+            }
+            if (showQrCode) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    QrCodeImage(content = exportCode, size = 220.dp)
+                    Text(
+                        text = "Naskenuj QR kód telefonem pro přenos adres a tokenu (EMBYCFG:…)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EstuaryColors.TextSecondary
+                    )
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

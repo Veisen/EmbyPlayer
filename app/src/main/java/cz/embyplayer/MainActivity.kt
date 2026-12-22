@@ -95,7 +95,8 @@ class MainActivity : ComponentActivity() {
             playerController = playerController,
             platformKind = platformKind,
             cacheStorage = AndroidLibraryCacheStorage(applicationContext),
-            voiceSearchController = voiceSearchController
+            voiceSearchController = voiceSearchController,
+            downloadStorage = AndroidOfflineDownloadStorage(applicationContext)
         )
 
         onBackPressedDispatcher.addCallback(

@@ -62,6 +62,8 @@ import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.emby.RemoteSubtitleInfo
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ServerSession
+import cz.embyplayer.storage.DownloadStatus
+import cz.embyplayer.storage.OfflineDownloadItem
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -86,12 +88,16 @@ fun DetailScreen(
     playlists: List<EmbyItem> = emptyList(),
     isLoadingPlaylists: Boolean = false,
     playlistActionStatus: String? = null,
+    offlineDownload: OfflineDownloadItem? = null,
     onSearchRemoteSubtitles: (itemId: String, language: String) -> Unit = { _, _ -> },
     onDownloadRemoteSubtitle: (itemId: String, subtitleId: String) -> Unit = { _, _ -> },
     onLoadPlaylists: () -> Unit = {},
     onAddToPlaylist: (playlist: EmbyItem, itemId: String) -> Unit = { _, _ -> },
     onCreatePlaylistAndAdd: (name: String, itemId: String) -> Unit = { _, _ -> },
     onPlayLocalTrailer: (itemId: String) -> Unit = {},
+    onStartOfflineDownload: (EmbyItem) -> Unit = {},
+    onPlayOfflineDownload: (OfflineDownloadItem) -> Unit = {},
+    onCancelOrDeleteDownload: (String) -> Unit = {},
     onSelectSeason: (String, String) -> Unit,
     onSelectMediaSource: (String) -> Unit,
     onSelectAudioStream: (Int) -> Unit,
@@ -307,6 +313,41 @@ fun DetailScreen(
                                 },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null) }
                             )
+                        }
+
+                        if (item.type.equals("Movie", ignoreCase = true) || item.type.equals("Episode", ignoreCase = true)) {
+                            when (offlineDownload?.status) {
+                                DownloadStatus.DOWNLOADING -> {
+                                    val pct = (offlineDownload.progressFraction * 100).toInt()
+                                    EstuaryActionButton(
+                                        text = if (offlineDownload.totalBytes > 0L) "Stahuji $pct % (zrušit)" else "Stahuji… (zrušit)",
+                                        isPrimary = false,
+                                        onClick = { onCancelOrDeleteDownload(item.id) },
+                                        leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) }
+                                    )
+                                }
+                                DownloadStatus.COMPLETED -> {
+                                    EstuaryActionButton(
+                                        text = "Přehrát offline",
+                                        isPrimary = false,
+                                        onClick = { onPlayOfflineDownload(offlineDownload) },
+                                        leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EstuaryColors.Success) }
+                                    )
+                                    EstuaryActionButton(
+                                        text = "Smazat stažené",
+                                        isPrimary = false,
+                                        onClick = { onCancelOrDeleteDownload(item.id) }
+                                    )
+                                }
+                                else -> {
+                                    EstuaryActionButton(
+                                        text = "Stáhnout offline",
+                                        isPrimary = false,
+                                        onClick = { onStartOfflineDownload(item) },
+                                        leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) }
+                                    )
+                                }
+                            }
                         }
                     }
 
