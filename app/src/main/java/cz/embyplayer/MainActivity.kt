@@ -465,6 +465,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (::voiceSearchController.isInitialized) {
+            voiceSearchController.cancelVoiceSearch()
+        }
         playerController.releaseResources()
         super.onDestroy()
     }
