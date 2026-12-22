@@ -145,6 +145,11 @@ fun EstuaryPlayerScreen(
     var showToolsDialog by remember { mutableStateOf(false) }
     var showSyncDialog by remember { mutableStateOf(false) }
     var lastInteractionTick by remember { mutableIntStateOf(0) }
+    var chapterFeedbackVisible by remember { mutableStateOf(false) }
+    var chapterFeedbackText by remember { mutableStateOf("") }
+    var chapterFeedbackForward by remember { mutableStateOf(true) }
+    var chapterFeedbackTick by remember { mutableIntStateOf(0) }
+    var lastChapterJumpIdx by remember { mutableStateOf<Int?>(null) }
 
     val playerRootFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
@@ -193,6 +198,57 @@ fun EstuaryPlayerScreen(
         } else if (nextQueueItem != null) {
             onPlayNext()
         }
+    }
+
+    LaunchedEffect(chapterFeedbackTick) {
+        if (chapterFeedbackTick > 0) {
+            delay(2200)
+            chapterFeedbackVisible = false
+            lastChapterJumpIdx = null
+        }
+    }
+    LaunchedEffect(controlsVisible) {
+        if (controlsVisible) {
+            chapterFeedbackVisible = false
+            lastChapterJumpIdx = null
+        }
+    }
+
+    val stepChapterWhileHidden: (Boolean) -> Unit = { forward ->
+        chapterFeedbackForward = forward
+        val baseIdx = (lastChapterJumpIdx ?: currentChapterIdx).coerceIn(0, chapters.lastIndex)
+        if (forward) {
+            if (baseIdx + 1 < chapters.size) {
+                val targetIdx = baseIdx + 1
+                val chap = chapters[targetIdx]
+                onSeekTo(chap.startPositionMs)
+                lastChapterJumpIdx = targetIdx
+                val chapLabel = chap.name?.takeIf { it.isNotBlank() } ?: "Kapitola ${targetIdx + 1}"
+                chapterFeedbackText = "${targetIdx + 1}/${chapters.size} • $chapLabel (${formatPlayerHms(chap.startPositionMs)})"
+            } else {
+                val lastIdx = chapters.lastIndex
+                val chap = chapters[lastIdx]
+                val chapLabel = chap.name?.takeIf { it.isNotBlank() } ?: "Kapitola ${lastIdx + 1}"
+                chapterFeedbackText = "Poslední kapitola • ${lastIdx + 1}/${chapters.size} • $chapLabel"
+            }
+        } else {
+            val curStart = chapters[baseIdx].startPositionMs
+            val alreadyAtFirst = baseIdx == 0 && lastChapterJumpIdx == 0
+            val shouldRestartCurrent = lastChapterJumpIdx == null &&
+                (displayedPosMs - curStart > 3_500L || baseIdx == 0)
+            val targetIdx = if (shouldRestartCurrent) baseIdx else (baseIdx - 1).coerceAtLeast(0)
+            val chap = chapters[targetIdx]
+            onSeekTo(chap.startPositionMs)
+            lastChapterJumpIdx = targetIdx
+            val chapLabel = chap.name?.takeIf { it.isNotBlank() } ?: "Kapitola ${targetIdx + 1}"
+            chapterFeedbackText = if (alreadyAtFirst) {
+                "První kapitola • 1/${chapters.size} • $chapLabel"
+            } else {
+                "${targetIdx + 1}/${chapters.size} • $chapLabel (${formatPlayerHms(chap.startPositionMs)})"
+            }
+        }
+        chapterFeedbackVisible = true
+        chapterFeedbackTick++
     }
 
     val anySubDialogOpen = showAudioDialog || showSubtitleDialog || showChaptersDialog || showToolsDialog || showSyncDialog
@@ -341,14 +397,26 @@ fun EstuaryPlayerScreen(
                                 true
                             }
                             Key.DirectionUp -> {
-                                initialOsdFocus = OsdInitialFocus.SEEK_BAR
-                                controlsVisible = true
+                                if (chapters.size > 1) {
+                                    stepChapterWhileHidden(true)
+                                } else {
+                                    initialOsdFocus = OsdInitialFocus.SEEK_BAR
+                                    controlsVisible = true
+                                }
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                if (chapters.size > 1) {
+                                    stepChapterWhileHidden(false)
+                                } else {
+                                    initialOsdFocus = OsdInitialFocus.PLAY_PAUSE
+                                    controlsVisible = true
+                                }
                                 true
                             }
                             Key.DirectionCenter,
                             Key.Enter,
                             Key.NumPadEnter,
-                            Key.DirectionDown,
                             Key.Info,
                             Key.Menu -> {
                                 initialOsdFocus = OsdInitialFocus.PLAY_PAUSE
@@ -452,6 +520,44 @@ fun EstuaryPlayerScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = !controlsVisible && chapterFeedbackVisible && !anySubDialogOpen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .systemBarsPadding()
+                .displayCutoutPadding()
+                .padding(top = 24.dp)
+        ) {
+            Surface(
+                color = EstuaryColors.SidebarBackground.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.5.dp, EstuaryColors.AccentBright.copy(alpha = 0.85f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (chapterFeedbackForward) Icons.Default.SkipNext else Icons.Default.SkipPrevious,
+                        contentDescription = null,
+                        tint = EstuaryColors.AccentBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = chapterFeedbackText,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

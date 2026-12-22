@@ -1,5 +1,6 @@
 package cz.embyplayer.ui
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +88,7 @@ import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.AppRoute
 import cz.embyplayer.state.EmbyAppViewModel
+import cz.embyplayer.state.LibraryFilterPreset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.TimeZone
@@ -112,6 +115,7 @@ fun EmbyApp(
     var anyChildHasFocus by remember { mutableStateOf(false) }
     var screenRecoverFocus by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var lastSidebarItemFocus by remember { mutableStateOf(homeNavFocusRequester) }
+    var pendingSidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
     var sidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
 
     fun focusActiveSidebar(): Boolean {
@@ -176,18 +180,25 @@ fun EmbyApp(
 
     LaunchedEffect(uiState.currentRoute) {
         if (uiState.currentRoute is AppRoute.Home) {
-            sidebarPreviewTarget = when (sidebarPreviewTarget) {
+            val kept = when (pendingSidebarPreviewTarget) {
                 is SidebarPreviewTarget.Library,
-                SidebarPreviewTarget.Favorites -> sidebarPreviewTarget
+                SidebarPreviewTarget.Favorites -> pendingSidebarPreviewTarget
                 else -> SidebarPreviewTarget.Home
             }
+            pendingSidebarPreviewTarget = kept
+            sidebarPreviewTarget = kept
         }
     }
 
-    LaunchedEffect(uiState.currentRoute, sidebarPreviewTarget) {
+    LaunchedEffect(uiState.currentRoute, pendingSidebarPreviewTarget) {
         if (uiState.currentRoute !is AppRoute.Home) return@LaunchedEffect
-        val target = sidebarPreviewTarget
-        delay(100)
+        val target = pendingSidebarPreviewTarget
+        if (target != sidebarPreviewTarget) {
+            delay(240)
+            sidebarPreviewTarget = target
+        } else {
+            delay(100)
+        }
         when (target) {
             is SidebarPreviewTarget.Library -> {
                 viewModel.loadLibraryPreview(target.libraryId, target.title, target.collectionType)
@@ -232,6 +243,7 @@ fun EmbyApp(
         }
     }
 
+    CompositionLocalProvider(LocalIsTv provides (viewModel.platformKind == PlatformKind.ANDROID_TV)) {
     EstuaryTheme {
         CustomKeyboardHost(hostState = keyboardHostState) {
         Box(
@@ -362,10 +374,16 @@ fun EmbyApp(
                                     session = session,
                                     apiClient = viewModel.apiClient,
                                     items = if (isCurrentLibrary) uiState.libraryItems else emptyList(),
+                                    allItemsForFilterCounts = if (isCurrentLibrary) uiState.allLibraryItems else emptyList(),
                                     totalCount = if (isCurrentLibrary) uiState.libraryTotalCount else 0,
                                     currentSortBy = uiState.librarySortBy,
                                     onlyFavorites = uiState.libraryOnlyFavorites,
                                     onlyUnwatched = uiState.libraryOnlyUnwatched,
+                                    onlyInProgress = uiState.libraryOnlyInProgress,
+                                    selectedGenre = uiState.librarySelectedGenre,
+                                    selectedYearBucket = uiState.librarySelectedYearBucket,
+                                    selectedMinRating = uiState.librarySelectedMinRating,
+                                    initialFilterPreset = route.initialFilterPreset,
                                     textFilter = uiState.libraryTextFilter,
                                     isLoading = !isCurrentLibrary || uiState.isLibraryLoading,
                                     isSyncing = uiState.isLibrarySyncing,
@@ -380,6 +398,13 @@ fun EmbyApp(
                                     onToggleUnwatched = {
                                         viewModel.updateLibraryFilters(onlyUnwatched = !uiState.libraryOnlyUnwatched)
                                     },
+                                    onToggleInProgress = {
+                                        viewModel.updateLibraryFilters(onlyInProgress = !uiState.libraryOnlyInProgress)
+                                    },
+                                    onSelectGenre = { genre -> viewModel.updateLibraryFilters(selectedGenre = genre) },
+                                    onSelectYearBucket = { bucket -> viewModel.updateLibraryFilters(selectedYearBucket = bucket) },
+                                    onSelectMinRating = { min -> viewModel.updateLibraryFilters(selectedMinRating = min) },
+                                    onResetAllFilters = viewModel::resetLibraryFilters,
                                     onTextFilterChange = { txt -> viewModel.updateLibraryFilters(textFilter = txt) },
                                     onRefreshFromServer = {
                                         viewModel.loadLibrary(route.libraryId, route.collectionType, forceRefresh = true)
@@ -477,10 +502,15 @@ fun EmbyApp(
                                     session = session,
                                     apiClient = viewModel.apiClient,
                                     items = uiState.favoriteItems,
+                                    allItemsForFilterCounts = uiState.allFavoriteItems,
                                     totalCount = uiState.favoriteItems.size,
                                     currentSortBy = uiState.librarySortBy,
                                     onlyFavorites = true,
                                     onlyUnwatched = uiState.libraryOnlyUnwatched,
+                                    onlyInProgress = uiState.libraryOnlyInProgress,
+                                    selectedGenre = uiState.librarySelectedGenre,
+                                    selectedYearBucket = uiState.librarySelectedYearBucket,
+                                    selectedMinRating = uiState.librarySelectedMinRating,
                                     textFilter = uiState.libraryTextFilter,
                                     isLoading = uiState.isFavoritesLoading,
                                     isSyncing = false,
@@ -493,6 +523,13 @@ fun EmbyApp(
                                     onToggleUnwatched = {
                                         viewModel.updateLibraryFilters(onlyUnwatched = !uiState.libraryOnlyUnwatched)
                                     },
+                                    onToggleInProgress = {
+                                        viewModel.updateLibraryFilters(onlyInProgress = !uiState.libraryOnlyInProgress)
+                                    },
+                                    onSelectGenre = { genre -> viewModel.updateLibraryFilters(selectedGenre = genre) },
+                                    onSelectYearBucket = { bucket -> viewModel.updateLibraryFilters(selectedYearBucket = bucket) },
+                                    onSelectMinRating = { min -> viewModel.updateLibraryFilters(selectedMinRating = min) },
+                                    onResetAllFilters = viewModel::resetLibraryFilters,
                                     onTextFilterChange = { txt -> viewModel.updateLibraryFilters(textFilter = txt) },
                                     onRefreshFromServer = { viewModel.loadFavoritesLibrary() },
                                     onVoiceSearch = viewModel::startVoiceSearch,
@@ -622,6 +659,17 @@ fun EmbyApp(
                                         is SidebarPreviewTarget.Library -> {
                                             val previewSections = uiState.previewSectionsByLibraryId[preview.libraryId].orEmpty()
                                             val isPreviewLoading = uiState.loadingPreviewLibraryId == preview.libraryId
+                                            val libraryFilterChips = remember(preview.libraryId) {
+                                                listOf(
+                                                    HomeHeaderChip("ALL", "Vše"),
+                                                    HomeHeaderChip("GENRES", "Žánry"),
+                                                    HomeHeaderChip("YEARS", "Roky"),
+                                                    HomeHeaderChip("RATINGS", "Hodnocení"),
+                                                    HomeHeaderChip("UNWATCHED", "Neshlédnuté"),
+                                                    HomeHeaderChip("IN_PROGRESS", "Rozkoukané"),
+                                                    HomeHeaderChip("FAVORITES", "Oblíbené")
+                                                )
+                                            }
                                             HomeScreen(
                                                 session = session,
                                                 apiClient = viewModel.apiClient,
@@ -630,6 +678,26 @@ fun EmbyApp(
                                                 isCompactWidth = isCompactWidth,
                                                 firstTileFocusRequester = firstTileFocusRequester,
                                                 emptyText = "Knihovna ${preview.title} zatím neobsahuje žádné položky.",
+                                                headerChips = libraryFilterChips,
+                                                onHeaderChipClick = { chipId ->
+                                                    val preset = when (chipId) {
+                                                        "GENRES" -> LibraryFilterPreset.GENRES
+                                                        "YEARS" -> LibraryFilterPreset.YEARS
+                                                        "RATINGS" -> LibraryFilterPreset.RATINGS
+                                                        "UNWATCHED" -> LibraryFilterPreset.UNWATCHED
+                                                        "IN_PROGRESS" -> LibraryFilterPreset.IN_PROGRESS
+                                                        "FAVORITES" -> LibraryFilterPreset.FAVORITES
+                                                        else -> LibraryFilterPreset.NONE
+                                                    }
+                                                    viewModel.navigateTo(
+                                                        AppRoute.Library(
+                                                            libraryId = preview.libraryId,
+                                                            title = preview.title,
+                                                            collectionType = preview.collectionType,
+                                                            initialFilterPreset = preset
+                                                        )
+                                                    )
+                                                },
                                                 onItemClick = { item -> viewModel.openMediaItem(item) },
                                                 onItemContextMenu = viewModel::openContextMenu,
                                                 onItemFocus = viewModel::onItemFocused,
@@ -820,11 +888,12 @@ fun EmbyApp(
                                 onSidebarItemFocused = { req, target ->
                                     lastSidebarItemFocus = req
                                     if (uiState.currentRoute is AppRoute.Home) {
-                                        sidebarPreviewTarget = target
+                                        pendingSidebarPreviewTarget = target
                                     }
                                 },
                                 onNavigate = { targetRoute ->
                                     if (targetRoute is AppRoute.Home) {
+                                        pendingSidebarPreviewTarget = SidebarPreviewTarget.Home
                                         sidebarPreviewTarget = SidebarPreviewTarget.Home
                                     }
                                     viewModel.navigateTo(targetRoute, addToBackStack = (uiState.currentRoute != targetRoute))
@@ -832,6 +901,9 @@ fun EmbyApp(
                                 onVoiceSearch = viewModel::startVoiceSearch,
                                 onOpenAiAssistant = viewModel::openAiAssistantDialog,
                                 onExitRightToContent = {
+                                    if (uiState.currentRoute is AppRoute.Home && sidebarPreviewTarget != pendingSidebarPreviewTarget) {
+                                        sidebarPreviewTarget = pendingSidebarPreviewTarget
+                                    }
                                     if (!focusManager.moveFocus(FocusDirection.Right)) {
                                         if (screenRecoverFocus?.invoke() != true &&
                                             runCatching { firstTileFocusRequester.requestFocus() }.isFailure
@@ -1036,6 +1108,7 @@ fun EmbyApp(
             }
         }
         }
+    }
     }
 }
 
@@ -1442,12 +1515,14 @@ private fun EstuaryBackdrop(
             settledUrl = targetUrl
         }
     }
-    if (settledUrl != null) {
-        AsyncImage(
-            model = settledUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+    Crossfade(targetState = settledUrl, modifier = Modifier.fillMaxSize()) { url ->
+        if (url != null) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }

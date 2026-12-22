@@ -1,5 +1,6 @@
 package cz.embyplayer.ui
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -47,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -120,29 +122,38 @@ fun KodiClockText(
     )
 }
 
+val LocalIsTv = compositionLocalOf { false }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.kodiItemInteraction(
     onClick: () -> Unit,
     onContextMenu: () -> Unit
 ): Modifier {
+    val isTv = LocalIsTv.current
     var longPressConsumed by remember { mutableStateOf(false) }
     var repeatCount by remember { mutableIntStateOf(0) }
     val latestOnClick by rememberUpdatedState(onClick)
     val latestOnContextMenu by rememberUpdatedState(onContextMenu)
 
     return this
-        .pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent()
-                    if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                        event.changes.forEach { it.consume() }
-                        latestOnContextMenu()
+        .then(
+            if (!isTv) {
+                Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                event.changes.forEach { it.consume() }
+                                latestOnContextMenu()
+                            }
+                        }
                     }
                 }
+            } else {
+                Modifier
             }
-        }
+        )
         .onPreviewKeyEvent { keyEvent ->
             val key = keyEvent.key
             when (keyEvent.type) {
@@ -419,20 +430,31 @@ fun KodiPosterFrame(
                 .background(EstuaryColors.SurfaceElevated),
             contentAlignment = Alignment.Center
         ) {
-            if (posterUrl != null) {
-                AsyncImage(
-                    model = posterUrl,
-                    contentDescription = item.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.Movie,
-                    contentDescription = null,
-                    tint = EstuaryColors.TextSecondary,
-                    modifier = Modifier.size(if (compact) 34.dp else 48.dp)
-                )
+            Crossfade(
+                targetState = posterUrl,
+                animationSpec = tween(durationMillis = 220),
+                modifier = Modifier.fillMaxSize()
+            ) { url ->
+                if (url != null) {
+                    AsyncImage(
+                        model = url,
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Movie,
+                            contentDescription = null,
+                            tint = EstuaryColors.TextSecondary,
+                            modifier = Modifier.size(if (compact) 34.dp else 48.dp)
+                        )
+                    }
+                }
             }
         }
     }

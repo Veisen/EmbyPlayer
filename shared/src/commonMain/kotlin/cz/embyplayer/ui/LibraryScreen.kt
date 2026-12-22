@@ -1,13 +1,13 @@
 package cz.embyplayer.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -61,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -101,15 +102,40 @@ import coil3.compose.AsyncImage
 import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ServerSession
+import cz.embyplayer.state.LibraryFilterPreset
+import cz.embyplayer.state.libraryYearBucket
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
 private data class SortOption(val key: String, val label: String)
 private data class LibraryJumpBucket(val index: Int, val label: String)
+
+private enum class FilterTreeView {
+    ITEMS,
+    ROOT,
+    GENRES,
+    YEARS,
+    RATINGS,
+    STATUS
+}
+
+private data class FilterTreeEntry(
+    val id: String,
+    val label: String,
+    val rightLabel: String = "",
+    val isFolder: Boolean = false,
+    val isSelected: Boolean = false,
+    val isResetAction: Boolean = false,
+    val onClick: () -> Unit
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+private val LibraryNoOpBringIntoViewSpec = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
 
 private val KODI_ROW_HEIGHT = 44.dp
 
@@ -161,17 +187,23 @@ private fun libraryBucketLabel(item: EmbyItem, sortBy: String): String {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun KodiMediaListScreen(
     headerPath: String,
     session: ServerSession,
     apiClient: EmbyApiClient,
     items: List<EmbyItem>,
+    allItemsForFilterCounts: List<EmbyItem> = items,
     totalCount: Int,
     currentSortBy: String,
     onlyFavorites: Boolean,
     onlyUnwatched: Boolean,
+    onlyInProgress: Boolean = false,
+    selectedGenre: String? = null,
+    selectedYearBucket: String? = null,
+    selectedMinRating: Int? = null,
+    initialFilterPreset: LibraryFilterPreset = LibraryFilterPreset.NONE,
     textFilter: String,
     isLoading: Boolean,
     isSyncing: Boolean,
@@ -182,6 +214,11 @@ fun KodiMediaListScreen(
     onChangeSort: (String) -> Unit,
     onToggleFavorites: () -> Unit,
     onToggleUnwatched: () -> Unit,
+    onToggleInProgress: () -> Unit = {},
+    onSelectGenre: (String?) -> Unit = {},
+    onSelectYearBucket: (String?) -> Unit = {},
+    onSelectMinRating: (Int?) -> Unit = {},
+    onResetAllFilters: () -> Unit = {},
     onTextFilterChange: (String) -> Unit,
     onRefreshFromServer: () -> Unit,
     onVoiceSearch: () -> Unit,
@@ -198,6 +235,18 @@ fun KodiMediaListScreen(
 ) {
     var optionsOpen by remember { mutableStateOf(false) }
     var wasOptionsOpen by remember { mutableStateOf(false) }
+    var filterTreeView by remember(headerPath, initialFilterPreset) {
+        mutableStateOf(
+            when (initialFilterPreset) {
+                LibraryFilterPreset.MENU_ROOT -> FilterTreeView.ROOT
+                LibraryFilterPreset.GENRES -> FilterTreeView.GENRES
+                LibraryFilterPreset.YEARS -> FilterTreeView.YEARS
+                LibraryFilterPreset.RATINGS -> FilterTreeView.RATINGS
+                else -> FilterTreeView.ITEMS
+            }
+        )
+    }
+    var isCursorInList by remember { mutableStateOf(true) }
     val focusManager = LocalFocusManager.current
     val coroutineScope = rememberCoroutineScope()
     val backButtonFocusRequester = remember { FocusRequester() }
@@ -207,6 +256,7 @@ fun KodiMediaListScreen(
     val favActionFocusRequester = remember { FocusRequester() }
     val emptyOptionsFocusRequester = remember { FocusRequester() }
     val optionsDrawerFocusRequester = remember { FocusRequester() }
+    val jumpStripFocusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
 
     // -1 = "..", 0..items.lastIndex = item row
@@ -215,7 +265,7 @@ fun KodiMediaListScreen(
     var rowNavJob by remember(headerPath) { mutableStateOf<Job?>(null) }
     val rowRequesters = remember(headerPath) { mutableMapOf<Int, FocusRequester>() }
 
-    // Immediate highlight uses focusedListRowIdx; heavy preview (poster/overview/flags/backdrop) settles after 95ms
+    // Immediate highlight uses focusedListRowIdx; heavy preview (poster/overview/flags/backdrop) settles after 200ms
     val targetPreviewItem = remember(items, focusedListRowIdx) {
         when {
             items.isEmpty() -> null
@@ -237,7 +287,7 @@ fun KodiMediaListScreen(
                 previewItem = targetPreviewItem
             }
         } else {
-            delay(95.milliseconds)
+            delay(200.milliseconds)
             previewItem = targetPreviewItem
             onItemFocus(targetPreviewItem)
         }
@@ -312,10 +362,311 @@ fun KodiMediaListScreen(
         }
     }
 
+    val hasFilterEntryRow = showSortAndFilterInOptions && !isEpisodeMode
+    val isFilterTreeMode = hasFilterEntryRow && filterTreeView != FilterTreeView.ITEMS
+    val minRowIdx = if (isFilterTreeMode) -1 else if (hasFilterEntryRow) -2 else -1
+    val topRowOffset = if (isFilterTreeMode) 1 else if (hasFilterEntryRow) 2 else 1
+
+    val activeFilterParts = remember(
+        selectedGenre,
+        selectedYearBucket,
+        selectedMinRating,
+        onlyFavorites,
+        onlyUnwatched,
+        onlyInProgress,
+        textFilter
+    ) {
+        buildList {
+            if (!selectedGenre.isNullOrBlank()) add(selectedGenre)
+            if (!selectedYearBucket.isNullOrBlank()) add(selectedYearBucket)
+            if (selectedMinRating != null) add("★ $selectedMinRating+")
+            if (onlyInProgress) add("Rozkoukané")
+            else if (onlyUnwatched) add("Neshlédnuté")
+            if (onlyFavorites) add("Oblíbené")
+            if (textFilter.isNotBlank()) add("\"${textFilter.trim()}\"")
+        }
+    }
+    val hasActiveFilters = activeFilterParts.isNotEmpty()
+    val activeFilterSummary = activeFilterParts.joinToString(", ")
+
+    val filterEntries = remember(
+        filterTreeView,
+        allItemsForFilterCounts,
+        selectedGenre,
+        selectedYearBucket,
+        selectedMinRating,
+        onlyFavorites,
+        onlyUnwatched,
+        onlyInProgress,
+        hasActiveFilters
+    ) {
+        when (filterTreeView) {
+            FilterTreeView.ITEMS -> emptyList()
+            FilterTreeView.ROOT -> buildList {
+                val genreCount = allItemsForFilterCounts.flatMap { it.genres }.distinct().size
+                val yearCount = allItemsForFilterCounts.mapNotNull { libraryYearBucket(it.productionYear) }.distinct().size
+                add(
+                    FilterTreeEntry(
+                        id = "root_genres",
+                        label = "Žánry",
+                        rightLabel = selectedGenre ?: "$genreCount žánrů",
+                        isFolder = true,
+                        isSelected = selectedGenre != null,
+                        onClick = { filterTreeView = FilterTreeView.GENRES }
+                    )
+                )
+                add(
+                    FilterTreeEntry(
+                        id = "root_years",
+                        label = "Roky / Dekády",
+                        rightLabel = selectedYearBucket ?: "$yearCount skupin",
+                        isFolder = true,
+                        isSelected = selectedYearBucket != null,
+                        onClick = { filterTreeView = FilterTreeView.YEARS }
+                    )
+                )
+                add(
+                    FilterTreeEntry(
+                        id = "root_ratings",
+                        label = "Hodnocení",
+                        rightLabel = selectedMinRating?.let { "★ $it+" } ?: "Vše",
+                        isFolder = true,
+                        isSelected = selectedMinRating != null,
+                        onClick = { filterTreeView = FilterTreeView.RATINGS }
+                    )
+                )
+                val statusLabel = when {
+                    onlyInProgress && onlyFavorites -> "Rozkoukané, Oblíbené"
+                    onlyUnwatched && onlyFavorites -> "Neshlédnuté, Oblíbené"
+                    onlyInProgress -> "Rozkoukané"
+                    onlyUnwatched -> "Neshlédnuté"
+                    onlyFavorites -> "Oblíbené"
+                    else -> "Vše"
+                }
+                add(
+                    FilterTreeEntry(
+                        id = "root_status",
+                        label = "Stav sledování",
+                        rightLabel = statusLabel,
+                        isFolder = true,
+                        isSelected = onlyFavorites || onlyUnwatched || onlyInProgress,
+                        onClick = { filterTreeView = FilterTreeView.STATUS }
+                    )
+                )
+                if (hasActiveFilters) {
+                    add(
+                        FilterTreeEntry(
+                            id = "root_reset",
+                            label = "Zrušit všechny filtry",
+                            rightLabel = "${items.size} / ${allItemsForFilterCounts.size}",
+                            isResetAction = true,
+                            onClick = {
+                                onResetAllFilters()
+                                filterTreeView = FilterTreeView.ITEMS
+                            }
+                        )
+                    )
+                }
+            }
+            FilterTreeView.GENRES -> buildList {
+                add(
+                    FilterTreeEntry(
+                        id = "genre_all",
+                        label = "Všechny žánry",
+                        rightLabel = "${allItemsForFilterCounts.size}",
+                        isSelected = selectedGenre == null,
+                        onClick = {
+                            onSelectGenre(null)
+                            filterTreeView = FilterTreeView.ITEMS
+                        }
+                    )
+                )
+                val counts = mutableMapOf<String, Int>()
+                allItemsForFilterCounts.forEach { item ->
+                    item.genres.distinct().forEach { g ->
+                        if (g.isNotBlank()) counts[g] = (counts[g] ?: 0) + 1
+                    }
+                }
+                counts.entries.sortedBy { it.key.lowercase() }.forEach { (genre, cnt) ->
+                    val active = selectedGenre.equals(genre, ignoreCase = true)
+                    add(
+                        FilterTreeEntry(
+                            id = "genre_$genre",
+                            label = genre,
+                            rightLabel = "$cnt",
+                            isSelected = active,
+                            onClick = {
+                                onSelectGenre(if (active) null else genre)
+                                filterTreeView = FilterTreeView.ITEMS
+                            }
+                        )
+                    )
+                }
+            }
+            FilterTreeView.YEARS -> buildList {
+                val orderedBuckets = listOf("2020–2026", "2010–2019", "2000–2009", "1990–1999", "Starší (< 1990)")
+                add(
+                    FilterTreeEntry(
+                        id = "year_all",
+                        label = "Všechny roky",
+                        rightLabel = "${allItemsForFilterCounts.size}",
+                        isSelected = selectedYearBucket == null,
+                        onClick = {
+                            onSelectYearBucket(null)
+                            filterTreeView = FilterTreeView.ITEMS
+                        }
+                    )
+                )
+                orderedBuckets.forEach { bucket ->
+                    val cnt = allItemsForFilterCounts.count { libraryYearBucket(it.productionYear) == bucket }
+                    if (cnt > 0) {
+                        val active = selectedYearBucket == bucket
+                        add(
+                            FilterTreeEntry(
+                                id = "year_$bucket",
+                                label = bucket,
+                                rightLabel = "$cnt",
+                                isSelected = active,
+                                onClick = {
+                                    onSelectYearBucket(if (active) null else bucket)
+                                    filterTreeView = FilterTreeView.ITEMS
+                                }
+                            )
+                        )
+                    }
+                }
+            }
+            FilterTreeView.RATINGS -> buildList {
+                add(
+                    FilterTreeEntry(
+                        id = "rating_all",
+                        label = "Jakékoli hodnocení",
+                        rightLabel = "${allItemsForFilterCounts.size}",
+                        isSelected = selectedMinRating == null,
+                        onClick = {
+                            onSelectMinRating(null)
+                            filterTreeView = FilterTreeView.ITEMS
+                        }
+                    )
+                )
+                listOf(9, 8, 7, 6, 5).forEach { min ->
+                    val cnt = allItemsForFilterCounts.count { (it.communityRating ?: 0f) >= min.toFloat() }
+                    if (cnt > 0) {
+                        val active = selectedMinRating == min
+                        add(
+                            FilterTreeEntry(
+                                id = "rating_$min",
+                                label = "★ $min+",
+                                rightLabel = "$cnt",
+                                isSelected = active,
+                                onClick = {
+                                    onSelectMinRating(if (active) null else min)
+                                    filterTreeView = FilterTreeView.ITEMS
+                                }
+                            )
+                        )
+                    }
+                }
+            }
+            FilterTreeView.STATUS -> buildList {
+                val unwatchedCnt = allItemsForFilterCounts.count { it.userData?.played != true }
+                val inProgCnt = allItemsForFilterCounts.count { it.playedPercentage > 0.01f && it.userData?.played != true }
+                val favCnt = allItemsForFilterCounts.count { it.userData?.isFavorite == true }
+                add(
+                    FilterTreeEntry(
+                        id = "status_all",
+                        label = "Všechny položky",
+                        rightLabel = "${allItemsForFilterCounts.size}",
+                        isSelected = !onlyFavorites && !onlyUnwatched && !onlyInProgress,
+                        onClick = {
+                            if (onlyFavorites) onToggleFavorites()
+                            if (onlyUnwatched) onToggleUnwatched()
+                            if (onlyInProgress) onToggleInProgress()
+                            filterTreeView = FilterTreeView.ITEMS
+                        }
+                    )
+                )
+                add(
+                    FilterTreeEntry(
+                        id = "status_unwatched",
+                        label = "Neshlédnuté",
+                        rightLabel = "$unwatchedCnt",
+                        isSelected = onlyUnwatched,
+                        onClick = {
+                            onToggleUnwatched()
+                            filterTreeView = FilterTreeView.ITEMS
+                        }
+                    )
+                )
+                add(
+                    FilterTreeEntry(
+                        id = "status_inprogress",
+                        label = "Rozkoukané",
+                        rightLabel = "$inProgCnt",
+                        isSelected = onlyInProgress,
+                        onClick = {
+                            onToggleInProgress()
+                            filterTreeView = FilterTreeView.ITEMS
+                        }
+                    )
+                )
+                add(
+                    FilterTreeEntry(
+                        id = "status_favorites",
+                        label = "Oblíbené",
+                        rightLabel = "$favCnt",
+                        isSelected = onlyFavorites,
+                        onClick = {
+                            onToggleFavorites()
+                            filterTreeView = FilterTreeView.ITEMS
+                        }
+                    )
+                )
+            }
+        }
+    }
+
+    val activeRowCount = if (isFilterTreeMode) filterEntries.size else items.size
+
+    fun handleTreeBack(): Boolean {
+        return when (filterTreeView) {
+            FilterTreeView.ITEMS -> false
+            FilterTreeView.ROOT -> {
+                filterTreeView = FilterTreeView.ITEMS
+                pendingRowIdx = if (hasFilterEntryRow) -1 else 0
+                true
+            }
+            FilterTreeView.GENRES,
+            FilterTreeView.YEARS,
+            FilterTreeView.RATINGS,
+            FilterTreeView.STATUS -> {
+                filterTreeView = FilterTreeView.ROOT
+                pendingRowIdx = 0
+                true
+            }
+        }
+    }
+
+    LaunchedEffect(filterTreeView) {
+        pendingRowIdx = 0
+        isCursorInList = true
+        listState.scrollToItem(0, 0)
+        repeat(6) {
+            withFrameNanos { }
+            val req = rowRequesters[0] ?: rowRequesters[-1]
+            if (req != null && runCatching { req.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
+    }
+
     fun moveListRowFocus(targetRowIdx: Int) {
-        val clamped = targetRowIdx.coerceIn(-1, items.lastIndex)
+        val maxIdx = (activeRowCount - 1).coerceAtLeast(minRowIdx)
+        val clamped = targetRowIdx.coerceIn(minRowIdx, maxIdx)
         pendingRowIdx = clamped
-        val lazyIdx = clamped + 1 // LazyColumn index 0 is "..", item 0 is LazyColumn index 1
+        isCursorInList = true
+        if (!isFilterTreeMode && clamped in items.indices) {
+            focusedListRowIdx = clamped
+        }
+        val lazyIdx = clamped + topRowOffset
         val info = listState.layoutInfo
         val vStart = info.viewportStartOffset + info.beforeContentPadding
         val vEnd = info.viewportEndOffset - info.afterContentPadding
@@ -361,7 +712,7 @@ fun KodiMediaListScreen(
                 }
             }
 
-            for (attempt in 0 until 4) {
+            for (attempt in 0 until 8) {
                 withFrameNanos { }
                 if (pendingRowIdx != clamped) return@launch
                 val req = rowRequesters[clamped]
@@ -391,113 +742,52 @@ fun KodiMediaListScreen(
         }
     }
 
-    var heldDirection by remember(headerPath) { mutableIntStateOf(0) }
-    var holdStartMs by remember(headerPath) { mutableStateOf(0L) }
-    var lastKeyDownMs by remember(headerPath) { mutableStateOf(0L) }
-    var lastJumpStepMs by remember(headerPath) { mutableStateOf(0L) }
-    var repeatCountInHold by remember(headerPath) { mutableIntStateOf(0) }
-    var isJumpScrolling by remember(headerPath) { mutableStateOf(false) }
-    var jumpOverlayLabel by remember(headerPath) { mutableStateOf<String?>(null) }
-    var jumpOverlaySub by remember(headerPath) { mutableStateOf<String?>(null) }
-    var hideJumpOverlayJob by remember(headerPath) { mutableStateOf<Job?>(null) }
-    var jumpReleaseWatchdogJob by remember(headerPath) { mutableStateOf<Job?>(null) }
+    val showJumpStrip = !isFilterTreeMode && items.size >= 15 && jumpBuckets.size > 1
+    val currentBucketIdx = remember(jumpBuckets, focusedListRowIdx) {
+        if (jumpBuckets.isEmpty()) 0
+        else jumpBuckets.indexOfLast { it.index <= focusedListRowIdx.coerceAtLeast(0) }.coerceAtLeast(0)
+    }
 
-    fun jumpToBucket(targetBucket: LibraryJumpBucket) {
+    fun jumpListToBucket(targetBucket: LibraryJumpBucket) {
         val targetIdx = targetBucket.index.coerceIn(0, items.lastIndex)
         pendingRowIdx = targetIdx
         focusedListRowIdx = targetIdx
-        jumpOverlayLabel = targetBucket.label
-        jumpOverlaySub = "${targetIdx + 1} / ${items.size} • ${items[targetIdx].name}"
         rowNavJob?.cancel()
         rowNavJob = coroutineScope.launch {
-            listState.scrollToItem(targetIdx + 1, 0)
+            listState.scrollToItem(targetIdx + topRowOffset, 0)
+        }
+    }
+
+    fun focusLeftActionButtons() {
+        isCursorInList = false
+        val canPlay = activeItem != null &&
+            !isEpisodeMode &&
+            !activeItem.type.equals("Series", true) &&
+            !activeItem.type.equals("Season", true)
+        val target = when {
+            canPlay -> playActionFocusRequester
+            activeItem != null && onToggleItemFavorite != null -> favActionFocusRequester
+            else -> optionsFocusRequester
+        }
+        if (runCatching { target.requestFocus() }.isFailure) {
+            runCatching { optionsFocusRequester.requestFocus() }
         }
     }
 
     fun handleListVerticalKey(ev: KeyEvent): Boolean {
         if (ev.key != Key.DirectionDown && ev.key != Key.DirectionUp) return false
-        if (ev.type == KeyEventType.KeyUp) {
-            jumpReleaseWatchdogJob?.cancel()
-            val wasJumping = isJumpScrolling
-            heldDirection = 0
-            repeatCountInHold = 0
-            holdStartMs = 0L
-            if (wasJumping) {
-                isJumpScrolling = false
-                moveListRowFocus(pendingRowIdx)
-                hideJumpOverlayJob?.cancel()
-                hideJumpOverlayJob = coroutineScope.launch {
-                    delay(750.milliseconds)
-                    jumpOverlayLabel = null
-                }
-            }
-            return wasJumping
-        }
+        if (ev.type == KeyEventType.KeyUp) return true
         if (ev.type != KeyEventType.KeyDown) return false
 
         val dir = if (ev.key == Key.DirectionDown) 1 else -1
-        val now = Clock.System.now().toEpochMilliseconds()
-
-        if (dir == -1 && pendingRowIdx <= -1 && !isJumpScrolling) {
-            heldDirection = 0
-            repeatCountInHold = 0
+        if (dir == -1 && pendingRowIdx <= minRowIdx) {
+            isCursorInList = false
             if (!focusManager.moveFocus(FocusDirection.Up)) {
                 runCatching { backButtonFocusRequester.requestFocus() }
             }
             return true
         }
-
-        if (heldDirection != dir || (now - lastKeyDownMs) > 350L) {
-            heldDirection = dir
-            holdStartMs = now
-            lastKeyDownMs = now
-            repeatCountInHold = 0
-            isJumpScrolling = false
-            moveListRowFocus(pendingRowIdx + dir)
-            return true
-        }
-
-        repeatCountInHold++
-        lastKeyDownMs = now
-        val heldMs = now - holdStartMs
-        val canBucketJump = items.size >= 25 && jumpBuckets.size > 1
-
-        if (!canBucketJump || (repeatCountInHold < 6 && heldMs < 420L)) {
-            moveListRowFocus(pendingRowIdx + dir)
-            return true
-        }
-
-        isJumpScrolling = true
-        hideJumpOverlayJob?.cancel()
-        jumpReleaseWatchdogJob?.cancel()
-        jumpReleaseWatchdogJob = coroutineScope.launch {
-            delay(340.milliseconds)
-            if (isJumpScrolling) {
-                isJumpScrolling = false
-                heldDirection = 0
-                repeatCountInHold = 0
-                moveListRowFocus(pendingRowIdx)
-                hideJumpOverlayJob?.cancel()
-                hideJumpOverlayJob = coroutineScope.launch {
-                    delay(700.milliseconds)
-                    jumpOverlayLabel = null
-                }
-            }
-        }
-
-        if (now - lastJumpStepMs < 140L) {
-            return true
-        }
-        lastJumpStepMs = now
-
-        val targetBucket = if (dir > 0) {
-            jumpBuckets.firstOrNull { it.index > pendingRowIdx }
-                ?: LibraryJumpBucket(items.lastIndex, jumpBuckets.last().label)
-        } else {
-            jumpBuckets.lastOrNull { it.index < pendingRowIdx }
-                ?: LibraryJumpBucket(0, jumpBuckets.first().label)
-        }
-        jumpToBucket(targetBucket)
+        moveListRowFocus(pendingRowIdx + dir)
         return true
     }
 
@@ -507,9 +797,15 @@ fun KodiMediaListScreen(
             .systemBarsPadding()
             .displayCutoutPadding()
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type == KeyEventType.KeyDown && optionsOpen && (keyEvent.key == Key.Back || keyEvent.key == Key.Escape)) {
-                    optionsOpen = false
-                    true
+                if (keyEvent.type == KeyEventType.KeyDown && (keyEvent.key == Key.Back || keyEvent.key == Key.Escape)) {
+                    if (optionsOpen) {
+                        optionsOpen = false
+                        true
+                    } else if (handleTreeBack()) {
+                        true
+                    } else {
+                        false
+                    }
                 } else {
                     false
                 }
@@ -539,21 +835,23 @@ fun KodiMediaListScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     IconButton(
-                        onClick = onBack,
+                        onClick = { if (!handleTreeBack()) onBack() },
                         modifier = Modifier
                             .size(if (isCompactUi) 34.dp else 38.dp)
                             .focusRequester(backButtonFocusRequester)
+                            .onFocusChanged { if (it.isFocused || it.hasFocus) isCursorInList = false }
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type == KeyEventType.KeyDown) {
                                     when (ev.key) {
                                         Key.DirectionLeft -> {
+                                            isCursorInList = false
                                             optionsOpen = true
                                             true
                                         }
                                         Key.DirectionDown, Key.DirectionRight -> {
-                                            if (items.isNotEmpty()) {
-                                                val fallbackIdx = if (focusedListRowIdx in items.indices) focusedListRowIdx else 0
-                                                moveListRowFocus(if (ev.key == Key.DirectionRight) -1 else fallbackIdx)
+                                            if (activeRowCount > 0 || hasFilterEntryRow) {
+                                                val fallbackIdx = if (pendingRowIdx >= minRowIdx) pendingRowIdx else 0
+                                                moveListRowFocus(if (ev.key == Key.DirectionRight) minRowIdx else fallbackIdx)
                                             } else {
                                                 runCatching { emptyOptionsFocusRequester.requestFocus() }
                                             }
@@ -571,8 +869,16 @@ fun KodiMediaListScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zpět", tint = Color.White)
                     }
                     Column {
+                        val displayHeader = when (filterTreeView) {
+                            FilterTreeView.ITEMS -> if (hasActiveFilters) "$headerPath • $activeFilterSummary" else headerPath
+                            FilterTreeView.ROOT -> "$headerPath / Filtry"
+                            FilterTreeView.GENRES -> "$headerPath / Filtry / Žánry"
+                            FilterTreeView.YEARS -> "$headerPath / Filtry / Roky"
+                            FilterTreeView.RATINGS -> "$headerPath / Filtry / Hodnocení"
+                            FilterTreeView.STATUS -> "$headerPath / Filtry / Stav"
+                        }
                         Text(
-                            text = headerPath,
+                            text = displayHeader,
                             color = Color.White,
                             fontSize = if (isCompactUi) 16.sp else 21.sp,
                             fontWeight = FontWeight.Medium,
@@ -583,14 +889,19 @@ fun KodiMediaListScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val displayTotal = totalCount.coerceAtLeast(items.size)
-                            val displayPos = if (items.isEmpty() || focusedListRowIdx < 0) {
-                                0
+                            val subText = if (isFilterTreeMode) {
+                                "Vyber filtr • ${filterEntries.size} možností"
                             } else {
-                                (focusedListRowIdx + 1).coerceAtMost(items.size)
+                                val displayTotal = totalCount.coerceAtLeast(items.size)
+                                val displayPos = if (items.isEmpty() || focusedListRowIdx < 0) {
+                                    0
+                                } else {
+                                    (focusedListRowIdx + 1).coerceAtMost(items.size)
+                                }
+                                "Řadit podle: $sortLabel • $displayPos / $displayTotal"
                             }
                             Text(
-                                text = "Řadit podle: $sortLabel • $displayPos / $displayTotal",
+                                text = subText,
                                 color = EstuaryColors.TextSecondary,
                                 fontSize = if (isCompactUi) 12.sp else 14.sp
                             )
@@ -610,23 +921,36 @@ fun KodiMediaListScreen(
 
             Spacer(modifier = Modifier.height(if (isCompactUi) 6.dp else 14.dp))
 
-            if (isLoading && items.isEmpty()) {
+            if (isLoading && items.isEmpty() && !isFilterTreeMode) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(color = EstuaryColors.AccentBright)
                         Text("Načítám položky ze serveru Emby...", color = EstuaryColors.TextSecondary)
                     }
                 }
-            } else if (items.isEmpty()) {
+            } else if (items.isEmpty() && !isFilterTreeMode) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Žádné položky neodpovídají filtru.", color = EstuaryColors.TextSecondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EstuaryActionButton(
-                                text = "Možnosti / Filtry",
-                                onClick = { optionsOpen = true },
-                                modifier = Modifier.focusRequester(emptyOptionsFocusRequester)
-                            )
+                            if (hasActiveFilters) {
+                                EstuaryActionButton(
+                                    text = "Zrušit filtry",
+                                    onClick = onResetAllFilters,
+                                    modifier = Modifier.focusRequester(emptyOptionsFocusRequester)
+                                )
+                                EstuaryActionButton(
+                                    text = "Možnosti / Filtry",
+                                    isPrimary = false,
+                                    onClick = { optionsOpen = true }
+                                )
+                            } else {
+                                EstuaryActionButton(
+                                    text = "Možnosti / Filtry",
+                                    onClick = { optionsOpen = true },
+                                    modifier = Modifier.focusRequester(emptyOptionsFocusRequester)
+                                )
+                            }
                             EstuaryActionButton("Zpět", isPrimary = false, onClick = onBack)
                         }
                     }
@@ -721,6 +1045,7 @@ fun KodiMediaListScreen(
                             .fillMaxWidth()
                             .background(EstuaryColors.ListPanelBackground)
                     ) {
+                        CompositionLocalProvider(LocalBringIntoViewSpec provides LibraryNoOpBringIntoViewSpec) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -730,54 +1055,104 @@ fun KodiMediaListScreen(
                         ) {
                             item(key = "__parent_back__") {
                                 val rowReq = remember { FocusRequester() }
-                                DisposableEffect(rowReq) {
-                                    rowRequesters[-1] = rowReq
-                                    onDispose { if (rowRequesters[-1] === rowReq) rowRequesters.remove(-1) }
+                                DisposableEffect(rowReq, minRowIdx) {
+                                    rowRequesters[minRowIdx] = rowReq
+                                    onDispose { if (rowRequesters[minRowIdx] === rowReq) rowRequesters.remove(minRowIdx) }
                                 }
                                 KodiParentBackRow(
+                                    isSelected = isCursorInList && pendingRowIdx == minRowIdx,
                                     modifier = Modifier.focusRequester(rowReq),
                                     onFocus = {
-                                        focusedListRowIdx = -1
-                                        pendingRowIdx = -1
+                                        isCursorInList = true
+                                        pendingRowIdx = minRowIdx
+                                        if (!isFilterTreeMode) focusedListRowIdx = minRowIdx
                                     },
-                                    onClick = onBack
+                                    onClick = { if (!handleTreeBack()) onBack() }
                                 )
                             }
-                            itemsIndexed(items, key = { _, it -> it.id }) { idx, item ->
-                                val rowReq = remember(idx) { FocusRequester() }
-                                DisposableEffect(idx, rowReq) {
-                                    rowRequesters[idx] = rowReq
-                                    onDispose { if (rowRequesters[idx] === rowReq) rowRequesters.remove(idx) }
+                            if (isFilterTreeMode) {
+                                itemsIndexed(filterEntries, key = { _, e -> e.id }) { idx, entry ->
+                                    val rowReq = remember(entry.id) { FocusRequester() }
+                                    DisposableEffect(idx, rowReq) {
+                                        rowRequesters[idx] = rowReq
+                                        onDispose { if (rowRequesters[idx] === rowReq) rowRequesters.remove(idx) }
+                                    }
+                                    KodiFilterMenuRow(
+                                        entry = entry,
+                                        isSelected = isCursorInList && pendingRowIdx == idx,
+                                        onFocus = {
+                                            isCursorInList = true
+                                            pendingRowIdx = idx
+                                        },
+                                        modifier = Modifier.focusRequester(rowReq)
+                                    )
                                 }
-                                val rowMod = Modifier
-                                    .focusRequester(rowReq)
-                                    .let { m -> if (idx == 0) m.focusRequester(firstRowFocusRequester) else m }
-                                KodiListRow(
-                                    item = item,
-                                    isEpisodeMode = isEpisodeMode,
-                                    onClick = { onItemClick(item) },
-                                    onContextMenu = { onItemContextMenu(item) },
-                                    onFocus = {
-                                        focusedListRowIdx = idx
-                                        pendingRowIdx = idx
-                                    },
-                                    modifier = rowMod
-                                )
+                            } else {
+                                if (hasFilterEntryRow) {
+                                    item(key = "__filter_menu__") {
+                                        val rowReq = remember { FocusRequester() }
+                                        DisposableEffect(rowReq) {
+                                            rowRequesters[-1] = rowReq
+                                            onDispose { if (rowRequesters[-1] === rowReq) rowRequesters.remove(-1) }
+                                        }
+                                        KodiFilterMenuRow(
+                                            entry = FilterTreeEntry(
+                                                id = "__filter_menu__",
+                                                label = "Filtrovat",
+                                                rightLabel = if (hasActiveFilters) activeFilterSummary else "Žánr / Rok / Stav",
+                                                isFolder = true,
+                                                isSelected = hasActiveFilters,
+                                                onClick = { filterTreeView = FilterTreeView.ROOT }
+                                            ),
+                                            isSelected = isCursorInList && pendingRowIdx == -1,
+                                            onFocus = {
+                                                isCursorInList = true
+                                                pendingRowIdx = -1
+                                            },
+                                            modifier = Modifier.focusRequester(rowReq)
+                                        )
+                                    }
+                                }
+                                itemsIndexed(items, key = { _, it -> it.id }) { idx, item ->
+                                    val rowReq = remember(idx) { FocusRequester() }
+                                    DisposableEffect(idx, rowReq) {
+                                        rowRequesters[idx] = rowReq
+                                        onDispose { if (rowRequesters[idx] === rowReq) rowRequesters.remove(idx) }
+                                    }
+                                    val rowMod = Modifier
+                                        .focusRequester(rowReq)
+                                        .let { m -> if (idx == 0) m.focusRequester(firstRowFocusRequester) else m }
+                                    KodiListRow(
+                                        item = item,
+                                        isEpisodeMode = isEpisodeMode,
+                                        isSelected = isCursorInList && pendingRowIdx == idx,
+                                        onClick = { onItemClick(item) },
+                                        onContextMenu = { onItemContextMenu(item) },
+                                        onFocus = {
+                                            isCursorInList = true
+                                            focusedListRowIdx = idx
+                                            pendingRowIdx = idx
+                                        },
+                                        modifier = rowMod
+                                    )
+                                }
                             }
+                        }
                         }
                         KodiListScrollbar(
                             listState = listState,
-                            totalRows = items.size + 1,
+                            totalRows = activeRowCount + topRowOffset,
                             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
                         )
                     }
 
-                    if (activeItem != null) {
+                    if (!isFilterTreeMode && pendingRowIdx >= 0 && activeItem != null) {
                         KodiMediaFlagsBar(item = activeItem)
                     }
                 }
             } else {
                 // Authentic Kodi Estuary 3-Column (Movies/Series/Seasons) or 2-Column (Episodes) TV/Desktop Layout
+                val showItemPreview = !isFilterTreeMode && pendingRowIdx >= 0 && activeItem != null
                 Row(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(20.dp)
@@ -795,7 +1170,7 @@ fun KodiMediaListScreen(
                                 .fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (activeItem != null) {
+                            if (showItemPreview) {
                                 if (isEpisodeMode) {
                                     val thumbUrl = apiClient.thumbOrPrimaryUrl(session, activeItem, maxWidth = 600)
                                     val summary = activeItem.primaryMediaSummary()
@@ -854,6 +1229,44 @@ fun KodiMediaListScreen(
                                         lineHeight = 20.sp
                                     )
                                 }
+                            } else {
+                                val panelTitle = when {
+                                    isFilterTreeMode -> when (filterTreeView) {
+                                        FilterTreeView.ROOT -> "Filtry"
+                                        FilterTreeView.GENRES -> "Žánry"
+                                        FilterTreeView.YEARS -> "Roky / Dekády"
+                                        FilterTreeView.RATINGS -> "Hodnocení"
+                                        FilterTreeView.STATUS -> "Stav sledování"
+                                        FilterTreeView.ITEMS -> "Filtry"
+                                    }
+                                    pendingRowIdx == -1 && hasFilterEntryRow -> "Filtrovat knihovnu"
+                                    else -> "Zpět"
+                                }
+                                val panelDesc = when {
+                                    isFilterTreeMode || (pendingRowIdx == -1 && hasFilterEntryRow) -> buildString {
+                                        append("Vyber filtr pro zúžení seznamu. Filtry lze libovolně kombinovat.")
+                                        if (hasActiveFilters) {
+                                            append("\n\nAktivní filtry: ")
+                                            append(activeFilterSummary)
+                                        }
+                                        append("\n\nZobrazeno: ${items.size} z ${allItemsForFilterCounts.size} položek")
+                                    }
+                                    else -> "Návrat o úroveň výš."
+                                }
+                                Text(
+                                    text = panelTitle,
+                                    color = Color.White,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = panelDesc,
+                                    color = EstuaryColors.TextPrimary.copy(alpha = 0.85f),
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp
+                                )
                             }
                         }
 
@@ -863,11 +1276,11 @@ fun KodiMediaListScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val canPlayDirectly = activeItem != null &&
+                            val canPlayDirectly = showItemPreview &&
                                 !isEpisodeMode &&
                                 !activeItem.type.equals("Series", true) &&
                                 !activeItem.type.equals("Season", true)
-                            val showFavAction = activeItem != null && onToggleItemFavorite != null
+                            val showFavAction = showItemPreview && onToggleItemFavorite != null
 
                             Row(
                                 modifier = Modifier
@@ -1019,6 +1432,7 @@ fun KodiMediaListScreen(
                                     .fillMaxHeight()
                                     .background(EstuaryColors.ListPanelBackground)
                             ) {
+                                CompositionLocalProvider(LocalBringIntoViewSpec provides LibraryNoOpBringIntoViewSpec) {
                                 LazyColumn(
                                     state = listState,
                                     contentPadding = PaddingValues(vertical = 8.dp),
@@ -1032,21 +1446,20 @@ fun KodiMediaListScreen(
                                             if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                             when (ev.key) {
                                                 Key.DirectionLeft -> {
-                                                    optionsOpen = true
+                                                    if (!handleTreeBack()) {
+                                                        isCursorInList = false
+                                                        optionsOpen = true
+                                                    }
                                                     true
                                                 }
                                                 Key.DirectionRight -> {
-                                                    val canPlay = activeItem != null &&
-                                                        !isEpisodeMode &&
-                                                        !activeItem.type.equals("Series", true) &&
-                                                        !activeItem.type.equals("Season", true)
-                                                    val target = when {
-                                                        canPlay -> playActionFocusRequester
-                                                        activeItem != null && onToggleItemFavorite != null -> favActionFocusRequester
-                                                        else -> optionsFocusRequester
-                                                    }
-                                                    if (runCatching { target.requestFocus() }.isFailure) {
-                                                        runCatching { optionsFocusRequester.requestFocus() }
+                                                    if (showJumpStrip) {
+                                                        isCursorInList = false
+                                                        if (runCatching { jumpStripFocusRequester.requestFocus() }.isFailure) {
+                                                            focusLeftActionButtons()
+                                                        }
+                                                    } else {
+                                                        focusLeftActionButtons()
                                                     }
                                                     true
                                                 }
@@ -1056,45 +1469,94 @@ fun KodiMediaListScreen(
                                 ) {
                                     item(key = "__parent_back__") {
                                         val rowReq = remember { FocusRequester() }
-                                        DisposableEffect(rowReq) {
-                                            rowRequesters[-1] = rowReq
-                                            onDispose { if (rowRequesters[-1] === rowReq) rowRequesters.remove(-1) }
+                                        DisposableEffect(rowReq, minRowIdx) {
+                                            rowRequesters[minRowIdx] = rowReq
+                                            onDispose { if (rowRequesters[minRowIdx] === rowReq) rowRequesters.remove(minRowIdx) }
                                         }
                                         KodiParentBackRow(
+                                            isSelected = isCursorInList && pendingRowIdx == minRowIdx,
                                             modifier = Modifier.focusRequester(rowReq),
                                             onFocus = {
-                                                focusedListRowIdx = -1
-                                                pendingRowIdx = -1
+                                                isCursorInList = true
+                                                pendingRowIdx = minRowIdx
+                                                if (!isFilterTreeMode) focusedListRowIdx = minRowIdx
                                             },
-                                            onClick = onBack
+                                            onClick = { if (!handleTreeBack()) onBack() }
                                         )
                                     }
-                                    itemsIndexed(items, key = { _, it -> it.id }) { idx, item ->
-                                        val rowReq = remember(idx) { FocusRequester() }
-                                        DisposableEffect(idx, rowReq) {
-                                            rowRequesters[idx] = rowReq
-                                            onDispose { if (rowRequesters[idx] === rowReq) rowRequesters.remove(idx) }
+                                    if (isFilterTreeMode) {
+                                        itemsIndexed(filterEntries, key = { _, e -> e.id }) { idx, entry ->
+                                            val rowReq = remember(entry.id) { FocusRequester() }
+                                            DisposableEffect(idx, rowReq) {
+                                                rowRequesters[idx] = rowReq
+                                                onDispose { if (rowRequesters[idx] === rowReq) rowRequesters.remove(idx) }
+                                            }
+                                            KodiFilterMenuRow(
+                                                entry = entry,
+                                                isSelected = isCursorInList && pendingRowIdx == idx,
+                                                onFocus = {
+                                                    isCursorInList = true
+                                                    pendingRowIdx = idx
+                                                },
+                                                modifier = Modifier.focusRequester(rowReq)
+                                            )
                                         }
-                                        val rowMod = Modifier
-                                            .focusRequester(rowReq)
-                                            .let { m -> if (idx == 0) m.focusRequester(firstRowFocusRequester) else m }
-                                        KodiListRow(
-                                            item = item,
-                                            isEpisodeMode = isEpisodeMode,
-                                            onClick = { onItemClick(item) },
-                                            onContextMenu = { onItemContextMenu(item) },
-                                            onFocus = {
-                                                focusedListRowIdx = idx
-                                                pendingRowIdx = idx
-                                            },
-                                            modifier = rowMod
-                                        )
+                                    } else {
+                                        if (hasFilterEntryRow) {
+                                            item(key = "__filter_menu__") {
+                                                val rowReq = remember { FocusRequester() }
+                                                DisposableEffect(rowReq) {
+                                                    rowRequesters[-1] = rowReq
+                                                    onDispose { if (rowRequesters[-1] === rowReq) rowRequesters.remove(-1) }
+                                                }
+                                                KodiFilterMenuRow(
+                                                    entry = FilterTreeEntry(
+                                                        id = "__filter_menu__",
+                                                        label = "Filtrovat",
+                                                        rightLabel = if (hasActiveFilters) activeFilterSummary else "Žánr / Rok / Stav",
+                                                        isFolder = true,
+                                                        isSelected = hasActiveFilters,
+                                                        onClick = { filterTreeView = FilterTreeView.ROOT }
+                                                    ),
+                                                    isSelected = isCursorInList && pendingRowIdx == -1,
+                                                    onFocus = {
+                                                        isCursorInList = true
+                                                        pendingRowIdx = -1
+                                                    },
+                                                    modifier = Modifier.focusRequester(rowReq)
+                                                )
+                                            }
+                                        }
+                                        itemsIndexed(items, key = { _, it -> it.id }) { idx, item ->
+                                            val rowReq = remember(idx) { FocusRequester() }
+                                            DisposableEffect(idx, rowReq) {
+                                                rowRequesters[idx] = rowReq
+                                                onDispose { if (rowRequesters[idx] === rowReq) rowRequesters.remove(idx) }
+                                            }
+                                            val rowMod = Modifier
+                                                .focusRequester(rowReq)
+                                                .let { m -> if (idx == 0) m.focusRequester(firstRowFocusRequester) else m }
+                                            KodiListRow(
+                                                item = item,
+                                                isEpisodeMode = isEpisodeMode,
+                                                isSelected = isCursorInList && pendingRowIdx == idx,
+                                                onClick = { onItemClick(item) },
+                                                onContextMenu = { onItemContextMenu(item) },
+                                                onFocus = {
+                                                    isCursorInList = true
+                                                    focusedListRowIdx = idx
+                                                    pendingRowIdx = idx
+                                                },
+                                                modifier = rowMod
+                                            )
+                                        }
                                     }
+                                }
                                 }
 
                                 KodiListScrollbar(
                                     listState = listState,
-                                    totalRows = items.size + 1,
+                                    totalRows = activeRowCount + topRowOffset,
                                     modifier = Modifier
                                         .align(Alignment.CenterEnd)
                                         .fillMaxHeight()
@@ -1102,31 +1564,72 @@ fun KodiMediaListScreen(
                             }
 
                             // Right Poster Column (fits available height cleanly on phone landscape & TV)
-                            if (!isEpisodeMode && activeItem != null) {
+                            if (!isEpisodeMode) {
                                 BoxWithConstraints(
                                     modifier = Modifier
                                         .weight(0.44f)
                                         .fillMaxHeight(),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    val posterUrl = remember(session.serverUrl, session.userId, activeItem.id) {
-                                        apiClient.primaryImageUrl(session, activeItem, maxWidth = 480)
-                                    }
-                                    val ratio = if (activeItem.type == "MusicAlbum") 1f else 2f / 3f
-                                    val bannerAllowance = if (isCompactHeight) 28.dp else 44.dp
-                                    val maxPosterWFromH = ((maxHeight - bannerAllowance).coerceAtLeast(80.dp)) * ratio
-                                    val fittedWidth = minOf(maxWidth * 0.90f, maxPosterWFromH)
-                                    KodiPosterFrame(
-                                        item = activeItem,
-                                        posterUrl = posterUrl,
-                                        compact = isCompactHeight,
-                                        modifier = Modifier
-                                            .width(fittedWidth)
-                                            .pointerInput(activeItem.id) {
-                                                detectTapGestures { onItemDetail(activeItem) }
+                                    if (showItemPreview) {
+                                        val posterUrl = remember(session.serverUrl, session.userId, activeItem.id) {
+                                            apiClient.primaryImageUrl(session, activeItem, maxWidth = 480)
+                                        }
+                                        val ratio = if (activeItem.type == "MusicAlbum") 1f else 2f / 3f
+                                        val bannerAllowance = if (isCompactHeight) 28.dp else 44.dp
+                                        val maxPosterWFromH = ((maxHeight - bannerAllowance).coerceAtLeast(80.dp)) * ratio
+                                        val fittedWidth = minOf(maxWidth * 0.90f, maxPosterWFromH)
+                                        KodiPosterFrame(
+                                            item = activeItem,
+                                            posterUrl = posterUrl,
+                                            compact = isCompactHeight,
+                                            modifier = Modifier
+                                                .width(fittedWidth)
+                                                .pointerInput(activeItem.id) {
+                                                    detectTapGestures { onItemDetail(activeItem) }
+                                                }
+                                        )
+                                    } else {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                            modifier = Modifier.padding(16.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isFilterTreeMode || (pendingRowIdx == -1 && hasFilterEntryRow)) {
+                                                    Icons.Default.Tune
+                                                } else {
+                                                    Icons.AutoMirrored.Filled.ArrowBack
+                                                },
+                                                contentDescription = null,
+                                                tint = EstuaryColors.AccentBright.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(if (isCompactHeight) 44.dp else 64.dp)
+                                            )
+                                            if (isFilterTreeMode || (pendingRowIdx == -1 && hasFilterEntryRow)) {
+                                                Text(
+                                                    text = "${items.size} / ${allItemsForFilterCounts.size} položek",
+                                                    color = EstuaryColors.TextSecondary,
+                                                    fontSize = if (isCompactHeight) 13.sp else 16.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    textAlign = TextAlign.Center
+                                                )
                                             }
-                                    )
+                                        }
+                                    }
                                 }
+                            }
+
+                            if (showJumpStrip) {
+                                KodiJumpIndexStrip(
+                                    buckets = jumpBuckets,
+                                    currentBucketIdx = currentBucketIdx,
+                                    isWideLabel = currentSortBy != "SortName",
+                                    focusRequester = jumpStripFocusRequester,
+                                    onSelectBucketPreview = { bucket -> jumpListToBucket(bucket) },
+                                    onConfirmBucket = { bucket -> moveListRowFocus(bucket.index) },
+                                    onExitRight = { focusLeftActionButtons() },
+                                    modifier = Modifier.fillMaxHeight()
+                                )
                             }
                         }
 
@@ -1137,67 +1640,11 @@ fun KodiMediaListScreen(
                                 .height(36.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
-                            if (activeItem != null) {
+                            if (showItemPreview) {
                                 KodiMediaFlagsBar(
                                     item = activeItem,
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Floating Alphabet / Section Jump Badge Overlay (when holding Up/Down)
-        AnimatedVisibility(
-            visible = jumpOverlayLabel != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.Center)
-        ) {
-            Surface(
-                color = EstuaryColors.SidebarBackground.copy(alpha = 0.95f),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(2.dp, EstuaryColors.AccentBright),
-                tonalElevation = 12.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .padding(horizontal = 32.dp, vertical = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = jumpOverlayLabel.orEmpty(),
-                        color = EstuaryColors.AccentBright,
-                        fontSize = 54.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                    if (!jumpOverlaySub.isNullOrBlank()) {
-                        Text(
-                            text = jumpOverlaySub.orEmpty(),
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (currentSortBy == "SortName" && jumpBuckets.size > 1) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(top = 4.dp)
-                        ) {
-                            jumpBuckets.forEach { bucket ->
-                                val isCurrent = bucket.label == jumpOverlayLabel
-                                Text(
-                                    text = bucket.label,
-                                    color = if (isCurrent) EstuaryColors.AccentBright else EstuaryColors.TextSecondary.copy(alpha = 0.65f),
-                                    fontSize = if (isCurrent) 13.sp else 11.sp,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
                                 )
                             }
                         }
@@ -1463,10 +1910,12 @@ private fun KodiListScrollbar(
 @Composable
 private fun KodiParentBackRow(
     modifier: Modifier = Modifier,
+    isSelected: Boolean = false,
     onFocus: () -> Unit = {},
     onClick: () -> Unit
 ) {
     var hasFocus by remember { mutableStateOf(false) }
+    val highlighted = hasFocus || isSelected
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1478,7 +1927,7 @@ private fun KodiParentBackRow(
                     if (now) onFocus()
                 }
             }
-            .background(if (hasFocus) EstuaryColors.Accent else Color.Transparent)
+            .background(if (highlighted) EstuaryColors.Accent else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1496,8 +1945,85 @@ private fun KodiParentBackRow(
             text = "..",
             color = Color.White,
             fontSize = 15.sp,
-            fontWeight = if (hasFocus) FontWeight.Bold else FontWeight.Medium
+            fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium
         )
+    }
+}
+
+@Composable
+private fun KodiFilterMenuRow(
+    entry: FilterTreeEntry,
+    isSelected: Boolean = false,
+    onFocus: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    var hasFocus by remember { mutableStateOf(false) }
+    val highlighted = hasFocus || isSelected
+    val iconTint = when {
+        highlighted -> Color.White
+        entry.isResetAction -> EstuaryColors.Error
+        entry.isSelected -> EstuaryColors.AccentBright
+        else -> EstuaryColors.AccentBright
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(KODI_ROW_HEIGHT)
+            .onFocusChanged { state ->
+                val now = state.isFocused || state.hasFocus
+                if (hasFocus != now) {
+                    hasFocus = now
+                    if (now) onFocus()
+                }
+            }
+            .background(
+                when {
+                    highlighted -> EstuaryColors.Accent
+                    entry.isSelected && !entry.isFolder -> EstuaryColors.Accent.copy(alpha = 0.22f)
+                    else -> Color.Transparent
+                }
+            )
+            .clickable(onClick = entry.onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = when {
+                    entry.isResetAction -> Icons.Default.Close
+                    entry.isFolder -> Icons.Default.Folder
+                    entry.isSelected -> Icons.Default.Check
+                    else -> Icons.Default.Tune
+                },
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Text(
+            text = entry.label,
+            color = if (entry.isResetAction && !highlighted) EstuaryColors.Error else Color.White,
+            fontSize = 15.sp,
+            fontWeight = if (highlighted || entry.isSelected || entry.isFolder) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (entry.rightLabel.isNotBlank()) {
+            Text(
+                text = entry.rightLabel,
+                color = when {
+                    highlighted -> Color.White
+                    entry.isSelected -> EstuaryColors.AccentBright
+                    else -> EstuaryColors.TextSecondary
+                },
+                fontSize = 13.sp,
+                fontWeight = if (highlighted || entry.isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -1505,12 +2031,14 @@ private fun KodiParentBackRow(
 private fun KodiListRow(
     item: EmbyItem,
     isEpisodeMode: Boolean,
+    isSelected: Boolean = false,
     onClick: () -> Unit,
     onContextMenu: () -> Unit,
     onFocus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var hasFocus by remember { mutableStateOf(false) }
+    val highlighted = hasFocus || isSelected
 
     val rowTitle = remember(item.id, isEpisodeMode, item.parentIndexNumber, item.indexNumber, item.name) {
         if (isEpisodeMode) {
@@ -1543,7 +2071,7 @@ private fun KodiListRow(
                     if (now) onFocus()
                 }
             }
-            .background(if (hasFocus) EstuaryColors.Accent else Color.Transparent)
+            .background(if (highlighted) EstuaryColors.Accent else Color.Transparent)
             .kodiItemInteraction(onClick = onClick, onContextMenu = onContextMenu)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1567,14 +2095,14 @@ private fun KodiListRow(
                 item.playedPercentage > 0.01f -> Icon(
                     imageVector = Icons.Default.Visibility,
                     contentDescription = "Rozkoukáno",
-                    tint = if (hasFocus) Color.White else EstuaryColors.AccentBright,
+                    tint = if (highlighted) Color.White else EstuaryColors.AccentBright,
                     modifier = Modifier.size(15.dp)
                 )
                 else -> Box(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(RoundedCornerShape(1.dp))
-                        .background(if (hasFocus) Color.White else Color(0xCCFFFFFF))
+                        .background(if (highlighted) Color.White else Color(0xCCFFFFFF))
                 )
             }
         }
@@ -1583,7 +2111,7 @@ private fun KodiListRow(
             text = rowTitle,
             color = Color.White,
             fontSize = 15.sp,
-            fontWeight = if (hasFocus) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -1593,7 +2121,7 @@ private fun KodiListRow(
             Icon(
                 imageVector = Icons.Default.Favorite,
                 contentDescription = "Oblíbené",
-                tint = if (hasFocus) Color.White else EstuaryColors.Gold,
+                tint = if (highlighted) Color.White else EstuaryColors.Gold,
                 modifier = Modifier.size(14.dp)
             )
         }
@@ -1601,10 +2129,166 @@ private fun KodiListRow(
         if (rightLabel.isNotBlank()) {
             Text(
                 text = rightLabel,
-                color = if (hasFocus) Color.White else EstuaryColors.TextSecondary,
+                color = if (highlighted) Color.White else EstuaryColors.TextSecondary,
                 fontSize = 14.sp,
-                fontWeight = if (hasFocus) FontWeight.SemiBold else FontWeight.Normal
+                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal
             )
         }
     }
 }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun KodiJumpIndexStrip(
+    buckets: List<LibraryJumpBucket>,
+    currentBucketIdx: Int,
+    isWideLabel: Boolean,
+    focusRequester: FocusRequester,
+    onSelectBucketPreview: (LibraryJumpBucket) -> Unit,
+    onConfirmBucket: (LibraryJumpBucket) -> Unit,
+    onExitRight: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val stripState = rememberLazyListState()
+    var hasFocus by remember { mutableStateOf(false) }
+    var selectedIdx by remember(buckets) {
+        mutableIntStateOf(currentBucketIdx.coerceIn(0, (buckets.size - 1).coerceAtLeast(0)))
+    }
+
+    LaunchedEffect(currentBucketIdx, hasFocus, buckets.size) {
+        if (!hasFocus && buckets.isNotEmpty()) {
+            selectedIdx = currentBucketIdx.coerceIn(0, buckets.lastIndex)
+        }
+    }
+
+    LaunchedEffect(selectedIdx, buckets.size) {
+        if (buckets.isEmpty()) return@LaunchedEffect
+        val clamped = selectedIdx.coerceIn(0, buckets.lastIndex)
+        val info = stripState.layoutInfo
+        val vis = info.visibleItemsInfo.firstOrNull { it.index == clamped }
+        if (vis == null) {
+            stripState.scrollToItem((clamped - 4).coerceAtLeast(0))
+        } else if (vis.offset < info.viewportStartOffset) {
+            stripState.scrollBy((vis.offset - info.viewportStartOffset).toFloat())
+        } else if (vis.offset + vis.size > info.viewportEndOffset) {
+            stripState.scrollBy((vis.offset + vis.size - info.viewportEndOffset).toFloat())
+        }
+    }
+
+    val stripWidth = if (isWideLabel) 62.dp else 34.dp
+    val borderColor = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle
+
+    Column(
+        modifier = modifier
+            .width(stripWidth)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (hasFocus) Color(0xCC061C30) else Color(0x8804121E))
+            .border(if (hasFocus) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(6.dp))
+            .focusRequester(focusRequester)
+            .onFocusChanged { state ->
+                val now = state.isFocused || state.hasFocus
+                if (now && !hasFocus && buckets.isNotEmpty()) {
+                    selectedIdx = currentBucketIdx.coerceIn(0, buckets.lastIndex)
+                }
+                hasFocus = now
+            }
+            .onPreviewKeyEvent { ev ->
+                if (buckets.isEmpty()) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.DirectionUp -> {
+                        if (ev.type == KeyEventType.KeyDown) {
+                            val next = (selectedIdx - 1).coerceAtLeast(0)
+                            selectedIdx = next
+                            onSelectBucketPreview(buckets[next])
+                        }
+                        true
+                    }
+                    Key.DirectionDown -> {
+                        if (ev.type == KeyEventType.KeyDown) {
+                            val next = (selectedIdx + 1).coerceAtMost(buckets.lastIndex)
+                            selectedIdx = next
+                            onSelectBucketPreview(buckets[next])
+                        }
+                        true
+                    }
+                    Key.DirectionLeft,
+                    Key.DirectionCenter,
+                    Key.Enter,
+                    Key.NumPadEnter -> {
+                        if (ev.type == KeyEventType.KeyDown) {
+                            onConfirmBucket(buckets[selectedIdx.coerceIn(0, buckets.lastIndex)])
+                        }
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        if (ev.type == KeyEventType.KeyDown) {
+                            onExitRight()
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusable()
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = if (isWideLabel) "Filtr" else "A–Z",
+            color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.padding(bottom = 2.dp)
+        )
+
+        CompositionLocalProvider(LocalBringIntoViewSpec provides LibraryNoOpBringIntoViewSpec) {
+            LazyColumn(
+                state = stripState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                itemsIndexed(buckets, key = { idx, b -> "${idx}_${b.label}" }) { idx, bucket ->
+                    val isSelected = idx == selectedIdx
+                    val bgColor = when {
+                        hasFocus && isSelected -> EstuaryColors.Accent
+                        !hasFocus && isSelected -> EstuaryColors.Accent.copy(alpha = 0.28f)
+                        else -> Color.Transparent
+                    }
+                    val txtColor = when {
+                        hasFocus && isSelected -> Color.White
+                        isSelected -> EstuaryColors.AccentBright
+                        else -> EstuaryColors.TextSecondary.copy(alpha = 0.85f)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(bgColor)
+                            .clickable {
+                                selectedIdx = idx
+                                onSelectBucketPreview(bucket)
+                                onConfirmBucket(bucket)
+                            }
+                            .padding(vertical = 3.dp, horizontal = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = bucket.label,
+                            color = txtColor,
+                            fontSize = if (isWideLabel) 10.sp else 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

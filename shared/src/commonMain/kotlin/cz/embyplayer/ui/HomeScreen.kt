@@ -3,6 +3,9 @@ package cz.embyplayer.ui
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,13 +31,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -71,6 +82,8 @@ private class HomeNavCursor {
     var backdropJob: Job? = null
 }
 
+data class HomeHeaderChip(val id: String, val label: String)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
@@ -81,6 +94,8 @@ fun HomeScreen(
     isCompactWidth: Boolean,
     firstTileFocusRequester: FocusRequester,
     emptyText: String = "V knihovně zatím nejsou žádné položky.",
+    headerChips: List<HomeHeaderChip> = emptyList(),
+    onHeaderChipClick: (String) -> Unit = {},
     onItemClick: (EmbyItem) -> Unit,
     onItemContextMenu: (EmbyItem) -> Unit = {},
     onItemFocus: (EmbyItem) -> Unit,
@@ -135,6 +150,9 @@ fun HomeScreen(
     val lastColBySectionId = remember { mutableMapOf<String, Int>() }
     val cursor = remember { HomeNavCursor() }
     val coroutineScope = rememberCoroutineScope()
+    val chipRequesters = remember(headerChips) { headerChips.map { FocusRequester() } }
+    var lastFocusedChipIdx by remember(headerChips) { mutableIntStateOf(0) }
+    var isChipRowFocused by remember { mutableStateOf(false) }
 
     fun rowStateFor(sectionId: String): LazyListState =
         rowListStates.getOrPut(sectionId) { LazyListState() }
@@ -397,18 +415,36 @@ fun HomeScreen(
 
                 when (k) {
                     Key.DirectionUp -> {
-                        if (curSec > 0) {
+                        if (isChipRowFocused) {
+                            true
+                        } else if (curSec > 0) {
                             focusTarget(
                                 targetSec = curSec - 1,
                                 targetItemIdx = null,
                                 isRapidHold = isRapid,
                                 preservePreferredCenterX = true
                             )
+                            true
+                        } else if (headerChips.isNotEmpty()) {
+                            val targetChip = chipRequesters.getOrNull(lastFocusedChipIdx)
+                                ?: chipRequesters.firstOrNull()
+                            if (targetChip != null) {
+                                runCatching { targetChip.requestFocus() }
+                            }
+                            true
+                        } else {
+                            true
                         }
-                        true
                     }
                     Key.DirectionDown -> {
-                        if (curSec < sections.lastIndex) {
+                        if (isChipRowFocused) {
+                            focusTarget(
+                                targetSec = 0,
+                                targetItemIdx = 0,
+                                isRapidHold = false,
+                                preservePreferredCenterX = false
+                            )
+                        } else if (curSec < sections.lastIndex) {
                             focusTarget(
                                 targetSec = curSec + 1,
                                 targetItemIdx = null,
@@ -419,7 +455,15 @@ fun HomeScreen(
                         true
                     }
                     Key.DirectionLeft -> {
-                        if (curCol <= 0) {
+                        if (isChipRowFocused) {
+                            if (lastFocusedChipIdx <= 0) {
+                                onExitLeftToSidebar()
+                            } else {
+                                val next = lastFocusedChipIdx - 1
+                                lastFocusedChipIdx = next
+                                runCatching { chipRequesters[next].requestFocus() }
+                            }
+                        } else if (curCol <= 0) {
                             onExitLeftToSidebar()
                         } else {
                             focusTarget(
@@ -432,7 +476,13 @@ fun HomeScreen(
                         true
                     }
                     Key.DirectionRight -> {
-                        if (curCol < sections[curSec].items.lastIndex) {
+                        if (isChipRowFocused) {
+                            if (lastFocusedChipIdx < chipRequesters.lastIndex) {
+                                val next = lastFocusedChipIdx + 1
+                                lastFocusedChipIdx = next
+                                runCatching { chipRequesters[next].requestFocus() }
+                            }
+                        } else if (curCol < sections[curSec].items.lastIndex) {
                             focusTarget(
                                 targetSec = curSec,
                                 targetItemIdx = curCol + 1,
@@ -454,13 +504,74 @@ fun HomeScreen(
         }
         val sectionSpacing = if (isCompactWidth || isCompactHeight) 12.dp else 20.dp
 
-        CompositionLocalProvider(LocalBringIntoViewSpec provides NoOpBringIntoViewSpec) {
-            LazyColumn(
-                state = verticalListState,
-                contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(sectionSpacing),
-                modifier = Modifier.fillMaxSize()
-            ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (headerChips.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Filtry:",
+                        color = EstuaryColors.TextSecondary,
+                        fontSize = if (isCompactWidth || isCompactHeight) 12.sp else 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        itemsIndexed(headerChips, key = { _, chip -> chip.id }) { idx, chip ->
+                            var chipFocused by remember { mutableStateOf(false) }
+                            val req = chipRequesters[idx]
+                            val chipMod = Modifier
+                                .focusRequester(req)
+                                .let { m -> if (idx == 0) m.focusRequester(firstTileFocusRequester) else m }
+                            Box(
+                                modifier = chipMod
+                                    .onFocusChanged { st ->
+                                        val now = st.isFocused || st.hasFocus
+                                        chipFocused = now
+                                        if (now) {
+                                            isChipRowFocused = true
+                                            lastFocusedChipIdx = idx
+                                        }
+                                    }
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(
+                                        if (chipFocused) EstuaryColors.Accent else Color(0x99061C30)
+                                    )
+                                    .border(
+                                        width = if (chipFocused) 1.5.dp else 1.dp,
+                                        color = if (chipFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
+                                        shape = RoundedCornerShape(6.dp)
+                                    )
+                                    .clickable { onHeaderChipClick(chip.id) }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = chip.label,
+                                    color = if (chipFocused) Color.White else EstuaryColors.TextPrimary,
+                                    fontSize = if (isCompactWidth || isCompactHeight) 12.sp else 14.sp,
+                                    fontWeight = if (chipFocused) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            CompositionLocalProvider(LocalBringIntoViewSpec provides NoOpBringIntoViewSpec) {
+                LazyColumn(
+                    state = verticalListState,
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(sectionSpacing),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) {
                 itemsIndexed(sections, key = { _, sec -> sec.id }) { secIndex, section ->
                     val rowListState = rowStateFor(section.id)
                     val rowItemRequesters = reqMapFor(section.id)
@@ -500,7 +611,7 @@ fun HomeScreen(
                                 val tileMod = Modifier
                                     .focusRequester(itemReq)
                                     .let { m ->
-                                        if (secIndex == 0 && itemIndex == 0) {
+                                        if (headerChips.isEmpty() && secIndex == 0 && itemIndex == 0) {
                                             m.focusRequester(firstTileFocusRequester)
                                         } else {
                                             m
@@ -514,6 +625,7 @@ fun HomeScreen(
                                     onClick = { onItemClick(item) },
                                     onContextMenu = { onItemContextMenu(item) },
                                     onFocus = {
+                                        isChipRowFocused = false
                                         cursor.activeSecIdx = secIndex
                                         cursor.activeColIdx = itemIndex
                                         cursor.activeItemId = item.id
@@ -537,6 +649,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

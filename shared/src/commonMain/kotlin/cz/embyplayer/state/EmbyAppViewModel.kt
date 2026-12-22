@@ -58,10 +58,35 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
+enum class LibraryFilterPreset {
+    NONE,
+    MENU_ROOT,
+    GENRES,
+    YEARS,
+    RATINGS,
+    UNWATCHED,
+    IN_PROGRESS,
+    FAVORITES
+}
+
+fun libraryYearBucket(year: Int?): String? = when {
+    year == null || year <= 0 -> null
+    year >= 2020 -> "2020–2026"
+    year >= 2010 -> "2010–2019"
+    year >= 2000 -> "2000–2009"
+    year >= 1990 -> "1990–1999"
+    else -> "Starší (< 1990)"
+}
+
 sealed interface AppRoute {
     data object Home : AppRoute
     data object Favorites : AppRoute
-    data class Library(val libraryId: String, val title: String, val collectionType: String?) : AppRoute
+    data class Library(
+        val libraryId: String,
+        val title: String,
+        val collectionType: String?,
+        val initialFilterPreset: LibraryFilterPreset = LibraryFilterPreset.NONE
+    ) : AppRoute
     data class Seasons(val seriesId: String, val seriesName: String) : AppRoute
     data class Episodes(
         val seriesId: String,
@@ -113,6 +138,10 @@ data class EmbyAppUiState(
     val librarySortBy: String = "SortName",
     val libraryOnlyFavorites: Boolean = false,
     val libraryOnlyUnwatched: Boolean = false,
+    val libraryOnlyInProgress: Boolean = false,
+    val librarySelectedGenre: String? = null,
+    val librarySelectedYearBucket: String? = null,
+    val librarySelectedMinRating: Int? = null,
     val libraryTextFilter: String = "",
     val isLibraryLoading: Boolean = false,
     val isLibrarySyncing: Boolean = false,
@@ -1063,7 +1092,8 @@ class EmbyAppViewModel(
             is AppRoute.Library -> loadLibrary(
                 libraryId = route.libraryId,
                 collectionType = route.collectionType,
-                forceRefresh = false
+                forceRefresh = false,
+                initialFilterPreset = route.initialFilterPreset
             )
             is AppRoute.Seasons -> loadSeriesSeasons(route.seriesId)
             is AppRoute.Episodes -> loadSeasonEpisodes(route.seriesId, route.seasonId)
@@ -1286,7 +1316,8 @@ class EmbyAppViewModel(
     fun loadLibrary(
         libraryId: String,
         collectionType: String?,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        initialFilterPreset: LibraryFilterPreset = LibraryFilterPreset.NONE
     ) {
         val session = _uiState.value.session ?: return
         val itemTypes = when (collectionType?.lowercase()) {
@@ -1302,8 +1333,40 @@ class EmbyAppViewModel(
         // so Compose never flashes the previous library's items while disk cache / network loads.
         _uiState.update { state ->
             val isSameLibrary = state.activeLibraryId == libraryId
+            val shouldResetForPreset = initialFilterPreset != LibraryFilterPreset.NONE
+            val nextFav = if (shouldResetForPreset) initialFilterPreset == LibraryFilterPreset.FAVORITES else if (isSameLibrary) state.libraryOnlyFavorites else false
+            val nextUnwatched = if (shouldResetForPreset) initialFilterPreset == LibraryFilterPreset.UNWATCHED else if (isSameLibrary) state.libraryOnlyUnwatched else false
+            val nextInProgress = if (shouldResetForPreset) initialFilterPreset == LibraryFilterPreset.IN_PROGRESS else if (isSameLibrary) state.libraryOnlyInProgress else false
+            val nextGenre = if (shouldResetForPreset || !isSameLibrary) null else state.librarySelectedGenre
+            val nextYear = if (shouldResetForPreset || !isSameLibrary) null else state.librarySelectedYearBucket
+            val nextMinRating = if (shouldResetForPreset || !isSameLibrary) null else state.librarySelectedMinRating
+            val nextText = if (shouldResetForPreset || !isSameLibrary) "" else state.libraryTextFilter
+
             if (isSameLibrary) {
+                val nextFiltered = if (shouldResetForPreset && state.allLibraryItems.isNotEmpty()) {
+                    applyLibrarySortAndFilter(
+                        items = state.allLibraryItems,
+                        sortBy = state.librarySortBy,
+                        onlyFavorites = nextFav,
+                        onlyUnwatched = nextUnwatched,
+                        onlyInProgress = nextInProgress,
+                        selectedGenre = nextGenre,
+                        selectedYearBucket = nextYear,
+                        selectedMinRating = nextMinRating,
+                        textFilter = nextText
+                    )
+                } else {
+                    state.libraryItems
+                }
                 state.copy(
+                    libraryOnlyFavorites = nextFav,
+                    libraryOnlyUnwatched = nextUnwatched,
+                    libraryOnlyInProgress = nextInProgress,
+                    librarySelectedGenre = nextGenre,
+                    librarySelectedYearBucket = nextYear,
+                    librarySelectedMinRating = nextMinRating,
+                    libraryTextFilter = nextText,
+                    libraryItems = nextFiltered,
                     isLibraryLoading = state.allLibraryItems.isEmpty(),
                     isLibrarySyncing = forceRefresh
                 )
@@ -1314,9 +1377,13 @@ class EmbyAppViewModel(
                     allLibraryItems = emptyList(),
                     libraryItems = emptyList(),
                     libraryTotalCount = 0,
-                    libraryOnlyFavorites = false,
-                    libraryOnlyUnwatched = false,
-                    libraryTextFilter = "",
+                    libraryOnlyFavorites = nextFav,
+                    libraryOnlyUnwatched = nextUnwatched,
+                    libraryOnlyInProgress = nextInProgress,
+                    librarySelectedGenre = nextGenre,
+                    librarySelectedYearBucket = nextYear,
+                    librarySelectedMinRating = nextMinRating,
+                    libraryTextFilter = nextText,
                     focusedItem = null,
                     isLibraryLoading = true,
                     isLibrarySyncing = true
@@ -1332,13 +1399,18 @@ class EmbyAppViewModel(
             val needsNetworkSync = cached == null || cached.items.isEmpty() || forceRefresh || ageMs >= LIBRARY_CACHE_TTL_MS
 
             if (cached != null && cached.items.isNotEmpty()) {
+                val snap = _uiState.value
                 val filtered = withContext(Dispatchers.Default) {
                     applyLibrarySortAndFilter(
                         items = cached.items,
-                        sortBy = _uiState.value.librarySortBy,
-                        onlyFavorites = _uiState.value.libraryOnlyFavorites,
-                        onlyUnwatched = _uiState.value.libraryOnlyUnwatched,
-                        textFilter = _uiState.value.libraryTextFilter
+                        sortBy = snap.librarySortBy,
+                        onlyFavorites = snap.libraryOnlyFavorites,
+                        onlyUnwatched = snap.libraryOnlyUnwatched,
+                        onlyInProgress = snap.libraryOnlyInProgress,
+                        selectedGenre = snap.librarySelectedGenre,
+                        selectedYearBucket = snap.librarySelectedYearBucket,
+                        selectedMinRating = snap.librarySelectedMinRating,
+                        textFilter = snap.libraryTextFilter
                     )
                 }
                 _uiState.update { state ->
@@ -1385,12 +1457,17 @@ class EmbyAppViewModel(
                 ) { partial, total ->
                     if (_uiState.value.activeLibraryId != libraryId) return@getAllItems
                     if (cached == null || cached.items.isEmpty() || forceRefresh) {
+                        val snap = _uiState.value
                         val filteredPartial = applyLibrarySortAndFilter(
                             items = partial,
-                            sortBy = _uiState.value.librarySortBy,
-                            onlyFavorites = _uiState.value.libraryOnlyFavorites,
-                            onlyUnwatched = _uiState.value.libraryOnlyUnwatched,
-                            textFilter = _uiState.value.libraryTextFilter
+                            sortBy = snap.librarySortBy,
+                            onlyFavorites = snap.libraryOnlyFavorites,
+                            onlyUnwatched = snap.libraryOnlyUnwatched,
+                            onlyInProgress = snap.libraryOnlyInProgress,
+                            selectedGenre = snap.librarySelectedGenre,
+                            selectedYearBucket = snap.librarySelectedYearBucket,
+                            selectedMinRating = snap.librarySelectedMinRating,
+                            textFilter = snap.libraryTextFilter
                         )
                         _uiState.update { state ->
                             if (state.activeLibraryId != libraryId) {
@@ -1421,13 +1498,18 @@ class EmbyAppViewModel(
                     _uiState.update { it.copy(cacheStats = stats) }
                     return@onSuccess
                 }
+                val snap = _uiState.value
                 val filtered = withContext(Dispatchers.Default) {
                     applyLibrarySortAndFilter(
                         items = fullList,
-                        sortBy = _uiState.value.librarySortBy,
-                        onlyFavorites = _uiState.value.libraryOnlyFavorites,
-                        onlyUnwatched = _uiState.value.libraryOnlyUnwatched,
-                        textFilter = _uiState.value.libraryTextFilter
+                        sortBy = snap.librarySortBy,
+                        onlyFavorites = snap.libraryOnlyFavorites,
+                        onlyUnwatched = snap.libraryOnlyUnwatched,
+                        onlyInProgress = snap.libraryOnlyInProgress,
+                        selectedGenre = snap.librarySelectedGenre,
+                        selectedYearBucket = snap.librarySelectedYearBucket,
+                        selectedMinRating = snap.librarySelectedMinRating,
+                        textFilter = snap.libraryTextFilter
                     )
                 }
                 _uiState.update { state ->
@@ -1469,10 +1551,26 @@ class EmbyAppViewModel(
         }
     }
 
+    fun resetLibraryFilters() {
+        updateLibraryFilters(
+            onlyFavorites = false,
+            onlyUnwatched = false,
+            onlyInProgress = false,
+            selectedGenre = null,
+            selectedYearBucket = null,
+            selectedMinRating = null,
+            textFilter = ""
+        )
+    }
+
     fun updateLibraryFilters(
         sortBy: String = _uiState.value.librarySortBy,
         onlyFavorites: Boolean = _uiState.value.libraryOnlyFavorites,
         onlyUnwatched: Boolean = _uiState.value.libraryOnlyUnwatched,
+        onlyInProgress: Boolean = _uiState.value.libraryOnlyInProgress,
+        selectedGenre: String? = _uiState.value.librarySelectedGenre,
+        selectedYearBucket: String? = _uiState.value.librarySelectedYearBucket,
+        selectedMinRating: Int? = _uiState.value.librarySelectedMinRating,
         textFilter: String = _uiState.value.libraryTextFilter
     ) {
         _uiState.update { state ->
@@ -1481,6 +1579,10 @@ class EmbyAppViewModel(
                 sortBy = sortBy,
                 onlyFavorites = onlyFavorites,
                 onlyUnwatched = onlyUnwatched,
+                onlyInProgress = onlyInProgress,
+                selectedGenre = selectedGenre,
+                selectedYearBucket = selectedYearBucket,
+                selectedMinRating = selectedMinRating,
                 textFilter = textFilter
             )
             val filteredFavs = if (state.allFavoriteItems.isNotEmpty() || state.currentRoute is AppRoute.Favorites) {
@@ -1489,6 +1591,10 @@ class EmbyAppViewModel(
                     sortBy = sortBy,
                     onlyFavorites = false,
                     onlyUnwatched = onlyUnwatched,
+                    onlyInProgress = onlyInProgress,
+                    selectedGenre = selectedGenre,
+                    selectedYearBucket = selectedYearBucket,
+                    selectedMinRating = selectedMinRating,
                     textFilter = textFilter
                 )
             } else {
@@ -1503,6 +1609,10 @@ class EmbyAppViewModel(
                 librarySortBy = sortBy,
                 libraryOnlyFavorites = onlyFavorites,
                 libraryOnlyUnwatched = onlyUnwatched,
+                libraryOnlyInProgress = onlyInProgress,
+                librarySelectedGenre = selectedGenre,
+                librarySelectedYearBucket = selectedYearBucket,
+                librarySelectedMinRating = selectedMinRating,
                 libraryTextFilter = textFilter,
                 libraryItems = filtered,
                 favoriteItems = filteredFavs,
@@ -1516,12 +1626,20 @@ class EmbyAppViewModel(
         sortBy: String,
         onlyFavorites: Boolean,
         onlyUnwatched: Boolean,
+        onlyInProgress: Boolean = false,
+        selectedGenre: String? = null,
+        selectedYearBucket: String? = null,
+        selectedMinRating: Int? = null,
         textFilter: String
     ): List<EmbyItem> {
         val needle = textFilter.trim()
         val filtered = items.filter { item ->
             (!onlyFavorites || item.userData?.isFavorite == true) &&
                 (!onlyUnwatched || item.userData?.played != true) &&
+                (!onlyInProgress || (item.playedPercentage > 0.01f && item.userData?.played != true)) &&
+                (selectedGenre == null || item.genres.any { it.equals(selectedGenre, ignoreCase = true) }) &&
+                (selectedYearBucket == null || libraryYearBucket(item.productionYear) == selectedYearBucket) &&
+                (selectedMinRating == null || (item.communityRating ?: 0f) >= selectedMinRating.toFloat()) &&
                 (needle.isEmpty() || item.name.contains(needle, ignoreCase = true) ||
                     (item.originalTitle?.contains(needle, ignoreCase = true) == true))
         }
