@@ -1,0 +1,3132 @@
+package cz.klipper.embyplayer.state
+
+import androidx.compose.runtime.Immutable
+import cz.klipper.embyplayer.emby.DiscoveredEmbyServer
+import cz.klipper.embyplayer.emby.EmbyApiClient
+import cz.klipper.embyplayer.emby.discoverLocalEmbyServers
+import cz.klipper.embyplayer.model.AiAssistantSettings
+import cz.klipper.embyplayer.model.AiProviderPreset
+import cz.klipper.embyplayer.model.AudioCodec
+import cz.klipper.embyplayer.model.AudioPassthroughSettings
+import cz.klipper.embyplayer.model.DetectedAudioCapabilities
+import cz.klipper.embyplayer.model.EmbyItem
+import cz.klipper.embyplayer.model.EmbyMediaStream
+import cz.klipper.embyplayer.model.EmbyUser
+import cz.klipper.embyplayer.model.EmbyUserData
+import cz.klipper.embyplayer.model.PlatformKind
+import cz.klipper.embyplayer.model.PlaybackProgressRequest
+import cz.klipper.embyplayer.model.PlaybackSettings
+import cz.klipper.embyplayer.model.PlaybackStartRequest
+import cz.klipper.embyplayer.model.PlaybackStopRequest
+import cz.klipper.embyplayer.model.ServerSession
+import cz.klipper.embyplayer.player.PlayerController
+import cz.klipper.embyplayer.player.PlayerUiState
+import cz.klipper.embyplayer.storage.CacheStats
+import cz.klipper.embyplayer.storage.CachedHomeData
+import cz.klipper.embyplayer.storage.CachedHomeSection
+import cz.klipper.embyplayer.storage.CachedLibraryData
+import cz.klipper.embyplayer.storage.CachedSeriesData
+import cz.klipper.embyplayer.storage.LibraryCacheStorage
+import cz.klipper.embyplayer.storage.NoOpLibraryCacheStorage
+import cz.klipper.embyplayer.storage.PreferencesStorage
+import cz.klipper.embyplayer.voice.AiAssistantClient
+import cz.klipper.embyplayer.voice.AiChatTurn
+import cz.klipper.embyplayer.voice.AiDecisionDto
+import cz.klipper.embyplayer.voice.AiScreenContext
+import cz.klipper.embyplayer.voice.LocalCatalogRecommender
+import cz.klipper.embyplayer.voice.UnsupportedVoiceSearchController
+import cz.klipper.embyplayer.voice.VoiceAction
+import cz.klipper.embyplayer.voice.VoiceCommandProcessor
+import cz.klipper.embyplayer.voice.VoiceSearchController
+import cz.klipper.embyplayer.voice.WebMovieCandidate
+import cz.klipper.embyplayer.voice.WebMovieSearchClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+
+sealed interface AppRoute {
+    data object Home : AppRoute
+    data object Favorites : AppRoute
+    data class Library(val libraryId: String, val title: String, val collectionType: String?) : AppRoute
+    data class Seasons(val seriesId: String, val seriesName: String) : AppRoute
+    data class Episodes(
+        val seriesId: String,
+        val seriesName: String,
+        val seasonId: String,
+        val seasonName: String
+    ) : AppRoute
+    data class Detail(val itemId: String) : AppRoute
+    data object Search : AppRoute
+    data object Settings : AppRoute
+}
+
+@Immutable
+data class HomeSection(
+    val id: String,
+    val title: String,
+    val items: List<EmbyItem>,
+    val isLandscape: Boolean = false
+)
+
+data class EmbyAppUiState(
+    val isBootstrapping: Boolean = true,
+    val session: ServerSession? = null,
+    val savedSessions: List<ServerSession> = emptyList(),
+    val discoveredServers: List<DiscoveredEmbyServer> = emptyList(),
+    val isDiscoveringServers: Boolean = false,
+    val publicUsers: List<EmbyUser> = emptyList(),
+    val isLoadingPublicUsers: Boolean = false,
+    val publicUsersServerUrl: String = "",
+    val hasLoadedPublicUsers: Boolean = false,
+    val loginError: String? = null,
+    val isLoggingIn: Boolean = false,
+    val serverTestInfo: String? = null,
+    val currentRoute: AppRoute = AppRoute.Home,
+    val backStack: List<AppRoute> = emptyList(),
+    val libraries: List<EmbyItem> = emptyList(),
+    val homeSections: List<HomeSection> = emptyList(),
+    val isHomeLoading: Boolean = false,
+    val previewSectionsByLibraryId: Map<String, List<HomeSection>> = emptyMap(),
+    val loadingPreviewLibraryId: String? = null,
+    val allFavoriteItems: List<EmbyItem> = emptyList(),
+    val favoriteItems: List<EmbyItem> = emptyList(),
+    val isFavoritesLoading: Boolean = false,
+    val focusedItem: EmbyItem? = null,
+    val allLibraryItems: List<EmbyItem> = emptyList(),
+    val libraryItems: List<EmbyItem> = emptyList(),
+    val libraryTotalCount: Int = 0,
+    val activeLibraryId: String? = null,
+    val librarySortBy: String = "SortName",
+    val libraryOnlyFavorites: Boolean = false,
+    val libraryOnlyUnwatched: Boolean = false,
+    val libraryTextFilter: String = "",
+    val isLibraryLoading: Boolean = false,
+    val isLibrarySyncing: Boolean = false,
+    val currentSeriesItem: EmbyItem? = null,
+    val activeSeriesKey: String? = null,
+    val seriesSeasons: List<EmbyItem> = emptyList(),
+    val seasonEpisodes: List<EmbyItem> = emptyList(),
+    val isSeriesLoading: Boolean = false,
+    val detailItem: EmbyItem? = null,
+    val detailSeasons: List<EmbyItem> = emptyList(),
+    val detailEpisodes: List<EmbyItem> = emptyList(),
+    val detailTracks: List<EmbyItem> = emptyList(),
+    val selectedSeasonId: String? = null,
+    val selectedMediaSourceId: String? = null,
+    val selectedAudioStreamIndex: Int? = null,
+    val selectedSubtitleStreamIndex: Int? = null,
+    val isDetailLoading: Boolean = false,
+    val searchQuery: String = "",
+    val searchResults: List<EmbyItem> = emptyList(),
+    val isSearching: Boolean = false,
+    val voiceSearchSupported: Boolean = false,
+    val isVoiceListening: Boolean = false,
+    val voiceStatusMessage: String? = null,
+    val cacheStats: CacheStats = CacheStats(),
+    val audioSettings: AudioPassthroughSettings = AudioPassthroughSettings(),
+    val playbackSettings: PlaybackSettings = PlaybackSettings(),
+    val aiSettings: AiAssistantSettings = AiAssistantSettings(),
+    val aiTestStatus: String? = null,
+    val isTestingAi: Boolean = false,
+    val aiAssistantState: AiAssistantUiState = AiAssistantUiState(),
+    val nextQueueItem: EmbyItem? = null,
+    val pendingStreamSelectionItem: EmbyItem? = null,
+    val pendingResumeSelection: PendingResumeChoice? = null,
+    val contextMenuItem: EmbyItem? = null,
+    val infoModalItem: EmbyItem? = null,
+    val infoModalSeasons: List<EmbyItem> = emptyList(),
+    val infoModalEpisodes: List<EmbyItem> = emptyList(),
+    val infoModalTracks: List<EmbyItem> = emptyList(),
+    val isInfoModalLoading: Boolean = false,
+    val errorBanner: String? = null
+)
+
+data class AiChatMessage(
+    val isUser: Boolean,
+    val text: String
+)
+
+data class AiRecommendationItem(
+    val item: EmbyItem,
+    val reason: String
+)
+
+data class AiAssistantUiState(
+    val isOpen: Boolean = false,
+    val isThinking: Boolean = false,
+    val thinkingStatus: String? = null,
+    val usingLlm: Boolean = false,
+    val providerLabel: String = "",
+    val messages: List<AiChatMessage> = emptyList(),
+    val recommendations: List<AiRecommendationItem> = emptyList(),
+    val errorMessage: String? = null
+)
+
+data class PendingResumeChoice(
+    val item: EmbyItem,
+    val mediaSourceId: String? = null
+)
+
+class EmbyAppViewModel(
+    val apiClient: EmbyApiClient,
+    private val storage: PreferencesStorage,
+    val playerController: PlayerController,
+    val platformKind: PlatformKind,
+    private val cacheStorage: LibraryCacheStorage = NoOpLibraryCacheStorage,
+    private val voiceSearchController: VoiceSearchController = UnsupportedVoiceSearchController
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _uiState = MutableStateFlow(
+        EmbyAppUiState(voiceSearchSupported = voiceSearchController.isSupported)
+    )
+    val uiState: StateFlow<EmbyAppUiState> = _uiState.asStateFlow()
+
+    private val _backdropItem = MutableStateFlow<EmbyItem?>(null)
+    val backdropItem: StateFlow<EmbyItem?> = _backdropItem.asStateFlow()
+
+    val playerState: StateFlow<PlayerUiState> = playerController.state
+    val detectedAudioCapabilities: StateFlow<DetectedAudioCapabilities> = playerController.detectedCapabilities
+
+    private var progressJob: Job? = null
+    private var libraryLoadJob: Job? = null
+    private var favoritesLoadJob: Job? = null
+    private var previewLoadJob: Job? = null
+    private var seriesLoadJob: Job? = null
+    private var activeStopReportJob: Job? = null
+    private var voiceNoticeJob: Job? = null
+    private var lastReportedItemId: String? = null
+    private var lastReportedSessionId: String? = null
+    private var lastReportedMediaSourceId: String? = null
+    private var lastReportedPlayMethod: String = "DirectPlay"
+    private var lastReportedPlayingState: Boolean? = null
+    private var lastReportedSeekPosMs: Long = 0L
+    private var lastReportedAudioIdx: Int? = null
+    private var lastReportedSubIdx: Int? = null
+    private var lastAutoTranscodeItemId: String? = null
+    private var playbackQueue: List<EmbyItem> = emptyList()
+    private val aiAssistantClient = AiAssistantClient()
+    private val webMovieSearchClient = WebMovieSearchClient()
+    private var aiJob: Job? = null
+    var playerBackIntercept: (() -> Boolean)? = null
+    var customKeyboardBackIntercept: (() -> Boolean)? = null
+
+    init {
+        voiceSearchController.statusMessage?.let { statusFlow ->
+            scope.launch {
+                statusFlow.collect { msg ->
+                    _uiState.update { it.copy(voiceStatusMessage = msg) }
+                }
+            }
+        }
+        scope.launch {
+            val savedAudio = storage.loadAudioSettings()
+            val savedPlayback = storage.loadPlaybackSettings()
+            val savedAi = storage.loadAiSettings()
+            val savedSession = storage.loadSession()
+            val savedSessions = storage.loadSavedSessions()
+            val stats = cacheStorage.getCacheStats()
+            playerController.applyAudioSettings(savedAudio)
+            _uiState.update {
+                it.copy(
+                    isBootstrapping = false,
+                    session = savedSession,
+                    savedSessions = savedSessions,
+                    audioSettings = savedAudio,
+                    playbackSettings = savedPlayback,
+                    aiSettings = savedAi,
+                    cacheStats = stats,
+                    voiceSearchSupported = voiceSearchController.isSupported
+                )
+            }
+            if (savedSession != null) {
+                loadHome()
+            } else {
+                discoverServers()
+            }
+        }
+        observePlayerForEmbyReporting()
+    }
+
+    private fun observePlayerForEmbyReporting() {
+        scope.launch {
+            playerState.collect { pState ->
+                val session = _uiState.value.session ?: return@collect
+                if (pState.isActive && pState.currentItem != null && pState.resolvedPlayback != null) {
+                    val resolved = pState.resolvedPlayback
+                    if (pState.decodeFallbackRequested && lastAutoTranscodeItemId != pState.currentItem.id) {
+                        lastAutoTranscodeItemId = pState.currentItem.id
+                        retryWithServerTranscode(resolved, pState.positionMs)
+                        return@collect
+                    }
+                    val isNewPlayback = lastReportedItemId != pState.currentItem.id ||
+                        lastReportedSessionId != resolved.playSessionId
+
+                    if (isNewPlayback) {
+                        lastReportedItemId = pState.currentItem.id
+                        lastReportedSessionId = resolved.playSessionId
+                        lastReportedMediaSourceId = resolved.mediaSource.id
+                        lastReportedPlayMethod = resolved.playbackMethod.apiValue
+                        lastReportedPlayingState = pState.isPlaying
+                        lastReportedSeekPosMs = pState.positionMs
+                        lastReportedAudioIdx = resolved.selectedAudioStreamIndex
+                        lastReportedSubIdx = resolved.selectedSubtitleStreamIndex
+
+                        scope.launch {
+                            apiClient.reportPlaybackStart(
+                                session,
+                                PlaybackStartRequest(
+                                    itemId = pState.currentItem.id,
+                                    mediaSourceId = resolved.mediaSource.id,
+                                    playSessionId = resolved.playSessionId,
+                                    playMethod = resolved.playbackMethod.apiValue,
+                                    positionTicks = pState.positionMs * 10_000L,
+                                    isPaused = !pState.isPlaying,
+                                    audioStreamIndex = resolved.selectedAudioStreamIndex,
+                                    subtitleStreamIndex = resolved.selectedSubtitleStreamIndex
+                                )
+                            )
+                        }
+                        startProgressTicker()
+                    } else {
+                        val playStateChanged = lastReportedPlayingState != pState.isPlaying
+                        val jumpedSignificantly = !pState.isPlaying &&
+                            kotlin.math.abs(pState.positionMs - lastReportedSeekPosMs) >= 2_000L
+                        val tracksChanged = lastReportedAudioIdx != resolved.selectedAudioStreamIndex ||
+                            lastReportedSubIdx != resolved.selectedSubtitleStreamIndex
+
+                        if (playStateChanged || jumpedSignificantly || tracksChanged) {
+                            lastReportedPlayingState = pState.isPlaying
+                            lastReportedSeekPosMs = pState.positionMs
+                            lastReportedAudioIdx = resolved.selectedAudioStreamIndex
+                            lastReportedSubIdx = resolved.selectedSubtitleStreamIndex
+                            val ticks = pState.positionMs * 10_000L
+                            updateLocalPlaybackPosition(pState.currentItem.id, ticks, pState.durationMs, completed = false)
+                            scope.launch {
+                                apiClient.reportPlaybackProgress(
+                                    session,
+                                    PlaybackProgressRequest(
+                                        itemId = pState.currentItem.id,
+                                        mediaSourceId = resolved.mediaSource.id,
+                                        playSessionId = resolved.playSessionId,
+                                        playMethod = resolved.playbackMethod.apiValue,
+                                        positionTicks = ticks,
+                                        isPaused = !pState.isPlaying,
+                                        audioStreamIndex = resolved.selectedAudioStreamIndex,
+                                        subtitleStreamIndex = resolved.selectedSubtitleStreamIndex
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } else if (!pState.isActive && lastReportedItemId != null) {
+                    val itemId = lastReportedItemId!!
+                    val mediaSourceId = lastReportedMediaSourceId ?: ""
+                    val playSessionId = lastReportedSessionId
+                    val finalPosMs = if (pState.completedNaturally && pState.durationMs > 0L) {
+                        pState.durationMs
+                    } else {
+                        pState.positionMs
+                    }
+                    val ticks = finalPosMs * 10_000L
+
+                    lastReportedItemId = null
+                    lastReportedSessionId = null
+                    lastReportedMediaSourceId = null
+                    lastReportedPlayingState = null
+                    lastReportedSeekPosMs = 0L
+                    lastReportedAudioIdx = null
+                    lastReportedSubIdx = null
+                    progressJob?.cancel()
+
+                    updateLocalPlaybackPosition(itemId, ticks, pState.durationMs, completed = pState.completedNaturally)
+
+                    activeStopReportJob = scope.launch {
+                        apiClient.reportPlaybackStopped(
+                            session,
+                            PlaybackStopRequest(
+                                itemId = itemId,
+                                mediaSourceId = mediaSourceId,
+                                playSessionId = playSessionId,
+                                positionTicks = ticks
+                            )
+                        )
+                    }
+
+                    if (pState.completedNaturally && _uiState.value.nextQueueItem != null) {
+                        playNextInQueue()
+                    } else {
+                        loadHome()
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun flushPlaybackStopForShutdown() {
+        val session = _uiState.value.session ?: return
+        val pState = playerState.value
+        val itemId = lastReportedItemId ?: pState.currentItem?.id
+        val mediaSourceId = lastReportedMediaSourceId ?: pState.resolvedPlayback?.mediaSource?.id
+        val playSessionId = lastReportedSessionId ?: pState.resolvedPlayback?.playSessionId
+        val posMs = pState.positionMs
+        playerController.stop()
+        if (itemId != null && mediaSourceId != null) {
+            lastReportedItemId = null
+            lastReportedSessionId = null
+            lastReportedMediaSourceId = null
+            progressJob?.cancel()
+            val ticks = posMs * 10_000L
+            updateLocalPlaybackPosition(itemId, ticks, pState.durationMs, completed = false)
+            apiClient.reportPlaybackStopped(
+                session,
+                PlaybackStopRequest(
+                    itemId = itemId,
+                    mediaSourceId = mediaSourceId,
+                    playSessionId = playSessionId,
+                    positionTicks = ticks
+                )
+            )
+        }
+        activeStopReportJob?.join()
+    }
+
+    private fun updateLocalPlaybackPosition(
+        itemId: String,
+        positionTicks: Long,
+        durationMs: Long,
+        completed: Boolean
+    ) {
+        val durationTicks = (durationMs.coerceAtLeast(0L)) * 10_000L
+        val pct = if (completed) {
+            100.0
+        } else if (durationTicks > 0L) {
+            ((positionTicks.toDouble() / durationTicks.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+        } else {
+            null
+        }
+        val markedPlayed = completed || (pct != null && pct >= 90.0)
+        val storedTicks = if (markedPlayed) 0L else positionTicks.coerceAtLeast(0L)
+
+        updateItemInState(itemId) { item ->
+            val oldUserData = item.userData ?: EmbyUserData()
+            val newPlayed = oldUserData.played || markedPlayed
+            item.copy(
+                userData = oldUserData.copy(
+                    playbackPositionTicks = storedTicks,
+                    playedPercentage = pct ?: oldUserData.playedPercentage,
+                    played = newPlayed
+                )
+            )
+        }
+    }
+
+    private fun currentFocusedItem(state: EmbyAppUiState = _uiState.value): EmbyItem? =
+        _backdropItem.value ?: state.focusedItem
+
+    private fun updateItemInState(itemId: String, transform: (EmbyItem) -> EmbyItem) {
+        _backdropItem.value = _backdropItem.value?.let { if (it.id == itemId) transform(it) else it }
+        _uiState.update { state ->
+            fun mapList(list: List<EmbyItem>): List<EmbyItem> =
+                list.map { if (it.id == itemId) transform(it) else it }
+
+            val updatedAllLib = mapList(state.allLibraryItems)
+            state.copy(
+                homeSections = state.homeSections.map { sec -> sec.copy(items = mapList(sec.items)) },
+                previewSectionsByLibraryId = state.previewSectionsByLibraryId.mapValues { (_, secs) ->
+                    secs.map { sec -> sec.copy(items = mapList(sec.items)) }
+                },
+                allFavoriteItems = mapList(state.allFavoriteItems),
+                favoriteItems = mapList(state.favoriteItems),
+                allLibraryItems = updatedAllLib,
+                libraryItems = mapList(state.libraryItems),
+                seriesSeasons = mapList(state.seriesSeasons),
+                seasonEpisodes = mapList(state.seasonEpisodes),
+                detailItem = state.detailItem?.let { if (it.id == itemId) transform(it) else it },
+                detailSeasons = mapList(state.detailSeasons),
+                detailEpisodes = mapList(state.detailEpisodes),
+                detailTracks = mapList(state.detailTracks),
+                infoModalItem = state.infoModalItem?.let { if (it.id == itemId) transform(it) else it },
+                infoModalSeasons = mapList(state.infoModalSeasons),
+                infoModalEpisodes = mapList(state.infoModalEpisodes),
+                infoModalTracks = mapList(state.infoModalTracks),
+                contextMenuItem = state.contextMenuItem?.let { if (it.id == itemId) transform(it) else it },
+                pendingStreamSelectionItem = state.pendingStreamSelectionItem?.let { if (it.id == itemId) transform(it) else it },
+                focusedItem = state.focusedItem?.let { if (it.id == itemId) transform(it) else it },
+                searchResults = mapList(state.searchResults)
+            )
+        }
+    }
+
+    private fun startProgressTicker() {
+        progressJob?.cancel()
+        progressJob = scope.launch {
+            while (isActive) {
+                delay(10.seconds)
+                val session = _uiState.value.session ?: continue
+                val pState = playerState.value
+                val itemId = lastReportedItemId ?: continue
+                val mediaSourceId = lastReportedMediaSourceId ?: continue
+                lastReportedSeekPosMs = pState.positionMs
+                val ticks = pState.positionMs * 10_000L
+                updateLocalPlaybackPosition(itemId, ticks, pState.durationMs, completed = false)
+                apiClient.reportPlaybackProgress(
+                    session,
+                    PlaybackProgressRequest(
+                        itemId = itemId,
+                        mediaSourceId = mediaSourceId,
+                        playSessionId = lastReportedSessionId,
+                        playMethod = lastReportedPlayMethod,
+                        positionTicks = ticks,
+                        isPaused = !pState.isPlaying,
+                        audioStreamIndex = pState.resolvedPlayback?.selectedAudioStreamIndex,
+                        subtitleStreamIndex = pState.resolvedPlayback?.selectedSubtitleStreamIndex
+                    )
+                )
+            }
+        }
+    }
+
+    fun discoverServers() {
+        scope.launch {
+            _uiState.update { it.copy(isDiscoveringServers = true) }
+            val servers = runCatching { discoverLocalEmbyServers() }.getOrDefault(emptyList())
+            _uiState.update { it.copy(discoveredServers = servers, isDiscoveringServers = false) }
+            val firstServer = servers.firstOrNull()
+            if (firstServer != null && _uiState.value.publicUsers.isEmpty()) {
+                loadPublicUsers(firstServer.address, silentIfError = true)
+            }
+        }
+    }
+
+    fun loadPublicUsers(serverUrl: String, silentIfError: Boolean = false) {
+        val trimmed = serverUrl.trim()
+        if (trimmed.isBlank()) return
+        val normalized = apiClient.normalizeServerUrl(trimmed)
+        scope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoadingPublicUsers = true,
+                    loginError = if (silentIfError) it.loginError else null
+                )
+            }
+            val infoResult = runCatching { apiClient.testServer(normalized) }
+            val usersResult = runCatching { apiClient.getPublicUsers(normalized) }
+
+            val info = infoResult.getOrNull()
+            val users = usersResult.getOrNull()
+
+            if (users != null || info != null) {
+                _uiState.update { state ->
+                    state.copy(
+                        isLoadingPublicUsers = false,
+                        publicUsers = users ?: state.publicUsers,
+                        publicUsersServerUrl = normalized,
+                        hasLoadedPublicUsers = users != null,
+                        serverTestInfo = info?.let {
+                            "Nalezen server: ${it.serverName} (Emby ${it.version})"
+                        } ?: state.serverTestInfo
+                    )
+                }
+            } else {
+                val err = usersResult.exceptionOrNull() ?: infoResult.exceptionOrNull()
+                _uiState.update { state ->
+                    state.copy(
+                        isLoadingPublicUsers = false,
+                        hasLoadedPublicUsers = false,
+                        loginError = if (silentIfError) {
+                            state.loginError
+                        } else {
+                            "Nepodařilo se načíst uživatele ze serveru: ${err?.message ?: err}"
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun testServer(url: String) {
+        loadPublicUsers(url, silentIfError = false)
+    }
+
+    fun login(serverUrl: String, username: String, password: String) {
+        if (serverUrl.isBlank() || username.isBlank()) {
+            _uiState.update { it.copy(loginError = "Zadej adresu serveru a vyber nebo zadej uživatele.") }
+            return
+        }
+        scope.launch {
+            _uiState.update { it.copy(isLoggingIn = true, loginError = null) }
+            runCatching {
+                val session = apiClient.authenticate(serverUrl, username, password)
+                activateSession(session)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoggingIn = false,
+                        loginError = "Přihlášení selhalo: ${err.message ?: err}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun switchSession(session: ServerSession) {
+        scope.launch {
+            _uiState.update { it.copy(isLoggingIn = true, loginError = null) }
+            runCatching {
+                activateSession(session)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoggingIn = false,
+                        loginError = "Obnovení profilu selhalo: ${err.message ?: err}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeSavedSession(session: ServerSession) {
+        scope.launch {
+            val updated = _uiState.value.savedSessions.filterNot {
+                it.serverUrl == session.serverUrl && it.userId == session.userId
+            }
+            storage.saveSavedSessions(updated)
+            _uiState.update { it.copy(savedSessions = updated) }
+        }
+    }
+
+    private suspend fun activateSession(session: ServerSession) {
+        storage.saveSession(session)
+        val updatedSaved = (listOf(session) + _uiState.value.savedSessions)
+            .distinctBy { "${it.serverUrl}|${it.userId}" }
+            .take(6)
+        storage.saveSavedSessions(updatedSaved)
+        _uiState.update {
+            it.copy(
+                isLoggingIn = false,
+                session = session,
+                savedSessions = updatedSaved,
+                currentRoute = AppRoute.Home,
+                backStack = emptyList()
+            )
+        }
+        loadHome()
+    }
+
+    fun logout() {
+        scope.launch {
+            playerController.stop()
+            storage.saveSession(null)
+            _uiState.update {
+                EmbyAppUiState(
+                    isBootstrapping = false,
+                    session = null,
+                    savedSessions = it.savedSessions,
+                    audioSettings = it.audioSettings,
+                    playbackSettings = it.playbackSettings,
+                    aiSettings = it.aiSettings,
+                    cacheStats = it.cacheStats,
+                    voiceSearchSupported = voiceSearchController.isSupported
+                )
+            }
+            discoverServers()
+        }
+    }
+
+    private fun homeCacheKey(session: ServerSession): String =
+        "${session.serverUrl}|${session.userId}|home"
+
+    private fun libraryCacheKey(session: ServerSession, libraryId: String): String =
+        "${session.serverUrl}|${session.userId}|lib|$libraryId"
+
+    private fun seriesCacheKey(session: ServerSession, seriesId: String): String =
+        "${session.serverUrl}|${session.userId}|series|$seriesId"
+
+    fun loadHome() {
+        val session = _uiState.value.session ?: return
+        val cacheKey = homeCacheKey(session)
+        scope.launch {
+            // Instant display from disk cache if available
+            if (_uiState.value.homeSections.isEmpty()) {
+                val cached = cacheStorage.loadHome(cacheKey)
+                if (cached != null) {
+                    val sections = cached.sections.map {
+                        HomeSection(it.id, it.title, it.items, it.isLandscape)
+                    }
+                    _uiState.update { state ->
+                        state.copy(
+                            libraries = cached.libraries,
+                            homeSections = sections,
+                            focusedItem = state.focusedItem ?: sections.firstOrNull()?.items?.firstOrNull()
+                        )
+                    }
+                }
+            }
+
+            _uiState.update { it.copy(isHomeLoading = _uiState.value.homeSections.isEmpty(), errorBanner = null) }
+            runCatching {
+                val libs = apiClient.getLibraries(session)
+                val resume = runCatching { apiClient.getResumeItems(session) }.getOrDefault(emptyList())
+                val nextUp = runCatching { apiClient.getNextUp(session) }.getOrDefault(emptyList())
+
+                val sections = buildList {
+                    if (resume.isNotEmpty()) {
+                        add(HomeSection("resume", "Rozkoukané", resume, isLandscape = true))
+                    }
+                    if (nextUp.isNotEmpty()) {
+                        add(HomeSection("nextup", "Další epizody (Next Up)", nextUp, isLandscape = true))
+                    }
+                    libs.filter { it.collectionType in setOf("movies", "tvshows", "music", null) }
+                        .take(5)
+                        .forEach { lib ->
+                            val latest = runCatching { apiClient.getLatestItems(session, lib.id) }.getOrDefault(emptyList())
+                            if (latest.isNotEmpty()) {
+                                add(
+                                    HomeSection(
+                                        id = "latest-${lib.id}",
+                                        title = "Nedávno přidané: ${lib.name}",
+                                        items = latest,
+                                        isLandscape = true
+                                    )
+                                )
+                            }
+                        }
+                }
+                cacheStorage.saveHome(
+                    cacheKey,
+                    CachedHomeData(
+                        savedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
+                        libraries = libs,
+                        sections = sections.map { CachedHomeSection(it.id, it.title, it.items, it.isLandscape) }
+                    )
+                )
+                val stats = cacheStorage.getCacheStats()
+                Triple(libs, sections, stats)
+            }.onSuccess { (libs, sections, stats) ->
+                val initialFocus = sections.firstOrNull()?.items?.firstOrNull()
+                _uiState.update { state ->
+                    state.copy(
+                        libraries = libs,
+                        homeSections = sections,
+                        isHomeLoading = false,
+                        cacheStats = stats,
+                        focusedItem = state.focusedItem ?: initialFocus
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    state.copy(
+                        isHomeLoading = false,
+                        errorBanner = if (state.homeSections.isEmpty()) {
+                            "Chyba při načítání domovské obrazovky: ${err.message}"
+                        } else {
+                            state.errorBanner
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadLibraryPreview(libraryId: String, title: String, collectionType: String?) {
+        val session = _uiState.value.session ?: return
+        if (_uiState.value.previewSectionsByLibraryId.containsKey(libraryId)) return
+
+        previewLoadJob?.cancel()
+        previewLoadJob = scope.launch {
+            _uiState.update { it.copy(loadingPreviewLibraryId = libraryId) }
+
+            val currentState = _uiState.value
+            // If this library is already in memory, build preview sections on background dispatcher without touching disk JSON
+            if (currentState.activeLibraryId == libraryId && currentState.allLibraryItems.isNotEmpty()) {
+                val quickSections = withContext(Dispatchers.Default) {
+                    buildLibraryPreviewSectionsFromItems(
+                        libraryId = libraryId,
+                        title = title,
+                        collectionType = collectionType,
+                        items = currentState.allLibraryItems,
+                        homeSections = currentState.homeSections
+                    )
+                }
+                if (quickSections.isNotEmpty()) {
+                    _uiState.update { state ->
+                        state.copy(
+                            previewSectionsByLibraryId = state.previewSectionsByLibraryId + (libraryId to quickSections),
+                            loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == libraryId) null else state.loadingPreviewLibraryId
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            // Fast parallel Emby queries (12 items max) so sidebar hovering never parses full-library JSON caches
+            val itemTypes = when (collectionType?.lowercase()) {
+                "movies" -> "Movie,BoxSet"
+                "tvshows" -> "Series"
+                "music" -> "MusicAlbum"
+                else -> null
+            }
+            val cachedLatestFromHome = currentState.homeSections
+                .firstOrNull { it.id == "latest-$libraryId" }
+                ?.items
+                .orEmpty()
+                .take(12)
+
+            val (latest, topRated) = coroutineScope {
+                val latestDeferred = async {
+                    if (cachedLatestFromHome.isNotEmpty()) {
+                        cachedLatestFromHome
+                    } else {
+                        runCatching { apiClient.getLatestItems(session, libraryId, limit = 12) }.getOrDefault(emptyList())
+                    }
+                }
+                val topRatedDeferred = async {
+                    if (collectionType?.lowercase() in setOf("movies", "tvshows", "music")) {
+                        runCatching {
+                            apiClient.getItems(
+                                session = session,
+                                parentId = libraryId,
+                                includeItemTypes = itemTypes,
+                                sortBy = if (collectionType.equals("music", ignoreCase = true)) "DateCreated" else "CommunityRating,SortName",
+                                sortOrder = "Descending",
+                                limit = 12
+                            ).items
+                        }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                }
+                latestDeferred.await() to topRatedDeferred.await()
+            }
+
+            val alphaOrDefault = if (latest.isEmpty() && topRated.isEmpty()) {
+                runCatching {
+                    apiClient.getItems(
+                        session = session,
+                        parentId = libraryId,
+                        includeItemTypes = itemTypes,
+                        sortBy = "SortName",
+                        sortOrder = "Ascending",
+                        limit = 14,
+                        recursive = collectionType?.lowercase() != "boxsets"
+                    ).items
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+
+            val built = withContext(Dispatchers.Default) {
+                buildLibraryPreviewSectionsFromRemote(
+                    libraryId = libraryId,
+                    title = title,
+                    collectionType = collectionType,
+                    latest = latest,
+                    topRated = topRated,
+                    fallbackItems = alphaOrDefault,
+                    homeSections = _uiState.value.homeSections
+                )
+            }
+
+            _uiState.update { state ->
+                state.copy(
+                    previewSectionsByLibraryId = state.previewSectionsByLibraryId + (libraryId to built),
+                    loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == libraryId) null else state.loadingPreviewLibraryId
+                )
+            }
+        }
+    }
+
+    fun loadFavoritesPreview() {
+        val session = _uiState.value.session ?: return
+        if (_uiState.value.previewSectionsByLibraryId.containsKey(FAVORITES_PREVIEW_ID)) return
+
+        previewLoadJob?.cancel()
+        previewLoadJob = scope.launch {
+            _uiState.update { it.copy(loadingPreviewLibraryId = FAVORITES_PREVIEW_ID) }
+            val existingFavs = _uiState.value.allFavoriteItems
+            val items = if (existingFavs.isNotEmpty()) {
+                existingFavs
+            } else {
+                runCatching {
+                    apiClient.getItems(
+                        session = session,
+                        includeItemTypes = "Movie,Series,Episode,BoxSet,MusicAlbum,Audio",
+                        isFavorite = true,
+                        sortBy = "DateCreated,SortName",
+                        sortOrder = "Descending",
+                        limit = 40
+                    ).items
+                }.getOrDefault(emptyList())
+            }
+
+            val built = withContext(Dispatchers.Default) {
+                buildFavoritesPreviewSections(items)
+            }
+            _uiState.update { state ->
+                state.copy(
+                    previewSectionsByLibraryId = state.previewSectionsByLibraryId + (FAVORITES_PREVIEW_ID to built),
+                    loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == FAVORITES_PREVIEW_ID) null else state.loadingPreviewLibraryId
+                )
+            }
+        }
+    }
+
+    fun loadFavoritesLibrary() {
+        val session = _uiState.value.session ?: return
+        favoritesLoadJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                isFavoritesLoading = state.allFavoriteItems.isEmpty(),
+                errorBanner = null,
+                focusedItem = state.favoriteItems.firstOrNull() ?: state.focusedItem
+            )
+        }
+        favoritesLoadJob = scope.launch {
+            runCatching {
+                apiClient.getItems(
+                    session = session,
+                    includeItemTypes = "Movie,Series,Episode,BoxSet,MusicAlbum,Audio",
+                    isFavorite = true,
+                    sortBy = "SortName",
+                    sortOrder = "Ascending",
+                    limit = 500
+                ).items
+            }.onSuccess { rawFavs ->
+                val cur = _uiState.value
+                val (filtered, previewSections) = withContext(Dispatchers.Default) {
+                    val sorted = applyLibrarySortAndFilter(
+                        items = rawFavs,
+                        sortBy = cur.librarySortBy,
+                        onlyFavorites = false,
+                        onlyUnwatched = cur.libraryOnlyUnwatched,
+                        textFilter = cur.libraryTextFilter
+                    )
+                    sorted to buildFavoritesPreviewSections(rawFavs)
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        allFavoriteItems = rawFavs,
+                        favoriteItems = filtered,
+                        isFavoritesLoading = false,
+                        previewSectionsByLibraryId = state.previewSectionsByLibraryId + (FAVORITES_PREVIEW_ID to previewSections),
+                        focusedItem = if (state.currentRoute is AppRoute.Favorites) {
+                            filtered.firstOrNull() ?: state.focusedItem
+                        } else {
+                            state.focusedItem
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    state.copy(
+                        isFavoritesLoading = false,
+                        errorBanner = if (state.favoriteItems.isEmpty()) {
+                            "Chyba při načítání oblíbených: ${err.message}"
+                        } else {
+                            state.errorBanner
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun buildFavoritesPreviewSections(items: List<EmbyItem>): List<HomeSection> {
+        if (items.isEmpty()) return emptyList()
+        val movies = items.filter { it.type.equals("Movie", ignoreCase = true) }.take(16)
+        val series = items.filter { it.type.equals("Series", ignoreCase = true) }.take(16)
+        val episodes = items.filter { it.type.equals("Episode", ignoreCase = true) }.take(16)
+        val other = items.filter {
+            !it.type.equals("Movie", ignoreCase = true) &&
+                !it.type.equals("Series", ignoreCase = true) &&
+                !it.type.equals("Episode", ignoreCase = true)
+        }.take(16)
+
+        return buildList {
+            if (movies.isNotEmpty()) {
+                add(HomeSection("fav-movies", "Oblíbené filmy", movies, true))
+            }
+            if (series.isNotEmpty()) {
+                add(HomeSection("fav-series", "Oblíbené seriály", series, true))
+            }
+            if (episodes.isNotEmpty()) {
+                add(HomeSection("fav-episodes", "Oblíbené epizody", episodes, true))
+            }
+            if (other.isNotEmpty()) {
+                add(HomeSection("fav-other", "Oblíbená hudba a kolekce", other, true))
+            }
+            if (isEmpty()) {
+                add(HomeSection("fav-all", "Oblíbené položky", items.take(18), true))
+            }
+        }
+    }
+
+    private fun buildLibraryPreviewSectionsFromItems(
+        libraryId: String,
+        title: String,
+        collectionType: String?,
+        items: List<EmbyItem>,
+        homeSections: List<HomeSection>
+    ): List<HomeSection> {
+        val cType = collectionType?.lowercase()
+        val resumeFromItems = items.filter { it.resumePositionMs > 5_000L }.take(14)
+        val homeResume = if (cType == "tvshows") {
+            homeSections.firstOrNull { it.id == "nextup" }?.items.orEmpty()
+        } else {
+            emptyList()
+        }
+        val latest = items.sortedByDescending { it.dateCreated.orEmpty() }.take(14)
+        val topRated = items.filter { (it.communityRating ?: 0f) > 0f }
+            .sortedByDescending { it.communityRating ?: 0f }
+            .take(14)
+        val unwatched = items.filter { it.userData?.played != true }.take(14)
+
+        return buildList {
+            if (resumeFromItems.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-resume", "Rozkoukané: $title", resumeFromItems, true))
+            } else if (homeResume.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-nextup", "Další epizody (Next Up)", homeResume, true))
+            }
+            if (latest.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-latest", "Nedávno přidané: $title", latest, true))
+            }
+            if (topRated.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-top", "Nejlépe hodnocené: $title", topRated, true))
+            } else if (unwatched.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-unwatched", "Neshlédnuté: $title", unwatched, true))
+            }
+            if (isEmpty() && items.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-all", title, items.take(16), true))
+            }
+        }
+    }
+
+    private fun buildLibraryPreviewSectionsFromRemote(
+        libraryId: String,
+        title: String,
+        collectionType: String?,
+        latest: List<EmbyItem>,
+        topRated: List<EmbyItem>,
+        fallbackItems: List<EmbyItem>,
+        homeSections: List<HomeSection>
+    ): List<HomeSection> {
+        val cType = collectionType?.lowercase()
+        val homeNextUp = if (cType == "tvshows") {
+            homeSections.firstOrNull { it.id == "nextup" }?.items.orEmpty()
+        } else {
+            emptyList()
+        }
+        return buildList {
+            if (homeNextUp.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-nextup", "Další epizody (Next Up)", homeNextUp, true))
+            }
+            if (latest.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-latest", "Nedávno přidané: $title", latest, true))
+            }
+            if (topRated.isNotEmpty()) {
+                val topLabel = if (cType == "music") "Doporučená alba" else "Nejlépe hodnocené: $title"
+                add(HomeSection("prev-$libraryId-top", topLabel, topRated, true))
+            }
+            if (isEmpty() && fallbackItems.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-all", title, fallbackItems, true))
+            }
+        }
+    }
+
+    fun navigateTo(route: AppRoute, addToBackStack: Boolean = true) {
+        _uiState.update { state ->
+            val newStack = if (addToBackStack && state.currentRoute != route) {
+                state.backStack + state.currentRoute
+            } else {
+                state.backStack
+            }
+            state.copy(currentRoute = route, backStack = newStack)
+        }
+        when (route) {
+            is AppRoute.Home -> loadHome()
+            is AppRoute.Favorites -> loadFavoritesLibrary()
+            is AppRoute.Library -> loadLibrary(
+                libraryId = route.libraryId,
+                collectionType = route.collectionType,
+                forceRefresh = false
+            )
+            is AppRoute.Seasons -> loadSeriesSeasons(route.seriesId)
+            is AppRoute.Episodes -> loadSeasonEpisodes(route.seriesId, route.seasonId)
+            is AppRoute.Detail -> loadDetail(route.itemId)
+            is AppRoute.Search -> Unit
+            is AppRoute.Settings -> {
+                playerController.refreshAudioCapabilities()
+                refreshCacheStats()
+            }
+        }
+    }
+
+    fun navigateBack(): Boolean {
+        if (customKeyboardBackIntercept?.invoke() == true) {
+            return true
+        }
+        val state = _uiState.value
+        if (state.aiAssistantState.isOpen) {
+            dismissAiAssistantDialog()
+            return true
+        }
+        if (state.infoModalItem != null) {
+            dismissDetailedInfo()
+            return true
+        }
+        if (state.contextMenuItem != null) {
+            dismissContextMenu()
+            return true
+        }
+        if (state.pendingResumeSelection != null) {
+            dismissResumeSelection()
+            return true
+        }
+        if (state.pendingStreamSelectionItem != null) {
+            dismissStreamSelection()
+            return true
+        }
+        if (playerState.value.isActive) {
+            if (playerBackIntercept?.invoke() == true) {
+                return true
+            }
+            stopPlayback()
+            return true
+        }
+        val stack = state.backStack
+        if (stack.isEmpty()) {
+            if (state.currentRoute != AppRoute.Home) {
+                _uiState.update { it.copy(currentRoute = AppRoute.Home) }
+                loadHome()
+                return true
+            }
+            return false
+        }
+        val previous = stack.last()
+        _uiState.update { it.copy(currentRoute = previous, backStack = stack.dropLast(1)) }
+        when (previous) {
+            is AppRoute.Detail -> loadDetail(previous.itemId)
+            is AppRoute.Seasons -> loadSeriesSeasons(previous.seriesId)
+            is AppRoute.Episodes -> loadSeasonEpisodes(previous.seriesId, previous.seasonId)
+            is AppRoute.Favorites -> loadFavoritesLibrary()
+            is AppRoute.Library -> loadLibrary(previous.libraryId, previous.collectionType, forceRefresh = false)
+            is AppRoute.Home -> loadHome()
+            else -> Unit
+        }
+        return true
+    }
+
+    fun onItemFocused(item: EmbyItem) {
+        _backdropItem.value = item
+    }
+
+    fun openMediaItem(item: EmbyItem) {
+        when {
+            item.type.equals("Series", ignoreCase = true) -> {
+                navigateTo(AppRoute.Seasons(item.id, item.name))
+            }
+            item.type.equals("Season", ignoreCase = true) -> {
+                val seriesId = item.seriesId ?: _uiState.value.currentSeriesItem?.id ?: return
+                val seriesName = item.seriesName ?: _uiState.value.currentSeriesItem?.name ?: "Seriál"
+                navigateTo(AppRoute.Episodes(seriesId, seriesName, item.id, item.name))
+            }
+            item.type.equals("BoxSet", ignoreCase = true) || (item.isFolder && item.type.equals("Folder", ignoreCase = true)) -> {
+                navigateTo(AppRoute.Library(item.id, item.name, null))
+            }
+            item.type.equals("MusicAlbum", ignoreCase = true) -> {
+                playItem(item, resumeFromSaved = false)
+            }
+            else -> {
+                // Playable item: fetch fresh details when needed, ask stream if >1, ask resume if partially watched
+                val session = _uiState.value.session ?: return
+                scope.launch {
+                    val detailed = runCatching { apiClient.getItemDetails(session, item.id) }.getOrDefault(item)
+                    val mergedResumeTicks = maxOf(
+                        item.userData?.playbackPositionTicks ?: 0L,
+                        detailed.userData?.playbackPositionTicks ?: 0L
+                    )
+                    val mergedItem = if (mergedResumeTicks > (detailed.userData?.playbackPositionTicks ?: 0L)) {
+                        detailed.copy(userData = (detailed.userData ?: EmbyUserData()).copy(playbackPositionTicks = mergedResumeTicks))
+                    } else {
+                        detailed
+                    }
+
+                    if (mergedItem.mediaSources.size > 1) {
+                        _uiState.update { it.copy(pendingStreamSelectionItem = mergedItem) }
+                    } else if (mergedItem.resumePositionMs > 5_000L) {
+                        _uiState.update {
+                            it.copy(
+                                pendingResumeSelection = PendingResumeChoice(
+                                    item = mergedItem,
+                                    mediaSourceId = mergedItem.mediaSources.firstOrNull()?.id
+                                )
+                            )
+                        }
+                    } else {
+                        playItem(mergedItem, resumeFromSaved = false)
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissStreamSelection() {
+        _uiState.update { it.copy(pendingStreamSelectionItem = null) }
+    }
+
+    fun playWithMediaSource(
+        item: EmbyItem,
+        mediaSourceId: String,
+        resumeFromSaved: Boolean = true,
+        askResumeIfAvailable: Boolean = false
+    ) {
+        _uiState.update { it.copy(pendingStreamSelectionItem = null, contextMenuItem = null, infoModalItem = null) }
+        if (askResumeIfAvailable && item.resumePositionMs > 5_000L) {
+            _uiState.update {
+                it.copy(pendingResumeSelection = PendingResumeChoice(item = item, mediaSourceId = mediaSourceId))
+            }
+        } else {
+            playItem(item = item, resumeFromSaved = resumeFromSaved, explicitMediaSourceId = mediaSourceId)
+        }
+    }
+
+    fun dismissResumeSelection() {
+        _uiState.update { it.copy(pendingResumeSelection = null) }
+    }
+
+    fun confirmResumeSelection(resumeFromSaved: Boolean) {
+        val choice = _uiState.value.pendingResumeSelection ?: return
+        _uiState.update { it.copy(pendingResumeSelection = null) }
+        playItem(
+            item = choice.item,
+            resumeFromSaved = resumeFromSaved,
+            explicitMediaSourceId = choice.mediaSourceId
+        )
+    }
+
+    fun openContextMenu(item: EmbyItem) {
+        _uiState.update { it.copy(contextMenuItem = item) }
+    }
+
+    fun dismissContextMenu() {
+        _uiState.update { it.copy(contextMenuItem = null) }
+    }
+
+    fun openDetailedInfo(item: EmbyItem) {
+        val session = _uiState.value.session ?: return
+        _uiState.update {
+            it.copy(
+                contextMenuItem = null,
+                infoModalItem = item,
+                infoModalSeasons = emptyList(),
+                infoModalEpisodes = emptyList(),
+                infoModalTracks = emptyList(),
+                isInfoModalLoading = true
+            )
+        }
+        scope.launch {
+            runCatching {
+                val full = apiClient.getItemDetails(session, item.id)
+                val seasons = if (full.type.equals("Series", ignoreCase = true)) {
+                    apiClient.getSeasons(session, full.id)
+                } else {
+                    emptyList()
+                }
+                val firstSeasonId = seasons.firstOrNull()?.id
+                val episodes = if (full.type.equals("Series", ignoreCase = true)) {
+                    apiClient.getEpisodes(session, full.id, firstSeasonId)
+                } else {
+                    emptyList()
+                }
+                val tracks = if (full.type.equals("MusicAlbum", ignoreCase = true)) {
+                    apiClient.getAlbumTracks(session, full.id)
+                } else {
+                    emptyList()
+                }
+                DetailPayload(full, seasons, episodes, tracks)
+            }.onSuccess { payload ->
+                _uiState.update { state ->
+                    if (state.infoModalItem?.id == item.id) {
+                        state.copy(
+                            infoModalItem = payload.item,
+                            infoModalSeasons = payload.seasons,
+                            infoModalEpisodes = payload.episodes,
+                            infoModalTracks = payload.tracks,
+                            isInfoModalLoading = false
+                        )
+                    } else {
+                        state
+                    }
+                }
+            }.onFailure {
+                _uiState.update { it.copy(isInfoModalLoading = false) }
+            }
+        }
+    }
+
+    fun dismissDetailedInfo() {
+        _uiState.update { it.copy(infoModalItem = null, isInfoModalLoading = false) }
+    }
+
+    fun loadLibrary(
+        libraryId: String,
+        collectionType: String?,
+        forceRefresh: Boolean = false
+    ) {
+        val session = _uiState.value.session ?: return
+        val itemTypes = when (collectionType?.lowercase()) {
+            "movies" -> "Movie,BoxSet"
+            "tvshows" -> "Series"
+            "music" -> "MusicAlbum,Audio"
+            else -> null
+        }
+        val cacheKey = libraryCacheKey(session, libraryId)
+        libraryLoadJob?.cancel()
+
+        // Synchronously switch activeLibraryId and clear stale items from any previous library
+        // so Compose never flashes the previous library's items while disk cache / network loads.
+        _uiState.update { state ->
+            val isSameLibrary = state.activeLibraryId == libraryId
+            if (isSameLibrary) {
+                state.copy(
+                    isLibraryLoading = state.allLibraryItems.isEmpty(),
+                    isLibrarySyncing = forceRefresh
+                )
+            } else {
+                _backdropItem.value = null
+                state.copy(
+                    activeLibraryId = libraryId,
+                    allLibraryItems = emptyList(),
+                    libraryItems = emptyList(),
+                    libraryTotalCount = 0,
+                    libraryOnlyFavorites = false,
+                    libraryOnlyUnwatched = false,
+                    libraryTextFilter = "",
+                    focusedItem = null,
+                    isLibraryLoading = true,
+                    isLibrarySyncing = true
+                )
+            }
+        }
+
+        libraryLoadJob = scope.launch {
+            val cached = cacheStorage.loadLibrary(cacheKey)
+            if (_uiState.value.activeLibraryId != libraryId) return@launch
+
+            val ageMs = if (cached != null) Clock.System.now().toEpochMilliseconds() - cached.savedAtEpochMs else Long.MAX_VALUE
+            val needsNetworkSync = cached == null || cached.items.isEmpty() || forceRefresh || ageMs >= LIBRARY_CACHE_TTL_MS
+
+            if (cached != null && cached.items.isNotEmpty()) {
+                val filtered = withContext(Dispatchers.Default) {
+                    applyLibrarySortAndFilter(
+                        items = cached.items,
+                        sortBy = _uiState.value.librarySortBy,
+                        onlyFavorites = _uiState.value.libraryOnlyFavorites,
+                        onlyUnwatched = _uiState.value.libraryOnlyUnwatched,
+                        textFilter = _uiState.value.libraryTextFilter
+                    )
+                }
+                _uiState.update { state ->
+                    if (state.activeLibraryId != libraryId) {
+                        state
+                    } else {
+                        state.copy(
+                            allLibraryItems = cached.items,
+                            libraryItems = filtered,
+                            libraryTotalCount = cached.totalCount.coerceAtLeast(cached.items.size),
+                            isLibraryLoading = false,
+                            isLibrarySyncing = needsNetworkSync,
+                            focusedItem = filtered.firstOrNull()
+                        )
+                    }
+                }
+                if (!needsNetworkSync) {
+                    return@launch
+                }
+            } else {
+                _uiState.update { state ->
+                    if (state.activeLibraryId != libraryId) {
+                        state
+                    } else {
+                        state.copy(
+                            allLibraryItems = emptyList(),
+                            libraryItems = emptyList(),
+                            libraryTotalCount = 0,
+                            isLibraryLoading = true,
+                            isLibrarySyncing = true
+                        )
+                    }
+                }
+            }
+
+            runCatching {
+                apiClient.getAllItems(
+                    session = session,
+                    parentId = libraryId,
+                    includeItemTypes = itemTypes,
+                    sortBy = "SortName",
+                    sortOrder = "Ascending",
+                    pageSize = 500
+                ) { partial, total ->
+                    if (_uiState.value.activeLibraryId != libraryId) return@getAllItems
+                    if (cached == null || cached.items.isEmpty() || forceRefresh) {
+                        val filteredPartial = applyLibrarySortAndFilter(
+                            items = partial,
+                            sortBy = _uiState.value.librarySortBy,
+                            onlyFavorites = _uiState.value.libraryOnlyFavorites,
+                            onlyUnwatched = _uiState.value.libraryOnlyUnwatched,
+                            textFilter = _uiState.value.libraryTextFilter
+                        )
+                        _uiState.update { state ->
+                            if (state.activeLibraryId != libraryId) {
+                                state
+                            } else {
+                                state.copy(
+                                    allLibraryItems = partial,
+                                    libraryItems = filteredPartial,
+                                    libraryTotalCount = total,
+                                    isLibraryLoading = false,
+                                    focusedItem = state.focusedItem ?: filteredPartial.firstOrNull()
+                                )
+                            }
+                        }
+                    }
+                }
+            }.onSuccess { fullList ->
+                cacheStorage.saveLibrary(
+                    cacheKey,
+                    CachedLibraryData(
+                        savedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
+                        totalCount = fullList.size,
+                        items = fullList
+                    )
+                )
+                val stats = cacheStorage.getCacheStats()
+                if (_uiState.value.activeLibraryId != libraryId) {
+                    _uiState.update { it.copy(cacheStats = stats) }
+                    return@onSuccess
+                }
+                val filtered = withContext(Dispatchers.Default) {
+                    applyLibrarySortAndFilter(
+                        items = fullList,
+                        sortBy = _uiState.value.librarySortBy,
+                        onlyFavorites = _uiState.value.libraryOnlyFavorites,
+                        onlyUnwatched = _uiState.value.libraryOnlyUnwatched,
+                        textFilter = _uiState.value.libraryTextFilter
+                    )
+                }
+                _uiState.update { state ->
+                    if (state.activeLibraryId != libraryId) {
+                        state.copy(cacheStats = stats)
+                    } else {
+                        state.copy(
+                            allLibraryItems = fullList,
+                            libraryItems = filtered,
+                            libraryTotalCount = fullList.size,
+                            isLibraryLoading = false,
+                            isLibrarySyncing = false,
+                            cacheStats = stats,
+                            focusedItem = if (state.focusedItem != null && filtered.any { it.id == state.focusedItem.id }) {
+                                state.focusedItem
+                            } else {
+                                filtered.firstOrNull() ?: state.focusedItem
+                            }
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    if (state.activeLibraryId != libraryId) {
+                        state
+                    } else {
+                        state.copy(
+                            isLibraryLoading = false,
+                            isLibrarySyncing = false,
+                            errorBanner = if (state.allLibraryItems.isEmpty()) {
+                                "Chyba načítání knihovny: ${err.message}"
+                            } else {
+                                state.errorBanner
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateLibraryFilters(
+        sortBy: String = _uiState.value.librarySortBy,
+        onlyFavorites: Boolean = _uiState.value.libraryOnlyFavorites,
+        onlyUnwatched: Boolean = _uiState.value.libraryOnlyUnwatched,
+        textFilter: String = _uiState.value.libraryTextFilter
+    ) {
+        _uiState.update { state ->
+            val filtered = applyLibrarySortAndFilter(
+                items = state.allLibraryItems,
+                sortBy = sortBy,
+                onlyFavorites = onlyFavorites,
+                onlyUnwatched = onlyUnwatched,
+                textFilter = textFilter
+            )
+            val filteredFavs = if (state.allFavoriteItems.isNotEmpty() || state.currentRoute is AppRoute.Favorites) {
+                applyLibrarySortAndFilter(
+                    items = state.allFavoriteItems,
+                    sortBy = sortBy,
+                    onlyFavorites = false,
+                    onlyUnwatched = onlyUnwatched,
+                    textFilter = textFilter
+                )
+            } else {
+                state.favoriteItems
+            }
+            val newFocus = if (state.currentRoute is AppRoute.Favorites) {
+                filteredFavs.firstOrNull() ?: state.focusedItem
+            } else {
+                filtered.firstOrNull() ?: state.focusedItem
+            }
+            state.copy(
+                librarySortBy = sortBy,
+                libraryOnlyFavorites = onlyFavorites,
+                libraryOnlyUnwatched = onlyUnwatched,
+                libraryTextFilter = textFilter,
+                libraryItems = filtered,
+                favoriteItems = filteredFavs,
+                focusedItem = newFocus
+            )
+        }
+    }
+
+    private fun applyLibrarySortAndFilter(
+        items: List<EmbyItem>,
+        sortBy: String,
+        onlyFavorites: Boolean,
+        onlyUnwatched: Boolean,
+        textFilter: String
+    ): List<EmbyItem> {
+        val needle = textFilter.trim()
+        val filtered = items.filter { item ->
+            (!onlyFavorites || item.userData?.isFavorite == true) &&
+                (!onlyUnwatched || item.userData?.played != true) &&
+                (needle.isEmpty() || item.name.contains(needle, ignoreCase = true) ||
+                    (item.originalTitle?.contains(needle, ignoreCase = true) == true))
+        }
+        return when (sortBy) {
+            "DateCreated" -> filtered.sortedByDescending { it.dateCreated.orEmpty() }
+            "PremiereDate" -> filtered.sortedWith(
+                compareByDescending<EmbyItem> { it.premiereDate.orEmpty() }
+                    .thenByDescending { it.productionYear ?: 0 }
+            )
+            "CommunityRating" -> filtered.sortedByDescending { it.communityRating ?: 0f }
+            else -> filtered.sortedBy { czechLibrarySortKey(it.name) }
+        }
+    }
+
+    private fun czechLibrarySortKey(raw: String): String {
+        val cleaned = raw.trimStart { ch ->
+            ch.isWhitespace() || ch == '"' || ch == '\'' || ch == '(' || ch == '[' || ch == '„' || ch == '-'
+        }.lowercase()
+        val sb = StringBuilder(cleaned.length)
+        for (ch in cleaned) {
+            val mapped = when (ch) {
+                'á', 'à', 'â', 'ä' -> 'a'
+                'č' -> 'c'
+                'ď' -> 'd'
+                'é', 'ě', 'è', 'ê', 'ë' -> 'e'
+                'í', 'ì', 'î', 'ï' -> 'i'
+                'ň' -> 'n'
+                'ó', 'ô', 'ö', 'ò' -> 'o'
+                'ř' -> 'r'
+                'š' -> 's'
+                'ť' -> 't'
+                'ú', 'ů', 'ü', 'ù', 'û' -> 'u'
+                'ý', 'ÿ' -> 'y'
+                'ž' -> 'z'
+                else -> ch
+            }
+            sb.append(mapped)
+        }
+        return sb.toString()
+    }
+
+    fun loadSeriesSeasons(seriesId: String) {
+        val session = _uiState.value.session ?: return
+        val cacheKey = seriesCacheKey(session, seriesId)
+        val seriesKey = "seasons|$seriesId"
+        seriesLoadJob?.cancel()
+        _uiState.update { state ->
+            val same = state.activeSeriesKey == seriesKey
+            if (same) {
+                state.copy(isSeriesLoading = state.seriesSeasons.isEmpty())
+            } else {
+                _backdropItem.value = null
+                state.copy(
+                    activeSeriesKey = seriesKey,
+                    seriesSeasons = emptyList(),
+                    focusedItem = null,
+                    isSeriesLoading = true
+                )
+            }
+        }
+        seriesLoadJob = scope.launch {
+            val cached = cacheStorage.loadSeries(cacheKey)
+            if (_uiState.value.activeSeriesKey != seriesKey) return@launch
+            if (cached != null) {
+                _uiState.update { state ->
+                    if (state.activeSeriesKey != seriesKey) state
+                    else state.copy(
+                        currentSeriesItem = cached.series,
+                        seriesSeasons = cached.seasons,
+                        isSeriesLoading = false,
+                        focusedItem = cached.seasons.firstOrNull() ?: cached.series
+                    )
+                }
+            } else {
+                _uiState.update { state ->
+                    if (state.activeSeriesKey != seriesKey) state
+                    else state.copy(isSeriesLoading = true, seriesSeasons = emptyList())
+                }
+            }
+
+            runCatching {
+                val series = apiClient.getItemDetails(session, seriesId)
+                val seasons = apiClient.getSeasons(session, seriesId)
+                val allEps = runCatching { apiClient.getEpisodes(session, seriesId, null) }.getOrDefault(emptyList())
+                val grouped = allEps.groupBy { it.seasonId.orEmpty() }
+                cacheStorage.saveSeries(
+                    cacheKey,
+                    CachedSeriesData(
+                        savedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
+                        series = series,
+                        seasons = seasons,
+                        episodesBySeasonId = grouped,
+                        allEpisodes = allEps
+                    )
+                )
+                series to seasons
+            }.onSuccess { (series, seasons) ->
+                _uiState.update { state ->
+                    if (state.activeSeriesKey != seriesKey) state
+                    else state.copy(
+                        currentSeriesItem = series,
+                        seriesSeasons = seasons,
+                        isSeriesLoading = false,
+                        focusedItem = seasons.firstOrNull() ?: series
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    if (state.activeSeriesKey != seriesKey) state
+                    else state.copy(
+                        isSeriesLoading = false,
+                        errorBanner = if (state.seriesSeasons.isEmpty()) "Chyba načítání sezón: ${err.message}" else state.errorBanner
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadSeasonEpisodes(seriesId: String, seasonId: String) {
+        val session = _uiState.value.session ?: return
+        val cacheKey = seriesCacheKey(session, seriesId)
+        val seriesKey = "episodes|$seriesId|$seasonId"
+        seriesLoadJob?.cancel()
+        _uiState.update { state ->
+            val same = state.activeSeriesKey == seriesKey
+            if (same) {
+                state.copy(isSeriesLoading = state.seasonEpisodes.isEmpty())
+            } else {
+                _backdropItem.value = null
+                state.copy(
+                    activeSeriesKey = seriesKey,
+                    seasonEpisodes = emptyList(),
+                    focusedItem = null,
+                    isSeriesLoading = true
+                )
+            }
+        }
+        seriesLoadJob = scope.launch {
+            val cached = cacheStorage.loadSeries(cacheKey)
+            if (_uiState.value.activeSeriesKey != seriesKey) return@launch
+            val cachedEps = cached?.episodesBySeasonId?.get(seasonId)
+                ?: cached?.allEpisodes?.filter { it.seasonId == seasonId }
+            if (!cachedEps.isNullOrEmpty()) {
+                _uiState.update { state ->
+                    if (state.activeSeriesKey != seriesKey) state
+                    else state.copy(
+                        currentSeriesItem = cached?.series ?: state.currentSeriesItem,
+                        seasonEpisodes = cachedEps,
+                        detailEpisodes = cachedEps,
+                        isSeriesLoading = false,
+                        focusedItem = cachedEps.firstOrNull() ?: state.focusedItem
+                    )
+                }
+            } else {
+                _uiState.update { state ->
+                    if (state.activeSeriesKey != seriesKey) state
+                    else state.copy(isSeriesLoading = true, seasonEpisodes = emptyList())
+                }
+            }
+
+            runCatching {
+                apiClient.getEpisodes(session, seriesId, seasonId)
+            }.onSuccess { episodes ->
+                _uiState.update { state ->
+                    if (state.activeSeriesKey != seriesKey) state
+                    else state.copy(
+                        seasonEpisodes = episodes,
+                        detailEpisodes = episodes,
+                        isSeriesLoading = false,
+                        focusedItem = if (state.focusedItem != null && episodes.any { it.id == state.focusedItem.id }) {
+                            state.focusedItem
+                        } else {
+                            episodes.firstOrNull() ?: state.focusedItem
+                        }
+                    )
+                }
+                if (cached != null) {
+                    val updatedMap = cached.episodesBySeasonId.toMutableMap()
+                    updatedMap[seasonId] = episodes
+                    cacheStorage.saveSeries(cacheKey, cached.copy(episodesBySeasonId = updatedMap))
+                }
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    if (state.activeSeriesKey != seriesKey) state
+                    else state.copy(
+                        isSeriesLoading = false,
+                        errorBanner = if (state.seasonEpisodes.isEmpty()) "Chyba načítání epizod: ${err.message}" else state.errorBanner
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadDetail(itemId: String) {
+        val session = _uiState.value.session ?: return
+        scope.launch {
+            _uiState.update {
+                it.copy(
+                    isDetailLoading = true,
+                    detailItem = null,
+                    detailSeasons = emptyList(),
+                    detailEpisodes = emptyList(),
+                    detailTracks = emptyList()
+                )
+            }
+            runCatching {
+                val item = apiClient.getItemDetails(session, itemId)
+                val seasons = if (item.type.equals("Series", ignoreCase = true)) {
+                    apiClient.getSeasons(session, item.id)
+                } else {
+                    emptyList()
+                }
+                val firstSeasonId = seasons.firstOrNull()?.id
+                val episodes = if (item.type.equals("Series", ignoreCase = true)) {
+                    apiClient.getEpisodes(session, item.id, firstSeasonId)
+                } else {
+                    emptyList()
+                }
+                val tracks = if (item.type.equals("MusicAlbum", ignoreCase = true)) {
+                    apiClient.getAlbumTracks(session, item.id)
+                } else {
+                    emptyList()
+                }
+                DetailPayload(item, seasons, episodes, tracks)
+            }.onSuccess { payload ->
+                val defaultSource = payload.item.mediaSources.firstOrNull()
+                _uiState.update {
+                    it.copy(
+                        isDetailLoading = false,
+                        detailItem = payload.item,
+                        focusedItem = payload.item,
+                        detailSeasons = payload.seasons,
+                        detailEpisodes = payload.episodes,
+                        detailTracks = payload.tracks,
+                        selectedSeasonId = payload.seasons.firstOrNull()?.id,
+                        selectedMediaSourceId = defaultSource?.id,
+                        selectedAudioStreamIndex = defaultSource?.defaultAudioStreamIndex
+                            ?: defaultSource?.mediaStreams?.firstOrNull { s -> s.type == "Audio" }?.index,
+                        selectedSubtitleStreamIndex = defaultSource?.defaultSubtitleStreamIndex
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isDetailLoading = false, errorBanner = "Chyba načítání detailu: ${err.message}")
+                }
+            }
+        }
+    }
+
+    private data class DetailPayload(
+        val item: EmbyItem,
+        val seasons: List<EmbyItem>,
+        val episodes: List<EmbyItem>,
+        val tracks: List<EmbyItem>
+    )
+
+    fun selectSeason(seriesId: String, seasonId: String) {
+        val session = _uiState.value.session ?: return
+        scope.launch {
+            _uiState.update { it.copy(selectedSeasonId = seasonId) }
+            runCatching { apiClient.getEpisodes(session, seriesId, seasonId) }
+                .onSuccess { episodes ->
+                    _uiState.update { it.copy(detailEpisodes = episodes) }
+                }
+        }
+    }
+
+    fun selectMediaSource(mediaSourceId: String) {
+        val source = _uiState.value.detailItem?.mediaSources?.firstOrNull { it.id == mediaSourceId } ?: return
+        _uiState.update {
+            it.copy(
+                selectedMediaSourceId = mediaSourceId,
+                selectedAudioStreamIndex = source.defaultAudioStreamIndex
+                    ?: source.mediaStreams.firstOrNull { s -> s.type == "Audio" }?.index,
+                selectedSubtitleStreamIndex = source.defaultSubtitleStreamIndex
+            )
+        }
+    }
+
+    fun selectDetailAudioStream(index: Int) {
+        _uiState.update { it.copy(selectedAudioStreamIndex = index) }
+    }
+
+    fun selectDetailSubtitleStream(index: Int?) {
+        _uiState.update { it.copy(selectedSubtitleStreamIndex = index) }
+    }
+
+    fun toggleWatched(item: EmbyItem) {
+        val session = _uiState.value.session ?: return
+        val newPlayed = !(item.userData?.played ?: false)
+        scope.launch {
+            runCatching { apiClient.markPlayed(session, item.id, newPlayed) }
+                .onSuccess {
+                    updateItemInState(item.id) { current ->
+                        val base = current.userData ?: EmbyUserData()
+                        current.copy(
+                            userData = base.copy(
+                                played = newPlayed,
+                                playbackPositionTicks = if (newPlayed) 0L else base.playbackPositionTicks,
+                                playedPercentage = if (newPlayed) 100.0 else 0.0
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    fun toggleFavorite(item: EmbyItem) {
+        val session = _uiState.value.session ?: return
+        val newFav = !(item.userData?.isFavorite ?: false)
+        scope.launch {
+            runCatching { apiClient.markFavorite(session, item.id, newFav) }
+                .onSuccess {
+                    val updatedItem = item.copy(
+                        userData = (item.userData ?: EmbyUserData()).copy(isFavorite = newFav)
+                    )
+                    updateItemInState(item.id) { current ->
+                        val base = current.userData ?: EmbyUserData()
+                        current.copy(userData = base.copy(isFavorite = newFav))
+                    }
+                    _uiState.update { state ->
+                        val newAllFavs = if (newFav) {
+                            listOf(updatedItem) + state.allFavoriteItems.filterNot { it.id == item.id }
+                        } else {
+                            state.allFavoriteItems.filterNot { it.id == item.id }
+                        }
+                        val filteredFavs = applyLibrarySortAndFilter(
+                            items = newAllFavs,
+                            sortBy = state.librarySortBy,
+                            onlyFavorites = false,
+                            onlyUnwatched = state.libraryOnlyUnwatched,
+                            textFilter = state.libraryTextFilter
+                        )
+                        val updatedPreviews = if (state.previewSectionsByLibraryId.containsKey(FAVORITES_PREVIEW_ID)) {
+                            state.previewSectionsByLibraryId + (FAVORITES_PREVIEW_ID to buildFavoritesPreviewSections(newAllFavs))
+                        } else {
+                            state.previewSectionsByLibraryId
+                        }
+                        state.copy(
+                            allFavoriteItems = newAllFavs,
+                            favoriteItems = filteredFavs,
+                            previewSectionsByLibraryId = updatedPreviews
+                        )
+                    }
+                    showVoiceNotice(
+                        if (newFav) "Přidáno do oblíbených: ${item.name}"
+                        else "Odebráno z oblíbených: ${item.name}"
+                    )
+                }
+        }
+    }
+
+    fun search(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        val session = _uiState.value.session ?: return
+        if (query.trim().length < 2) {
+            _uiState.update { it.copy(searchResults = emptyList()) }
+            return
+        }
+        scope.launch {
+            _uiState.update { it.copy(isSearching = true) }
+            runCatching {
+                apiClient.getItems(
+                    session = session,
+                    searchTerm = query.trim(),
+                    includeItemTypes = "Movie,Series,Episode,MusicAlbum,Audio",
+                    limit = 80
+                )
+            }.onSuccess { resp ->
+                _uiState.update { it.copy(searchResults = resp.items, isSearching = false) }
+            }.onFailure {
+                _uiState.update { it.copy(isSearching = false) }
+            }
+        }
+    }
+
+    fun startVoiceSearch() {
+        if (!voiceSearchController.isSupported) {
+            _uiState.update { it.copy(errorBanner = "Hlasové vyhledávání není na tomto zařízení dostupné.") }
+            return
+        }
+        if (_uiState.value.isVoiceListening) {
+            voiceSearchController.cancelVoiceSearch()
+            _uiState.update { it.copy(isVoiceListening = false, voiceStatusMessage = null) }
+            return
+        }
+        voiceNoticeJob?.cancel()
+        _uiState.update { it.copy(isVoiceListening = true, errorBanner = null) }
+        voiceSearchController.startVoiceSearch(
+            onResult = { spokenText ->
+                _uiState.update { it.copy(isVoiceListening = false, voiceStatusMessage = null) }
+                if (_uiState.value.aiAssistantState.isOpen) {
+                    val norm = VoiceCommandProcessor.normalizeCzech(spokenText)
+                    if (norm in setOf("zavrit", "zpet", "konec")) {
+                        dismissAiAssistantDialog()
+                    } else {
+                        submitAiQuery(spokenText, openedFromDialog = true)
+                    }
+                } else {
+                    handleVoiceCommand(spokenText)
+                }
+            },
+            onError = { errMsg ->
+                _uiState.update {
+                    it.copy(
+                        isVoiceListening = false,
+                        voiceStatusMessage = null,
+                        errorBanner = errMsg.ifBlank { null }
+                    )
+                }
+            }
+        )
+    }
+
+    private fun showVoiceNotice(message: String) {
+        voiceNoticeJob?.cancel()
+        _uiState.update { it.copy(voiceStatusMessage = message) }
+        voiceNoticeJob = scope.launch {
+            delay(2800L)
+            if (!_uiState.value.isVoiceListening) {
+                _uiState.update {
+                    if (it.voiceStatusMessage == message) it.copy(voiceStatusMessage = null) else it
+                }
+            }
+        }
+    }
+
+    fun stopPlayback() {
+        playerBackIntercept = null
+        playbackQueue = emptyList()
+        _uiState.update { it.copy(nextQueueItem = null) }
+        playerController.stop()
+    }
+
+    fun openAiAssistantDialog() {
+        val aiSettings = _uiState.value.aiSettings
+        val preset = AiProviderPreset.fromId(aiSettings.providerPreset)
+        _uiState.update {
+            it.copy(
+                aiAssistantState = it.aiAssistantState.copy(
+                    isOpen = true,
+                    usingLlm = aiSettings.isLlmConfigured(),
+                    providerLabel = if (aiSettings.isLlmConfigured()) {
+                        "${preset.label} • ${aiSettings.modelName}"
+                    } else {
+                        "Lokální vyhledávání v dějích na serveru"
+                    },
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun dismissAiAssistantDialog() {
+        _uiState.update {
+            it.copy(aiAssistantState = it.aiAssistantState.copy(isOpen = false))
+        }
+    }
+
+    fun clearAiConversation() {
+        aiJob?.cancel()
+        _uiState.update {
+            it.copy(
+                aiAssistantState = it.aiAssistantState.copy(
+                    isThinking = false,
+                    messages = emptyList(),
+                    recommendations = emptyList(),
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun submitAiQuery(query: String, openedFromDialog: Boolean = true) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        val session = _uiState.value.session ?: return
+        val aiSettings = _uiState.value.aiSettings
+        val llmReady = aiSettings.isLlmConfigured()
+        val preset = AiProviderPreset.fromId(aiSettings.providerPreset)
+        val providerLabel = if (llmReady) {
+            "${preset.label} • ${aiSettings.modelName}"
+        } else {
+            "Lokální vyhledávání v dějích na serveru"
+        }
+
+        aiJob?.cancel()
+        val existingHistory = _uiState.value.aiAssistantState.messages
+
+        _uiState.update { state ->
+            state.copy(
+                aiAssistantState = state.aiAssistantState.copy(
+                    isOpen = true,
+                    isThinking = true,
+                    thinkingStatus = "Načítám katalog ze serveru…",
+                    usingLlm = llmReady,
+                    providerLabel = providerLabel,
+                    messages = state.aiAssistantState.messages + AiChatMessage(isUser = true, text = trimmed),
+                    errorMessage = null
+                )
+            )
+        }
+
+        aiJob = scope.launch {
+            val catalog = collectCatalogForAi(session)
+
+            _uiState.update { state ->
+                state.copy(
+                    aiAssistantState = state.aiAssistantState.copy(
+                        thinkingStatus = "Prohledávám děje filmů a seriálů na serveru (${catalog.size} položek)…"
+                    )
+                )
+            }
+
+            val (queryAnalysis, localCandidates) = withContext(Dispatchers.Default) {
+                val analysis = LocalCatalogRecommender.analyzeQuery(trimmed)
+                val scored = LocalCatalogRecommender.scoreCatalog(
+                    query = trimmed,
+                    items = catalog,
+                    maxResults = 75
+                )
+                analysis to scored
+            }
+            val strongLocalCount = localCandidates.count { scored ->
+                if (queryAnalysis.conceptCount >= 2) scored.conceptHits >= 2 else scored.conceptHits >= 1
+            }
+
+            // If local Emby overviews already yielded >= 4 strong matches, no external lookup is needed.
+            // Otherwise, dynamically check Wikipedia/ČSFD by plot keywords and cross-match against the Emby server.
+            var webCandidates: List<WebMovieCandidate> = emptyList()
+            var mergedCatalog = catalog
+            val candidates = if (strongLocalCount < 4 && queryAnalysis.webKeywords.isNotEmpty()) {
+                _uiState.update { state ->
+                    state.copy(
+                        aiAssistantState = state.aiAssistantState.copy(
+                            thinkingStatus = "Doplňuji vyhledávání podle děje (Wikipedia / ČSFD)…"
+                        )
+                    )
+                }
+                webCandidates = runCatching {
+                    withTimeoutOrNull(7_000L) {
+                        webMovieSearchClient.searchByPlot(queryAnalysis.webKeywords, trimmed)
+                    } ?: emptyList()
+                }.getOrDefault(emptyList())
+                val webTitleHits = searchTitlesOnServer(
+                    session = session,
+                    titles = webCandidates.map { it.title }.take(10),
+                    existingCatalog = catalog
+                )
+                withContext(Dispatchers.Default) {
+                    mergedCatalog = (catalog + webTitleHits).distinctBy { it.id }
+                    LocalCatalogRecommender.scoreCatalog(
+                        query = trimmed,
+                        items = mergedCatalog,
+                        webCandidates = webCandidates,
+                        maxResults = 75
+                    )
+                }
+            } else {
+                localCandidates
+            }
+
+            if (llmReady) {
+                _uiState.update { state ->
+                    state.copy(
+                        aiAssistantState = state.aiAssistantState.copy(
+                            thinkingStatus = "AI vyhodnocuje shody ze serveru…"
+                        )
+                    )
+                }
+            }
+
+            val currentState = _uiState.value
+            val context = AiScreenContext(
+                currentScreen = when (val r = currentState.currentRoute) {
+                    is AppRoute.Home -> "Domů"
+                    is AppRoute.Favorites -> "Oblíbené"
+                    is AppRoute.Library -> "Knihovna ${r.title}"
+                    is AppRoute.Seasons -> "Sezóny seriálu ${r.seriesName}"
+                    is AppRoute.Episodes -> "Epizody ${r.seriesName} / ${r.seasonName}"
+                    is AppRoute.Detail -> "Detail ${currentState.detailItem?.name ?: ""}"
+                    is AppRoute.Search -> "Hledání"
+                    is AppRoute.Settings -> "Nastavení"
+                },
+                focusedItemId = currentFocusedItem(currentState)?.id,
+                focusedItemName = currentFocusedItem(currentState)?.name,
+                isPlayerActive = playerState.value.isActive,
+                playingItemName = playerState.value.currentItem?.name
+            )
+
+            var llmError: String? = null
+            val decision: AiDecisionDto = if (llmReady) {
+                runCatching {
+                    aiAssistantClient.askAssistant(
+                        settings = aiSettings,
+                        userPrompt = trimmed,
+                        history = existingHistory.map { AiChatTurn(it.isUser, it.text) },
+                        libraries = currentState.libraries,
+                        candidates = candidates,
+                        context = context
+                    )
+                }.getOrElse { err ->
+                    llmError = "AI API chyba (${err.message ?: err}) – přepnuto na lokální vyhledávání."
+                    withContext(Dispatchers.Default) {
+                        LocalCatalogRecommender.buildLocalRecommendationDecision(
+                            query = trimmed,
+                            items = mergedCatalog,
+                            webCandidates = webCandidates,
+                            hasLlmConfigured = true
+                        )
+                    }
+                }
+            } else {
+                withContext(Dispatchers.Default) {
+                    LocalCatalogRecommender.buildLocalRecommendationDecision(
+                        query = trimmed,
+                        items = mergedCatalog,
+                        webCandidates = webCandidates,
+                        hasLlmConfigured = false
+                    )
+                }
+            }
+
+            val extraFoundForSuggestions = if (decision.suggestedTitles.isNotEmpty()) {
+                _uiState.update { state ->
+                    state.copy(
+                        aiAssistantState = state.aiAssistantState.copy(
+                            thinkingStatus = "Ověřuji doporučené tituly na Emby serveru…"
+                        )
+                    )
+                }
+                searchTitlesOnServer(session, decision.suggestedTitles, mergedCatalog)
+            } else {
+                emptyList()
+            }
+
+            val (allKnownItems, itemMap) = withContext(Dispatchers.Default) {
+                val known = (mergedCatalog + extraFoundForSuggestions).distinctBy { it.id }
+                known to known.associateBy { it.id }
+            }
+
+            applyAiDecision(
+                decision = decision,
+                allKnownItems = allKnownItems,
+                itemMap = itemMap,
+                openedFromDialog = openedFromDialog,
+                warningMessage = llmError
+            )
+        }
+    }
+
+    private suspend fun collectCatalogForAi(session: ServerSession): List<EmbyItem> {
+        val state = _uiState.value
+        val byId = LinkedHashMap<String, EmbyItem>()
+        fun addItems(items: List<EmbyItem>) {
+            for (item in items) {
+                val prev = byId[item.id]
+                if (prev == null || (prev.overview.isNullOrBlank() && !item.overview.isNullOrBlank())) {
+                    byId[item.id] = item
+                }
+            }
+        }
+
+        addItems(state.allLibraryItems)
+        state.homeSections.forEach { addItems(it.items) }
+        addItems(state.searchResults)
+
+        val allLibs = state.libraries.ifEmpty {
+            runCatching { apiClient.getLibraries(session) }.getOrDefault(emptyList())
+        }
+        // Skip virtual 'boxsets' / Kolekce folders because their movies are already synced from 'movies'
+        // libraries and Emby virtual boxset queries with Recursive=true can hang or repeat items.
+        val mediaLibs = allLibs.filter { lib ->
+            val cType = lib.collectionType?.lowercase()
+            cType == "movies" || cType == "tvshows" ||
+                (cType == null && !lib.name.equals("Kolekce", ignoreCase = true) && !lib.name.equals("Collections", ignoreCase = true))
+        }
+
+        for (lib in mediaLibs) {
+            val cacheKey = libraryCacheKey(session, lib.id)
+            val aiCacheKey = "${cacheKey}__ai"
+            val cached = cacheStorage.loadLibrary(cacheKey) ?: cacheStorage.loadLibrary(aiCacheKey)
+            if (cached != null && cached.items.isNotEmpty()) {
+                withContext(Dispatchers.Default) { addItems(cached.items) }
+            } else {
+                _uiState.update { s ->
+                    s.copy(
+                        aiAssistantState = s.aiAssistantState.copy(
+                            thinkingStatus = "Synchronizuji knihovnu ${lib.name}…"
+                        )
+                    )
+                }
+                val itemTypes = when (lib.collectionType?.lowercase()) {
+                    "movies" -> "Movie,BoxSet"
+                    "tvshows" -> "Series"
+                    else -> "Movie,Series"
+                }
+                val fullList = runCatching {
+                    withTimeoutOrNull(20_000L) {
+                        apiClient.getAllItems(
+                            session = session,
+                            parentId = lib.id,
+                            includeItemTypes = itemTypes,
+                            sortBy = "SortName",
+                            sortOrder = "Ascending",
+                            pageSize = 500,
+                            fields = EmbyApiClient.AI_CATALOG_FIELDS
+                        ) { loaded, total ->
+                            _uiState.update { s ->
+                                s.copy(
+                                    aiAssistantState = s.aiAssistantState.copy(
+                                        thinkingStatus = "Synchronizuji ${lib.name} (${loaded.size}/$total)…"
+                                    )
+                                )
+                            }
+                        }
+                    } ?: emptyList()
+                }.getOrDefault(emptyList())
+                if (fullList.isNotEmpty()) {
+                    withContext(Dispatchers.Default) { addItems(fullList) }
+                    cacheStorage.saveLibrary(
+                        aiCacheKey,
+                        CachedLibraryData(
+                            savedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
+                            totalCount = fullList.size,
+                            items = fullList
+                        )
+                    )
+                }
+            }
+        }
+        return byId.values.toList()
+    }
+
+    private suspend fun searchTitlesOnServer(
+        session: ServerSession,
+        titles: List<String>,
+        existingCatalog: List<EmbyItem>
+    ): List<EmbyItem> = withContext(Dispatchers.Default) {
+        if (titles.isEmpty()) return@withContext emptyList()
+        val found = LinkedHashMap<String, EmbyItem>()
+        for (title in titles.distinct().take(10)) {
+            val normTitle = VoiceCommandProcessor.normalizeCzech(title)
+            if (normTitle.length < 2) continue
+            val localMatches = existingCatalog.filter { item ->
+                item.type in setOf("Movie", "Series", "BoxSet") &&
+                    (VoiceCommandProcessor.normalizeCzech(item.name).contains(normTitle) ||
+                        VoiceCommandProcessor.normalizeCzech(item.originalTitle.orEmpty()).contains(normTitle))
+            }
+            if (localMatches.isNotEmpty()) {
+                localMatches.take(4).forEach { found[it.id] = it }
+            } else {
+                val remote = runCatching {
+                    apiClient.getItems(
+                        session = session,
+                        searchTerm = title,
+                        includeItemTypes = "Movie,Series,BoxSet",
+                        limit = 8,
+                        fields = EmbyApiClient.AI_CATALOG_FIELDS
+                    ).items
+                }.getOrDefault(emptyList())
+                remote.forEach { found[it.id] = it }
+            }
+        }
+        found.values.toList()
+    }
+
+    private fun applyAiDecision(
+        decision: AiDecisionDto,
+        allKnownItems: List<EmbyItem>,
+        itemMap: Map<String, EmbyItem>,
+        openedFromDialog: Boolean,
+        warningMessage: String?
+    ) {
+        val resolvedById = LinkedHashMap<String, AiRecommendationItem>()
+
+        // 1. Direct recommendations returned by LLM / Local recommender
+        decision.recommendations.forEach { rec ->
+            val found = itemMap[rec.itemId] ?: return@forEach
+            resolvedById[found.id] = AiRecommendationItem(
+                item = found,
+                reason = rec.reason.ifBlank {
+                    found.genres.take(3).joinToString(", ").ifBlank { "Ze serveru" }
+                }
+            )
+        }
+
+        // 2. Match suggestedTitles against all known server items (crucial when catalog has thousands of items!)
+        for (suggested in decision.suggestedTitles) {
+            val normSug = VoiceCommandProcessor.normalizeCzech(suggested)
+            if (normSug.length < 2) continue
+            val matches = allKnownItems.filter { item ->
+                item.type in setOf("Movie", "Series", "BoxSet") &&
+                    (VoiceCommandProcessor.normalizeCzech(item.name).contains(normSug) ||
+                        VoiceCommandProcessor.normalizeCzech(item.originalTitle.orEmpty()).contains(normSug))
+            }.sortedByDescending { it.communityRating ?: 0f }
+
+            matches.take(3).forEach { match ->
+                if (!resolvedById.containsKey(match.id)) {
+                    val genres = match.genres.take(3).joinToString(", ")
+                    val rating = match.communityRating?.let { "★ ${((it * 10).toInt() / 10.0)}" }
+                    val reason = listOfNotNull(
+                        "Shoda s tipem „$suggested“",
+                        genres.takeIf { it.isNotBlank() },
+                        rating
+                    ).joinToString(" • ")
+                    resolvedById[match.id] = AiRecommendationItem(item = match, reason = reason)
+                }
+            }
+        }
+
+        val resolvedRecs = resolvedById.values.toList().take(12)
+
+        val replyText = if (decision.action == "recommend" && resolvedRecs.isEmpty() && decision.suggestedTitles.isNotEmpty()) {
+            val tipList = decision.suggestedTitles.take(6).joinToString(", ")
+            val baseReply = decision.reply.takeIf { it.isNotBlank() } ?: "Pro tento požadavek bych doporučil např. $tipList."
+            "$baseReply\n\nNa tvém Emby serveru jsem ale žádný z těchto titulů ($tipList) nenašel."
+        } else {
+            decision.reply.ifBlank {
+                if (resolvedRecs.isNotEmpty()) "Tady jsou doporučení z tvého serveru:" else "Hotovo."
+            }
+        }
+
+        val isNavOrPlayerAction = decision.action in setOf(
+            "navigate_home", "navigate_back", "open_settings", "open_search", "logout", "refresh",
+            "open_library", "filter_library", "play_item", "open_detail", "mark_watched",
+            "toggle_favorite", "player_pause", "player_resume", "player_stop", "player_next",
+            "player_seek", "player_audio", "player_subtitle", "search"
+        )
+
+        _uiState.update { state ->
+            state.copy(
+                aiAssistantState = state.aiAssistantState.copy(
+                    isOpen = if (isNavOrPlayerAction && !openedFromDialog) false else true,
+                    isThinking = false,
+                    thinkingStatus = null,
+                    messages = state.aiAssistantState.messages + AiChatMessage(isUser = false, text = replyText),
+                    recommendations = if (decision.action == "recommend" || decision.action == "clarify") {
+                        resolvedRecs
+                    } else if (resolvedRecs.isNotEmpty()) {
+                        resolvedRecs
+                    } else {
+                        state.aiAssistantState.recommendations
+                    },
+                    errorMessage = warningMessage
+                )
+            )
+        }
+
+        if (isNavOrPlayerAction) {
+            showVoiceNotice("AI: $replyText")
+        }
+
+        when (decision.action) {
+            "navigate_home" -> {
+                if (playerState.value.isActive) stopPlayback()
+                navigateTo(AppRoute.Home, addToBackStack = false)
+            }
+            "navigate_back" -> navigateBack()
+            "open_settings" -> {
+                if (playerState.value.isActive) stopPlayback()
+                navigateTo(AppRoute.Settings)
+            }
+            "open_search" -> {
+                if (playerState.value.isActive) stopPlayback()
+                navigateTo(AppRoute.Search)
+            }
+            "logout" -> logout()
+            "refresh" -> when (val r = _uiState.value.currentRoute) {
+                is AppRoute.Library -> loadLibrary(r.libraryId, r.collectionType, forceRefresh = true)
+                is AppRoute.Favorites -> loadFavoritesLibrary()
+                is AppRoute.Seasons -> loadSeriesSeasons(r.seriesId)
+                is AppRoute.Episodes -> loadSeasonEpisodes(r.seriesId, r.seasonId)
+                else -> loadHome()
+            }
+            "open_library" -> {
+                if (playerState.value.isActive) stopPlayback()
+                val libs = _uiState.value.libraries
+                val lib = libs.firstOrNull { it.id == decision.libraryId }
+                    ?: libs.firstOrNull { it.collectionType.equals("movies", ignoreCase = true) }
+                    ?: libs.firstOrNull()
+                if (lib != null) {
+                    _uiState.update {
+                        it.copy(
+                            librarySortBy = decision.sortBy ?: "SortName",
+                            libraryOnlyFavorites = decision.onlyFavorites ?: false,
+                            libraryOnlyUnwatched = decision.onlyUnwatched ?: false,
+                            libraryTextFilter = ""
+                        )
+                    }
+                    navigateTo(AppRoute.Library(lib.id, lib.name, lib.collectionType))
+                }
+            }
+            "filter_library" -> {
+                val cur = _uiState.value
+                updateLibraryFilters(
+                    sortBy = decision.sortBy ?: cur.librarySortBy,
+                    onlyFavorites = decision.onlyFavorites ?: cur.libraryOnlyFavorites,
+                    onlyUnwatched = decision.onlyUnwatched ?: cur.libraryOnlyUnwatched,
+                    textFilter = cur.libraryTextFilter
+                )
+            }
+            "play_item" -> {
+                val target = decision.itemId?.let { itemMap[it] }
+                if (target != null) {
+                    dismissAiAssistantDialog()
+                    if (playerState.value.isActive) stopPlayback()
+                    openMediaItem(target)
+                } else if (!decision.searchQuery.isNullOrBlank()) {
+                    dismissAiAssistantDialog()
+                    searchAndActOnBestMatch(decision.searchQuery, openInfoOnly = false, resumeFromSaved = true)
+                }
+            }
+            "open_detail" -> {
+                val target = decision.itemId?.let { itemMap[it] }
+                if (target != null) {
+                    dismissAiAssistantDialog()
+                    openDetailedInfo(target)
+                } else if (!decision.searchQuery.isNullOrBlank()) {
+                    dismissAiAssistantDialog()
+                    searchAndActOnBestMatch(decision.searchQuery, openInfoOnly = true, resumeFromSaved = true)
+                }
+            }
+            "mark_watched" -> {
+                val target = currentFocusedItem() ?: _uiState.value.detailItem
+                if (target != null) {
+                    val desired = decision.watched ?: true
+                    if ((target.userData?.played == true) != desired) toggleWatched(target)
+                }
+            }
+            "toggle_favorite" -> {
+                val target = currentFocusedItem() ?: _uiState.value.detailItem
+                if (target != null) toggleFavorite(target)
+            }
+            "player_pause" -> playerController.pause()
+            "player_resume" -> playerController.resume()
+            "player_stop" -> stopPlayback()
+            "player_next" -> playNextInQueue()
+            "player_seek" -> playerController.seekBy((decision.seekSeconds ?: 30L) * 1000L)
+            "player_audio" -> decision.langCode?.let { lang ->
+                val streams = playerState.value.resolvedPlayback?.mediaSource?.mediaStreams
+                    ?.filter { it.type == "Audio" }.orEmpty()
+                streams.firstOrNull { streamMatchesLang(it, lang) }?.let(::switchActiveAudioStream)
+            }
+            "player_subtitle" -> {
+                val lang = decision.langCode
+                if (lang == null || lang == "off") {
+                    switchActiveSubtitleStream(null)
+                } else {
+                    val streams = playerState.value.resolvedPlayback?.mediaSource?.mediaStreams
+                        ?.filter { it.type == "Subtitle" }.orEmpty()
+                    streams.firstOrNull { streamMatchesLang(it, lang) }?.let(::switchActiveSubtitleStream)
+                }
+            }
+            "search" -> {
+                val q = decision.searchQuery.orEmpty()
+                if (q.isNotBlank()) {
+                    if (playerState.value.isActive) stopPlayback()
+                    if (_uiState.value.currentRoute !is AppRoute.Search) navigateTo(AppRoute.Search)
+                    search(q)
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun handleVoiceCommand(spokenText: String) {
+        val state = _uiState.value
+        val isPlayerActive = playerState.value.isActive
+        val isInLibraryScreen = state.currentRoute is AppRoute.Library
+        val action = VoiceCommandProcessor.parse(
+            rawTranscript = spokenText,
+            isPlayerActive = isPlayerActive,
+            libraries = state.libraries,
+            isInLibraryScreen = isInLibraryScreen,
+            alwaysUseAi = state.aiSettings.enabled && state.aiSettings.alwaysUseAiForVoice
+        )
+
+        when (action) {
+            is VoiceAction.AskAiAssistant -> {
+                submitAiQuery(action.query, openedFromDialog = false)
+            }
+
+            is VoiceAction.GoHome -> {
+                if (isPlayerActive) stopPlayback()
+                navigateTo(AppRoute.Home, addToBackStack = false)
+                showVoiceNotice("Hlas: Domů")
+            }
+
+            is VoiceAction.GoBack -> {
+                navigateBack()
+                showVoiceNotice("Hlas: Zpět")
+            }
+
+            is VoiceAction.OpenSettings -> {
+                if (isPlayerActive) stopPlayback()
+                navigateTo(AppRoute.Settings)
+                showVoiceNotice("Hlas: Nastavení")
+            }
+
+            is VoiceAction.OpenSearch -> {
+                if (isPlayerActive) stopPlayback()
+                if (state.currentRoute !is AppRoute.Search) {
+                    navigateTo(AppRoute.Search)
+                }
+                showVoiceNotice("Hlas: Hledání")
+            }
+
+            is VoiceAction.Logout -> {
+                showVoiceNotice("Hlas: Odhlášení")
+                logout()
+            }
+
+            is VoiceAction.Refresh -> {
+                when (val r = state.currentRoute) {
+                    is AppRoute.Library -> loadLibrary(r.libraryId, r.collectionType, forceRefresh = true)
+                    is AppRoute.Favorites -> loadFavoritesLibrary()
+                    is AppRoute.Seasons -> loadSeriesSeasons(r.seriesId)
+                    is AppRoute.Episodes -> loadSeasonEpisodes(r.seriesId, r.seasonId)
+                    else -> loadHome()
+                }
+                showVoiceNotice("Hlas: Aktualizuji")
+            }
+
+            is VoiceAction.OpenLibraryFiltered -> {
+                if (isPlayerActive) stopPlayback()
+                val libs = state.libraries
+                val targetLib = when {
+                    !action.nameHint.isNullOrBlank() -> libs.firstOrNull {
+                        it.name.equals(action.nameHint, ignoreCase = true)
+                    }
+                    !action.collectionTypeHint.isNullOrBlank() -> libs.firstOrNull {
+                        it.collectionType.equals(action.collectionTypeHint, ignoreCase = true)
+                    }
+                    else -> null
+                } ?: libs.firstOrNull()
+
+                if (targetLib == null) {
+                    if (state.currentRoute !is AppRoute.Search) navigateTo(AppRoute.Search)
+                    showVoiceNotice("Knihovna nenalezena")
+                    return
+                }
+
+                val targetSort = action.sortBy ?: "SortName"
+                val targetFav = action.onlyFavorites ?: false
+                val targetUnwatched = action.onlyUnwatched ?: false
+
+                _uiState.update {
+                    it.copy(
+                        librarySortBy = targetSort,
+                        libraryOnlyFavorites = targetFav,
+                        libraryOnlyUnwatched = targetUnwatched,
+                        libraryTextFilter = ""
+                    )
+                }
+                navigateTo(AppRoute.Library(targetLib.id, targetLib.name, targetLib.collectionType))
+
+                val desc = buildList {
+                    if (action.sortBy == "DateCreated") add("Nové")
+                    if (action.sortBy == "CommunityRating") add("Nejlepší")
+                    if (targetFav) add("Oblíbené")
+                    if (targetUnwatched) add("Neshlédnuté")
+                    add(targetLib.name)
+                }.joinToString(" • ")
+                showVoiceNotice("Hlas: $desc")
+            }
+
+            is VoiceAction.UpdateCurrentLibraryFilter -> {
+                val cur = _uiState.value
+                updateLibraryFilters(
+                    sortBy = if (action.resetAll) "SortName" else (action.sortBy ?: cur.librarySortBy),
+                    onlyFavorites = if (action.resetAll) false else (action.onlyFavorites ?: cur.libraryOnlyFavorites),
+                    onlyUnwatched = if (action.resetAll) false else (action.onlyUnwatched ?: cur.libraryOnlyUnwatched),
+                    textFilter = if (action.resetAll) "" else cur.libraryTextFilter
+                )
+                showVoiceNotice("Hlas: Filtr aktualizován")
+            }
+
+            is VoiceAction.PlayFocusedOrSearch -> {
+                if (action.query.isNullOrBlank()) {
+                    val target = state.detailItem
+                        ?: currentFocusedItem(state)
+                        ?: state.libraryItems.firstOrNull()
+                        ?: state.seasonEpisodes.firstOrNull()
+                        ?: state.homeSections.firstOrNull()?.items?.firstOrNull()
+                    if (target != null) {
+                        showVoiceNotice("Hlas: Přehrávám ${target.name}")
+                        if (action.resumeFromSaved) {
+                            playItem(target, resumeFromSaved = true)
+                        } else {
+                            playItem(target, resumeFromSaved = false)
+                        }
+                    } else {
+                        showVoiceNotice("Vyber položku k přehrání")
+                    }
+                } else {
+                    searchAndActOnBestMatch(
+                        query = action.query,
+                        openInfoOnly = false,
+                        resumeFromSaved = action.resumeFromSaved
+                    )
+                }
+            }
+
+            is VoiceAction.OpenInfo -> {
+                if (action.query.isNullOrBlank()) {
+                    val target = currentFocusedItem(state)
+                        ?: state.detailItem
+                        ?: state.libraryItems.firstOrNull()
+                    if (target != null) {
+                        openDetailedInfo(target)
+                        showVoiceNotice("Hlas: Informace • ${target.name}")
+                    }
+                } else {
+                    searchAndActOnBestMatch(
+                        query = action.query,
+                        openInfoOnly = true,
+                        resumeFromSaved = true
+                    )
+                }
+            }
+
+            is VoiceAction.MarkWatched -> {
+                val target = currentFocusedItem(state) ?: state.detailItem ?: state.infoModalItem
+                if (target != null) {
+                    val isCurrentlyPlayed = target.userData?.played == true
+                    if (isCurrentlyPlayed != action.watched) {
+                        toggleWatched(target)
+                    }
+                    showVoiceNotice(
+                        if (action.watched) "Označeno jako shlédnuté: ${target.name}"
+                        else "Označeno jako neshlédnuté: ${target.name}"
+                    )
+                }
+            }
+
+            is VoiceAction.ToggleFavorite -> {
+                val target = currentFocusedItem(state) ?: state.detailItem ?: state.infoModalItem
+                if (target != null) {
+                    toggleFavorite(target)
+                    showVoiceNotice("Hlas: Oblíbené (${target.name})")
+                }
+            }
+
+            is VoiceAction.PlayerPause -> {
+                playerController.pause()
+                showVoiceNotice("Hlas: Pauza")
+            }
+
+            is VoiceAction.PlayerResume -> {
+                playerController.resume()
+                showVoiceNotice("Hlas: Pokračuji")
+            }
+
+            is VoiceAction.PlayerTogglePlayPause -> {
+                playerController.togglePlayPause()
+                showVoiceNotice("Hlas: Přehrát / Pauza")
+            }
+
+            is VoiceAction.PlayerStop -> {
+                stopPlayback()
+                showVoiceNotice("Hlas: Zastaveno")
+            }
+
+            is VoiceAction.PlayerNext -> {
+                playNextInQueue()
+                showVoiceNotice("Hlas: Další položka")
+            }
+
+            is VoiceAction.PlayerSeekBy -> {
+                playerController.seekBy(action.deltaMs)
+                val sec = action.deltaMs / 1000L
+                val dirLabel = if (sec >= 0) "+${sec}s" else "${sec}s"
+                showVoiceNotice("Hlas: Posun $dirLabel")
+            }
+
+            is VoiceAction.PlayerSelectAudioLanguage -> {
+                val streams = playerState.value.resolvedPlayback?.mediaSource?.mediaStreams
+                    ?.filter { it.type == "Audio" }.orEmpty()
+                val match = streams.firstOrNull { streamMatchesLang(it, action.langCode) }
+                if (match != null) {
+                    switchActiveAudioStream(match)
+                    showVoiceNotice("Hlas: Zvuk ${match.label()}")
+                } else {
+                    showVoiceNotice("Zvuková stopa (${action.langCode}) nenalezena")
+                }
+            }
+
+            is VoiceAction.PlayerSelectSubtitleLanguage -> {
+                if (action.langCode == null) {
+                    switchActiveSubtitleStream(null)
+                    showVoiceNotice("Hlas: Titulky vypnuty")
+                } else {
+                    val streams = playerState.value.resolvedPlayback?.mediaSource?.mediaStreams
+                        ?.filter { it.type == "Subtitle" }.orEmpty()
+                    val match = streams.firstOrNull { streamMatchesLang(it, action.langCode) }
+                    if (match != null) {
+                        switchActiveSubtitleStream(match)
+                        showVoiceNotice("Hlas: Titulky ${match.label()}")
+                    } else {
+                        showVoiceNotice("Titulky (${action.langCode}) nenalezeny")
+                    }
+                }
+            }
+
+            is VoiceAction.SearchQuery -> {
+                if (isPlayerActive) stopPlayback()
+                if (_uiState.value.currentRoute !is AppRoute.Search) {
+                    navigateTo(AppRoute.Search)
+                }
+                search(action.query)
+                showVoiceNotice("Hledám: „${action.query}“")
+            }
+        }
+    }
+
+    private fun stopPlaybackFromVoice() {
+        playbackQueue = emptyList()
+        _uiState.update { it.copy(nextQueueItem = null) }
+        playerController.stop()
+    }
+
+    private fun streamMatchesLang(stream: EmbyMediaStream, targetCode: String): Boolean {
+        val codeAliases = when (targetCode.lowercase()) {
+            "ces" -> setOf("ces", "cze", "cs", "czech", "cestina", "čeština", "česky", "český")
+            "slk" -> setOf("slk", "slo", "sk", "slovak", "slovenčina", "slovensky")
+            "eng" -> setOf("eng", "en", "english", "anglicky", "angličtina")
+            "deu" -> setOf("deu", "ger", "de", "german", "německy", "němčina")
+            "pol" -> setOf("pol", "pl", "polish", "polsky")
+            "fra" -> setOf("fra", "fre", "fr", "french", "francouzsky")
+            "spa" -> setOf("spa", "es", "spanish", "španělsky")
+            "jpn" -> setOf("jpn", "ja", "japanese", "japonsky")
+            "rus" -> setOf("rus", "ru", "russian", "rusky")
+            else -> setOf(targetCode.lowercase())
+        }
+        val lang = stream.language?.lowercase().orEmpty()
+        val title = stream.displayTitle?.lowercase().orEmpty()
+        val rawTitle = stream.title?.lowercase().orEmpty()
+        return lang in codeAliases || codeAliases.any { title.contains(it) || rawTitle.contains(it) }
+    }
+
+    private fun searchAndActOnBestMatch(
+        query: String,
+        openInfoOnly: Boolean,
+        resumeFromSaved: Boolean
+    ) {
+        val session = _uiState.value.session ?: return
+        scope.launch {
+            showVoiceNotice("Hledám „$query“...")
+            val results = runCatching {
+                apiClient.getItems(
+                    session = session,
+                    searchTerm = query,
+                    includeItemTypes = "Movie,Series,Episode,MusicAlbum,Audio",
+                    limit = 25
+                ).items
+            }.getOrDefault(emptyList())
+
+            val normQuery = VoiceCommandProcessor.normalizeCzech(query)
+            val best = results.maxByOrNull { item ->
+                val nName = VoiceCommandProcessor.normalizeCzech(item.name)
+                val nOrig = VoiceCommandProcessor.normalizeCzech(item.originalTitle.orEmpty())
+                var score = 0
+                if (nName == normQuery || nOrig == normQuery) score += 100
+                else if (nName.startsWith(normQuery) || nOrig.startsWith(normQuery)) score += 60
+                else if (nName.contains(normQuery) || nOrig.contains(normQuery)) score += 30
+                if (item.type in setOf("Movie", "Series", "Episode")) score += 10
+                score
+            }
+
+            if (best != null) {
+                if (openInfoOnly) {
+                    openDetailedInfo(best)
+                    showVoiceNotice("Hlas: Informace • ${best.name}")
+                } else {
+                    if (playerState.value.isActive) stopPlaybackFromVoice()
+                    showVoiceNotice("Hlas: Přehrávám ${best.name}")
+                    if (best.mediaSources.size > 1 && resumeFromSaved) {
+                        openMediaItem(best)
+                    } else {
+                        playItem(best, resumeFromSaved = resumeFromSaved)
+                    }
+                }
+            } else {
+                if (playerState.value.isActive) stopPlaybackFromVoice()
+                if (_uiState.value.currentRoute !is AppRoute.Search) {
+                    navigateTo(AppRoute.Search)
+                }
+                search(query)
+                showVoiceNotice("Nic nenalezeno pro „$query“")
+            }
+        }
+    }
+
+    fun refreshCacheStats() {
+        scope.launch {
+            val stats = cacheStorage.getCacheStats()
+            _uiState.update { it.copy(cacheStats = stats) }
+        }
+    }
+
+    fun clearLibraryCache() {
+        scope.launch {
+            cacheStorage.clearAll()
+            val stats = cacheStorage.getCacheStats()
+            _uiState.update { it.copy(cacheStats = stats) }
+        }
+    }
+
+    fun retryCurrentPlayback(forceTranscode: Boolean = false) {
+        val session = _uiState.value.session ?: return
+        val current = playerState.value.resolvedPlayback ?: return
+        val posMs = playerState.value.positionMs.coerceAtLeast(0L)
+        val state = _uiState.value
+        val effectiveSettings = if (forceTranscode) {
+            state.playbackSettings.copy(
+                forceTranscoding = true,
+                maxBitrateMbps = if (state.playbackSettings.maxBitrateMbps == 0) 12 else minOf(state.playbackSettings.maxBitrateMbps, 12)
+            )
+        } else {
+            state.playbackSettings
+        }
+        scope.launch {
+            runCatching {
+                apiClient.resolvePlayback(
+                    session = session,
+                    item = current.item,
+                    audioSettings = state.audioSettings,
+                    playbackSettings = effectiveSettings,
+                    capabilities = detectedAudioCapabilities.value,
+                    platformKind = platformKind,
+                    mediaSourceId = current.mediaSource.id,
+                    audioStreamIndex = current.selectedAudioStreamIndex,
+                    subtitleStreamIndex = current.selectedSubtitleStreamIndex,
+                    explicitSubtitleSelection = true,
+                    startPositionTicks = posMs * 10_000L
+                )
+            }.onSuccess { resolved ->
+                playerController.play(
+                    resolved = resolved,
+                    session = session,
+                    audioSettings = state.audioSettings,
+                    playbackSettings = effectiveSettings
+                )
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(errorBanner = "Obnovení přehrávání selhalo: ${err.message ?: err}")
+                }
+            }
+        }
+    }
+
+    private fun retryWithServerTranscode(
+        failedResolved: cz.klipper.embyplayer.emby.ResolvedPlayback,
+        positionMs: Long
+    ) {
+        val session = _uiState.value.session ?: return
+        val state = _uiState.value
+        scope.launch {
+            runCatching {
+                apiClient.resolvePlayback(
+                    session = session,
+                    item = failedResolved.item,
+                    audioSettings = state.audioSettings,
+                    playbackSettings = state.playbackSettings.copy(forceTranscoding = true),
+                    capabilities = detectedAudioCapabilities.value,
+                    platformKind = platformKind,
+                    mediaSourceId = failedResolved.mediaSource.id,
+                    audioStreamIndex = failedResolved.selectedAudioStreamIndex,
+                    subtitleStreamIndex = failedResolved.selectedSubtitleStreamIndex,
+                    explicitSubtitleSelection = true,
+                    startPositionTicks = positionMs.coerceAtLeast(0L) * 10_000L
+                )
+            }.onSuccess { transcoded ->
+                playerController.play(
+                    resolved = transcoded,
+                    session = session,
+                    audioSettings = state.audioSettings,
+                    playbackSettings = state.playbackSettings.copy(forceTranscoding = true)
+                )
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(errorBanner = "Transkódování na serveru selhalo: ${err.message ?: err}")
+                }
+            }
+        }
+    }
+
+    fun playItem(
+        item: EmbyItem,
+        resumeFromSaved: Boolean = true,
+        explicitMediaSourceId: String? = null
+    ) {
+        val session = _uiState.value.session ?: return
+        val state = _uiState.value
+        lastAutoTranscodeItemId = null
+        scope.launch {
+            activeStopReportJob?.join()
+            _uiState.update {
+                it.copy(
+                    errorBanner = null,
+                    contextMenuItem = null,
+                    pendingStreamSelectionItem = null,
+                    pendingResumeSelection = null,
+                    infoModalItem = null
+                )
+            }
+            runCatching {
+                val fullItem = if (item.type != "Series" && item.type != "MusicAlbum") {
+                    runCatching { apiClient.getItemDetails(session, item.id) }.getOrDefault(item)
+                } else {
+                    item
+                }
+
+                val itemToPlay: EmbyItem
+                val queueAfter: List<EmbyItem>
+
+                when {
+                    fullItem.type.equals("Series", ignoreCase = true) -> {
+                        val allEps = apiClient.getEpisodes(session, fullItem.id)
+                        val firstIdx = allEps.indexOfFirst { !(it.userData?.played ?: false) }.takeIf { it >= 0 } ?: 0
+                        itemToPlay = allEps.getOrNull(firstIdx) ?: fullItem
+                        queueAfter = if (firstIdx + 1 < allEps.size) allEps.drop(firstIdx + 1) else emptyList()
+                    }
+                    fullItem.type.equals("MusicAlbum", ignoreCase = true) -> {
+                        val tracks = apiClient.getAlbumTracks(session, fullItem.id)
+                        itemToPlay = tracks.firstOrNull() ?: fullItem
+                        queueAfter = tracks.drop(1)
+                    }
+                    fullItem.type.equals("Episode", ignoreCase = true) -> {
+                        itemToPlay = fullItem
+                        val eps = state.seasonEpisodes.ifEmpty { state.detailEpisodes }.ifEmpty {
+                            fullItem.seriesId?.let { runCatching { apiClient.getEpisodes(session, it) }.getOrNull() }.orEmpty()
+                        }
+                        val idx = eps.indexOfFirst { it.id == fullItem.id }
+                        queueAfter = if (idx >= 0 && idx + 1 < eps.size) eps.drop(idx + 1) else emptyList()
+                    }
+                    fullItem.type.equals("Audio", ignoreCase = true) -> {
+                        itemToPlay = fullItem
+                        val idx = state.detailTracks.indexOfFirst { it.id == fullItem.id }
+                        queueAfter = if (idx >= 0 && idx + 1 < state.detailTracks.size) {
+                            state.detailTracks.drop(idx + 1)
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    else -> {
+                        itemToPlay = fullItem
+                        queueAfter = emptyList()
+                    }
+                }
+
+                playbackQueue = queueAfter
+                _uiState.update { it.copy(nextQueueItem = queueAfter.firstOrNull()) }
+
+                val serverTicks = itemToPlay.userData?.playbackPositionTicks ?: 0L
+                val localTicks = item.userData?.playbackPositionTicks ?: 0L
+                val startTicks = if (resumeFromSaved) {
+                    if (serverTicks > 0L) serverTicks else localTicks
+                } else {
+                    0L
+                }
+                val isSameAsDetail = state.detailItem?.id == itemToPlay.id
+                val itemWithResume = if (startTicks > 0L && (itemToPlay.userData?.playbackPositionTicks ?: 0L) == 0L) {
+                    itemToPlay.copy(userData = (itemToPlay.userData ?: EmbyUserData()).copy(playbackPositionTicks = startTicks))
+                } else {
+                    itemToPlay
+                }
+                apiClient.resolvePlayback(
+                    session = session,
+                    item = itemWithResume,
+                    audioSettings = state.audioSettings,
+                    playbackSettings = state.playbackSettings,
+                    capabilities = detectedAudioCapabilities.value,
+                    platformKind = platformKind,
+                    mediaSourceId = explicitMediaSourceId ?: if (isSameAsDetail) state.selectedMediaSourceId else null,
+                    audioStreamIndex = if (isSameAsDetail) state.selectedAudioStreamIndex else null,
+                    subtitleStreamIndex = if (isSameAsDetail) state.selectedSubtitleStreamIndex else null,
+                    explicitSubtitleSelection = isSameAsDetail,
+                    startPositionTicks = startTicks
+                )
+            }.onSuccess { resolved ->
+                playerController.play(
+                    resolved = resolved,
+                    session = session,
+                    audioSettings = state.audioSettings,
+                    playbackSettings = state.playbackSettings
+                )
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(errorBanner = "Přehrávání selhalo: ${err.message ?: err}")
+                }
+            }
+        }
+    }
+
+    fun playNextInQueue() {
+        val next = playbackQueue.firstOrNull() ?: return
+        val remaining = playbackQueue.drop(1)
+        playbackQueue = remaining
+        _uiState.update { it.copy(nextQueueItem = remaining.firstOrNull()) }
+        val session = _uiState.value.session ?: return
+        val state = _uiState.value
+        scope.launch {
+            runCatching {
+                apiClient.resolvePlayback(
+                    session = session,
+                    item = next,
+                    audioSettings = state.audioSettings,
+                    playbackSettings = state.playbackSettings,
+                    capabilities = detectedAudioCapabilities.value,
+                    platformKind = platformKind,
+                    startPositionTicks = 0L
+                )
+            }.onSuccess { resolved ->
+                playerController.play(resolved, session, state.audioSettings, state.playbackSettings)
+            }
+        }
+    }
+
+    fun switchActiveAudioStream(stream: EmbyMediaStream) {
+        val session = _uiState.value.session ?: return
+        val current = playerState.value.resolvedPlayback ?: return
+        val posMs = playerState.value.positionMs
+        if (current.playbackMethod.name == "TRANSCODE") {
+            scope.launch {
+                val state = _uiState.value
+                runCatching {
+                    apiClient.resolvePlayback(
+                        session = session,
+                        item = current.item,
+                        audioSettings = state.audioSettings,
+                        playbackSettings = state.playbackSettings,
+                        capabilities = detectedAudioCapabilities.value,
+                        platformKind = platformKind,
+                        mediaSourceId = current.mediaSource.id,
+                        audioStreamIndex = stream.index,
+                        subtitleStreamIndex = current.selectedSubtitleStreamIndex,
+                        explicitSubtitleSelection = true,
+                        startPositionTicks = posMs * 10_000L
+                    )
+                }.onSuccess { resolved ->
+                    playerController.play(resolved, session, state.audioSettings, state.playbackSettings)
+                }
+            }
+        } else {
+            playerController.selectAudioStream(stream)
+        }
+    }
+
+    fun switchActiveSubtitleStream(stream: EmbyMediaStream?) {
+        playerController.selectSubtitleStream(stream)
+    }
+
+    fun updateAudioPassthroughEnabled(enabled: Boolean) {
+        updateAudioSettings(_uiState.value.audioSettings.copy(passthroughEnabled = enabled))
+    }
+
+    fun updateAudioCodec(codec: AudioCodec, enabled: Boolean) {
+        updateAudioSettings(_uiState.value.audioSettings.withCodec(codec, enabled))
+    }
+
+    fun updateMultichannelPcmFallback(enabled: Boolean) {
+        updateAudioSettings(_uiState.value.audioSettings.copy(preferMultichannelPcmFallback = enabled))
+    }
+
+    private fun updateAudioSettings(newSettings: AudioPassthroughSettings) {
+        _uiState.update { it.copy(audioSettings = newSettings) }
+        playerController.applyAudioSettings(newSettings)
+        scope.launch { storage.saveAudioSettings(newSettings) }
+    }
+
+    fun updatePlaybackSettings(newSettings: PlaybackSettings) {
+        _uiState.update { it.copy(playbackSettings = newSettings) }
+        scope.launch { storage.savePlaybackSettings(newSettings) }
+    }
+
+    fun updateAiSettings(newSettings: AiAssistantSettings) {
+        _uiState.update { it.copy(aiSettings = newSettings, aiTestStatus = null) }
+        scope.launch { storage.saveAiSettings(newSettings) }
+    }
+
+    fun testAiConnection() {
+        val current = _uiState.value.aiSettings
+        scope.launch {
+            _uiState.update { it.copy(isTestingAi = true, aiTestStatus = null) }
+            val result = runCatching { aiAssistantClient.testConnection(current) }
+            _uiState.update {
+                it.copy(
+                    isTestingAi = false,
+                    aiTestStatus = result.fold(
+                        onSuccess = { ok -> ok },
+                        onFailure = { err -> "Chyba: ${err.message ?: err}" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun clearErrorBanner() {
+        _uiState.update { it.copy(errorBanner = null) }
+    }
+
+    companion object {
+        private const val LIBRARY_CACHE_TTL_MS = 10 * 60 * 1000L
+        const val FAVORITES_PREVIEW_ID = "__favorites__"
+    }
+}

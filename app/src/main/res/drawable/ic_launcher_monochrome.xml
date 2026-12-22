@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Monochrome silhouette for Android 13+ themed icons (diamond with Play cutout) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M57.2,27.2 L79.8,49.8 C82.1,52.1 82.1,55.9 79.8,58.2 L57.2,80.8 C54.9,83.1 51.1,83.1 48.8,80.8 L26.2,58.2 C23.9,55.9 23.9,52.1 26.2,49.8 L48.8,27.2 C51.1,24.9 54.9,24.9 57.2,27.2 Z M45.5,42.2 L45.5,64.4 C45.5,65.8 47.0,66.6 48.2,65.9 L66.2,54.9 C67.4,54.2 67.4,52.4 66.2,51.7 L48.2,40.7 C47.0,40.0 45.5,40.8 45.5,42.2 Z" />
+</vector>

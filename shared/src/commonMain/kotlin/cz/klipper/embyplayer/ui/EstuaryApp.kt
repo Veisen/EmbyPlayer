@@ -1,0 +1,1369 @@
+package cz.klipper.embyplayer.ui
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import cz.klipper.embyplayer.emby.EmbyApiClient
+import cz.klipper.embyplayer.model.EmbyItem
+import cz.klipper.embyplayer.model.PlatformKind
+import cz.klipper.embyplayer.model.ServerSession
+import cz.klipper.embyplayer.state.AppRoute
+import cz.klipper.embyplayer.state.EmbyAppViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+
+@Composable
+fun EstuaryApp(
+    viewModel: EmbyAppViewModel,
+    hasHardwareKeyboard: Boolean = (viewModel.platformKind == PlatformKind.DESKTOP),
+    videoSurface: @Composable (Modifier) -> Unit,
+    onFocusEnvironment: (FocusManager, InputModeManager) -> Unit = { _, _ -> },
+    onRegisterDirectionalHandler: ((FocusDirection) -> Boolean) -> Unit = {}
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val playerState by viewModel.playerState.collectAsState()
+    val detectedCaps by viewModel.detectedAudioCapabilities.collectAsState()
+    val focusManager = LocalFocusManager.current
+    val inputModeManager = LocalInputModeManager.current
+    val homeNavFocusRequester = remember { FocusRequester() }
+    val firstTileFocusRequester = remember { FocusRequester() }
+
+    var anyChildHasFocus by remember { mutableStateOf(false) }
+    var screenRecoverFocus by remember { mutableStateOf<(() -> Boolean)?>(null) }
+    var lastSidebarItemFocus by remember { mutableStateOf(homeNavFocusRequester) }
+    var sidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
+
+    fun focusActiveSidebar(): Boolean {
+        return runCatching { lastSidebarItemFocus.requestFocus() }.isSuccess ||
+            runCatching { homeNavFocusRequester.requestFocus() }.isSuccess
+    }
+
+    fun recoverCurrentFocus(): Boolean {
+        if (screenRecoverFocus?.invoke() == true) return true
+        if (focusManager.moveFocus(FocusDirection.Enter)) return true
+        if (focusManager.moveFocus(FocusDirection.Next)) return true
+        return focusActiveSidebar()
+    }
+
+    val handleDirectionalArrow: (FocusDirection) -> Boolean = { direction ->
+        inputModeManager.requestInputMode(InputMode.Keyboard)
+        if (!anyChildHasFocus) {
+            recoverCurrentFocus()
+        } else {
+            focusManager.moveFocus(direction)
+        }
+    }
+
+    LaunchedEffect(focusManager, inputModeManager) {
+        onFocusEnvironment(focusManager, inputModeManager)
+        onRegisterDirectionalHandler(handleDirectionalArrow)
+    }
+
+    var clockText by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+            val hh = now.hour.toString()
+            val mm = now.minute.toString().padStart(2, '0')
+            clockText = "$hh:$mm"
+            delay(15.seconds)
+        }
+    }
+
+    val hasAnyModal = uiState.aiAssistantState.isOpen ||
+        uiState.pendingStreamSelectionItem != null ||
+        uiState.pendingResumeSelection != null ||
+        uiState.contextMenuItem != null ||
+        uiState.infoModalItem != null
+
+    var wasOverlayActive by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.session?.userId, uiState.currentRoute, hasAnyModal, playerState.isActive) {
+        val overlayActive = hasAnyModal || playerState.isActive
+        if (uiState.session != null && !overlayActive) {
+            if (wasOverlayActive) {
+                withFrameNanos { }
+                recoverCurrentFocus()
+            } else {
+                delay(80)
+                if (!anyChildHasFocus) {
+                    recoverCurrentFocus()
+                }
+            }
+        }
+        wasOverlayActive = overlayActive
+    }
+
+    LaunchedEffect(uiState.currentRoute) {
+        if (uiState.currentRoute is AppRoute.Home) {
+            sidebarPreviewTarget = when (sidebarPreviewTarget) {
+                is SidebarPreviewTarget.Library -> sidebarPreviewTarget
+                else -> SidebarPreviewTarget.Home
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.currentRoute, sidebarPreviewTarget) {
+        if (uiState.currentRoute !is AppRoute.Home) return@LaunchedEffect
+        val target = sidebarPreviewTarget
+        delay(100)
+        when (target) {
+            is SidebarPreviewTarget.Library -> {
+                viewModel.loadLibraryPreview(target.libraryId, target.title, target.collectionType)
+                val firstPreviewItem = uiState.previewSectionsByLibraryId[target.libraryId]
+                    ?.firstOrNull()?.items?.firstOrNull()
+                if (firstPreviewItem != null) {
+                    viewModel.onItemFocused(firstPreviewItem)
+                }
+            }
+            SidebarPreviewTarget.Home -> {
+                uiState.homeSections.firstOrNull()?.items?.firstOrNull()?.let(viewModel::onItemFocused)
+            }
+            else -> Unit
+        }
+    }
+
+    val keyboardHostState = remember(viewModel.platformKind, hasHardwareKeyboard) {
+        CustomKeyboardHostState(
+            isTv = viewModel.platformKind == PlatformKind.ANDROID_TV,
+            hasHardwareKeyboard = hasHardwareKeyboard
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(keyboardHostState) {
+        viewModel.customKeyboardBackIntercept = {
+            if (keyboardHostState.isOpen) {
+                keyboardHostState.close(restoreFocus = true)
+                true
+            } else {
+                false
+            }
+        }
+        onDispose {
+            viewModel.customKeyboardBackIntercept = null
+        }
+    }
+
+    EstuaryTheme {
+        CustomKeyboardHost(hostState = keyboardHostState) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onFocusChanged { anyChildHasFocus = it.hasFocus || it.isFocused }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type == KeyEventType.KeyDown &&
+                        keyEvent.key in setOf(
+                            Key.DirectionUp,
+                            Key.DirectionDown,
+                            Key.DirectionLeft,
+                            Key.DirectionRight,
+                            Key.DirectionCenter,
+                            Key.Enter,
+                            Key.Tab
+                        )
+                    ) {
+                        inputModeManager.requestInputMode(InputMode.Keyboard)
+                    }
+                    false
+                }
+                .onKeyEvent { keyEvent ->
+                    if (keyEvent.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    when (keyEvent.key) {
+                        Key.DirectionUp -> handleDirectionalArrow(FocusDirection.Up)
+                        Key.DirectionDown -> handleDirectionalArrow(FocusDirection.Down)
+                        Key.DirectionLeft -> handleDirectionalArrow(FocusDirection.Left)
+                        Key.DirectionRight -> handleDirectionalArrow(FocusDirection.Right)
+                        Key.F2, Key.Search, Key.VoiceAssist -> {
+                            if (uiState.session != null && uiState.voiceSearchSupported) {
+                                viewModel.startVoiceSearch()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        Key.Backspace -> viewModel.navigateBack()
+                        Key.Escape -> if (uiState.session != null) viewModel.navigateBack() else false
+                        else -> false
+                    }
+                }
+        ) {
+            if (uiState.isBootstrapping) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(EstuaryColors.Background),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = EstuaryColors.AccentBright)
+                }
+                return@Box
+            }
+
+            val session = uiState.session
+            if (session == null && !playerState.isActive) {
+                LoginScreen(
+                    isLoggingIn = uiState.isLoggingIn,
+                    loginError = uiState.loginError,
+                    serverTestInfo = uiState.serverTestInfo,
+                    discoveredServers = uiState.discoveredServers,
+                    isDiscoveringServers = uiState.isDiscoveringServers,
+                    publicUsers = uiState.publicUsers,
+                    isLoadingPublicUsers = uiState.isLoadingPublicUsers,
+                    hasLoadedPublicUsers = uiState.hasLoadedPublicUsers,
+                    savedSessions = uiState.savedSessions,
+                    userImageUrlProvider = viewModel.apiClient::userImageUrl,
+                    onDiscoverServers = viewModel::discoverServers,
+                    onLoadPublicUsers = { url -> viewModel.loadPublicUsers(url, silentIfError = false) },
+                    onSwitchSession = viewModel::switchSession,
+                    onRemoveSavedSession = viewModel::removeSavedSession,
+                    onTestServer = viewModel::testServer,
+                    onLogin = viewModel::login,
+                    onRegisterRecoverFocus = { screenRecoverFocus = it }
+                )
+                return@Box
+            }
+
+            if (session != null) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(EstuaryColors.Background)
+                        .focusGroup()
+                        .focusProperties { onEnter = { if (playerState.isActive || hasAnyModal) cancelFocusChange() } }
+                ) {
+                val isLandscape = maxWidth > maxHeight
+                val useBottomNav = !isLandscape && maxWidth < 600.dp
+                val isCompactWidth = useBottomNav || maxWidth < 720.dp
+                val sidebarWidth = if (maxWidth < 860.dp || maxHeight < 500.dp) 196.dp else 248.dp
+
+                // Dynamic Kodi Estuary Fanart backdrop (debounced and isolated so scrolling never recomposes root)
+                EstuaryBackdrop(
+                    session = session,
+                    apiClient = viewModel.apiClient,
+                    focusedItemFlow = viewModel.backdropItem,
+                    fallbackItem = uiState.focusedItem
+                )
+
+                // Kodi Estuary signature deep cyan-blue translucent veil over fanart
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    EstuaryColors.BackdropTintTop,
+                                    EstuaryColors.BackdropTintMid,
+                                    EstuaryColors.BackdropTintBottom
+                                )
+                            )
+                        )
+                )
+
+                val route = uiState.currentRoute
+                val isFullScreenMediaList = route is AppRoute.Library ||
+                    route is AppRoute.Seasons ||
+                    route is AppRoute.Episodes
+
+                if (isFullScreenMediaList) {
+                    // Authentic Kodi Estuary 3-Column / 2-Column Media Browser (Photos 1, 2, 3, 4)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        when (route) {
+                            is AppRoute.Library -> {
+                                val isCurrentLibrary = uiState.activeLibraryId == route.libraryId
+                                KodiMediaListScreen(
+                                    headerPath = "${route.title} / ${session.serverName}",
+                                    session = session,
+                                    apiClient = viewModel.apiClient,
+                                    items = if (isCurrentLibrary) uiState.libraryItems else emptyList(),
+                                    totalCount = if (isCurrentLibrary) uiState.libraryTotalCount else 0,
+                                    currentSortBy = uiState.librarySortBy,
+                                    onlyFavorites = uiState.libraryOnlyFavorites,
+                                    onlyUnwatched = uiState.libraryOnlyUnwatched,
+                                    textFilter = uiState.libraryTextFilter,
+                                    isLoading = !isCurrentLibrary || uiState.isLibraryLoading,
+                                    isSyncing = uiState.isLibrarySyncing,
+                                    isEpisodeMode = false,
+                                    showSortAndFilterInOptions = true,
+                                    clockText = clockText,
+                                    voiceSearchSupported = uiState.voiceSearchSupported,
+                                    onChangeSort = { sort -> viewModel.updateLibraryFilters(sortBy = sort) },
+                                    onToggleFavorites = {
+                                        viewModel.updateLibraryFilters(onlyFavorites = !uiState.libraryOnlyFavorites)
+                                    },
+                                    onToggleUnwatched = {
+                                        viewModel.updateLibraryFilters(onlyUnwatched = !uiState.libraryOnlyUnwatched)
+                                    },
+                                    onTextFilterChange = { txt -> viewModel.updateLibraryFilters(textFilter = txt) },
+                                    onRefreshFromServer = {
+                                        viewModel.loadLibrary(route.libraryId, route.collectionType, forceRefresh = true)
+                                    },
+                                    onVoiceSearch = viewModel::startVoiceSearch,
+                                    onOpenSearch = { viewModel.navigateTo(AppRoute.Search) },
+                                    onGoHome = { viewModel.navigateTo(AppRoute.Home, addToBackStack = false) },
+                                    onBack = { viewModel.navigateBack() },
+                                    onItemClick = { item -> viewModel.openMediaItem(item) },
+                                    onItemDetail = { item -> viewModel.openDetailedInfo(item) },
+                                    onItemPlay = { item -> viewModel.openMediaItem(item) },
+                                    onItemContextMenu = viewModel::openContextMenu,
+                                    onItemFocus = viewModel::onItemFocused,
+                                    onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                )
+                            }
+
+                            is AppRoute.Seasons -> {
+                                val expectedKey = "seasons|${route.seriesId}"
+                                val isCurrentSeries = uiState.activeSeriesKey == expectedKey
+                                KodiMediaListScreen(
+                                    headerPath = "Seriály / ${route.seriesName}",
+                                    session = session,
+                                    apiClient = viewModel.apiClient,
+                                    items = if (isCurrentSeries) uiState.seriesSeasons else emptyList(),
+                                    totalCount = if (isCurrentSeries) uiState.seriesSeasons.size else 0,
+                                    currentSortBy = "SortName",
+                                    onlyFavorites = false,
+                                    onlyUnwatched = false,
+                                    textFilter = "",
+                                    isLoading = !isCurrentSeries || uiState.isSeriesLoading,
+                                    isSyncing = false,
+                                    isEpisodeMode = false,
+                                    showSortAndFilterInOptions = false,
+                                    clockText = clockText,
+                                    voiceSearchSupported = uiState.voiceSearchSupported,
+                                    onChangeSort = {},
+                                    onToggleFavorites = {},
+                                    onToggleUnwatched = {},
+                                    onTextFilterChange = {},
+                                    onRefreshFromServer = { viewModel.loadSeriesSeasons(route.seriesId) },
+                                    onVoiceSearch = viewModel::startVoiceSearch,
+                                    onOpenSearch = { viewModel.navigateTo(AppRoute.Search) },
+                                    onGoHome = { viewModel.navigateTo(AppRoute.Home, addToBackStack = false) },
+                                    onBack = { viewModel.navigateBack() },
+                                    onItemClick = { season -> viewModel.openMediaItem(season) },
+                                    onItemDetail = { season -> viewModel.openDetailedInfo(season) },
+                                    onItemPlay = { season -> viewModel.playItem(season, true) },
+                                    onItemContextMenu = viewModel::openContextMenu,
+                                    onItemFocus = viewModel::onItemFocused,
+                                    onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                )
+                            }
+
+                            is AppRoute.Episodes -> {
+                                val expectedKey = "episodes|${route.seriesId}|${route.seasonId}"
+                                val isCurrentEpisodes = uiState.activeSeriesKey == expectedKey
+                                KodiMediaListScreen(
+                                    headerPath = "Seriály / ${route.seriesName} / ${route.seasonName}",
+                                    session = session,
+                                    apiClient = viewModel.apiClient,
+                                    items = if (isCurrentEpisodes) uiState.seasonEpisodes else emptyList(),
+                                    totalCount = if (isCurrentEpisodes) uiState.seasonEpisodes.size else 0,
+                                    currentSortBy = "Episode",
+                                    onlyFavorites = false,
+                                    onlyUnwatched = false,
+                                    textFilter = "",
+                                    isLoading = !isCurrentEpisodes || uiState.isSeriesLoading,
+                                    isSyncing = false,
+                                    isEpisodeMode = true,
+                                    showSortAndFilterInOptions = false,
+                                    clockText = clockText,
+                                    voiceSearchSupported = uiState.voiceSearchSupported,
+                                    onChangeSort = {},
+                                    onToggleFavorites = {},
+                                    onToggleUnwatched = {},
+                                    onTextFilterChange = {},
+                                    onRefreshFromServer = { viewModel.loadSeasonEpisodes(route.seriesId, route.seasonId) },
+                                    onVoiceSearch = viewModel::startVoiceSearch,
+                                    onOpenSearch = { viewModel.navigateTo(AppRoute.Search) },
+                                    onGoHome = { viewModel.navigateTo(AppRoute.Home, addToBackStack = false) },
+                                    onBack = { viewModel.navigateBack() },
+                                    onItemClick = { ep -> viewModel.openMediaItem(ep) },
+                                    onItemDetail = { ep -> viewModel.openDetailedInfo(ep) },
+                                    onItemPlay = { ep -> viewModel.openMediaItem(ep) },
+                                    onItemContextMenu = viewModel::openContextMenu,
+                                    onItemFocus = viewModel::onItemFocused,
+                                    onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                )
+                            }
+                        }
+
+                        if (!uiState.errorBanner.isNullOrBlank()) {
+                            Surface(
+                                color = EstuaryColors.Error.copy(alpha = 0.92f),
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(20.dp)
+                                    .pointerInput(Unit) { detectTapGestures { viewModel.clearErrorBanner() } }
+                            ) {
+                                Text(
+                                    text = "${uiState.errorBanner} (klepnutím zavřeš)",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Home / Search / Settings / Detail layout with classic Kodi Left Sidebar (Photos 5 & 6)
+                    val navContent: @Composable (Modifier) -> Unit = { contentModifier ->
+                        Column(modifier = contentModifier) {
+                            // Top Kodi Bar: Back button (when needed) on left, large Clock on right
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (uiState.backStack.isNotEmpty() || route !is AppRoute.Home) {
+                                        IconButton(
+                                            onClick = { viewModel.navigateBack() },
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .estuaryFocusBorder(shape = RoundedCornerShape(4.dp))
+                                                .background(EstuaryColors.Surface, RoundedCornerShape(4.dp))
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                contentDescription = "Zpět",
+                                                tint = EstuaryColors.TextPrimary
+                                            )
+                                        }
+                                    }
+                                    if (isCompactWidth) {
+                                        Text(
+                                            text = session.serverName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (uiState.audioSettings.passthroughEnabled) {
+                                        EstuaryBadge(
+                                            text = "AVR PASSTHROUGH",
+                                            containerColor = EstuaryColors.Accent.copy(alpha = 0.28f),
+                                            contentColor = EstuaryColors.AccentBright
+                                        )
+                                    }
+                                    KodiClockText(clockText = clockText, compact = isCompactWidth)
+                                }
+                            }
+
+                            if (!uiState.errorBanner.isNullOrBlank()) {
+                                Surface(
+                                    color = EstuaryColors.Error.copy(alpha = 0.9f),
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                                        .pointerInput(Unit) { detectTapGestures { viewModel.clearErrorBanner() } }
+                                ) {
+                                    Text(
+                                        text = "${uiState.errorBanner} (klepnutím zavřeš)",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                when (route) {
+                                    is AppRoute.Home -> when (val preview = sidebarPreviewTarget) {
+                                        SidebarPreviewTarget.Home -> HomeScreen(
+                                            session = session,
+                                            apiClient = viewModel.apiClient,
+                                            sections = uiState.homeSections,
+                                            isLoading = uiState.isHomeLoading,
+                                            isCompactWidth = isCompactWidth,
+                                            firstTileFocusRequester = firstTileFocusRequester,
+                                            onItemClick = { item -> viewModel.openMediaItem(item) },
+                                            onItemContextMenu = viewModel::openContextMenu,
+                                            onItemFocus = viewModel::onItemFocused,
+                                            onExitLeftToSidebar = { focusActiveSidebar() },
+                                            onRegisterRecoverFocus = { screenRecoverFocus = it },
+                                            onRefresh = viewModel::loadHome
+                                        )
+
+                                        is SidebarPreviewTarget.Library -> {
+                                            val previewSections = uiState.previewSectionsByLibraryId[preview.libraryId].orEmpty()
+                                            val isPreviewLoading = uiState.loadingPreviewLibraryId == preview.libraryId
+                                            HomeScreen(
+                                                session = session,
+                                                apiClient = viewModel.apiClient,
+                                                sections = previewSections,
+                                                isLoading = isPreviewLoading,
+                                                isCompactWidth = isCompactWidth,
+                                                firstTileFocusRequester = firstTileFocusRequester,
+                                                emptyText = "Knihovna ${preview.title} zatím neobsahuje žádné položky.",
+                                                onItemClick = { item -> viewModel.openMediaItem(item) },
+                                                onItemContextMenu = viewModel::openContextMenu,
+                                                onItemFocus = viewModel::onItemFocused,
+                                                onExitLeftToSidebar = { focusActiveSidebar() },
+                                                onRegisterRecoverFocus = { screenRecoverFocus = it },
+                                                onRefresh = {
+                                                    viewModel.loadLibraryPreview(
+                                                        preview.libraryId,
+                                                        preview.title,
+                                                        preview.collectionType
+                                                    )
+                                                }
+                                            )
+                                        }
+
+                                        else -> {
+                                            val suggested = when (preview) {
+                                                SidebarPreviewTarget.AiAssistant -> {
+                                                    uiState.aiAssistantState.recommendations.map { it.item }
+                                                        .ifEmpty { uiState.homeSections.flatMap { it.items } }
+                                                }
+                                                SidebarPreviewTarget.Search -> {
+                                                    uiState.searchResults.ifEmpty { uiState.homeSections.flatMap { it.items } }
+                                                }
+                                                else -> emptyList()
+                                            }
+                                            SidebarCategoryPreviewPane(
+                                                target = preview,
+                                                session = session,
+                                                apiClient = viewModel.apiClient,
+                                                savedSessions = uiState.savedSessions,
+                                                suggestedItems = suggested,
+                                                audioSettings = uiState.audioSettings,
+                                                playbackSettings = uiState.playbackSettings,
+                                                aiSettings = uiState.aiSettings,
+                                                detectedCapabilities = detectedCaps,
+                                                cacheStats = uiState.cacheStats,
+                                                voiceSearchSupported = uiState.voiceSearchSupported,
+                                                isCompactWidth = isCompactWidth,
+                                                onOpenSearch = { viewModel.navigateTo(AppRoute.Search) },
+                                                onStartVoiceSearch = viewModel::startVoiceSearch,
+                                                onOpenAiAssistant = viewModel::openAiAssistantDialog,
+                                                onSubmitAiPreset = { q -> viewModel.submitAiQuery(q, openedFromDialog = true) },
+                                                onSwitchSession = viewModel::switchSession,
+                                                onLogout = viewModel::logout,
+                                                onOpenSettings = { viewModel.navigateTo(AppRoute.Settings) },
+                                                onItemClick = { item -> viewModel.openMediaItem(item) },
+                                                onItemContextMenu = viewModel::openContextMenu,
+                                                onItemFocus = viewModel::onItemFocused,
+                                                onExitLeftToSidebar = { focusActiveSidebar() },
+                                                onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                            )
+                                        }
+                                    }
+
+                                    is AppRoute.Detail -> DetailScreen(
+                                        session = session,
+                                        apiClient = viewModel.apiClient,
+                                        item = uiState.detailItem,
+                                        seasons = uiState.detailSeasons,
+                                        episodes = uiState.detailEpisodes,
+                                        tracks = uiState.detailTracks,
+                                        selectedSeasonId = uiState.selectedSeasonId,
+                                        selectedMediaSourceId = uiState.selectedMediaSourceId,
+                                        selectedAudioStreamIndex = uiState.selectedAudioStreamIndex,
+                                        selectedSubtitleStreamIndex = uiState.selectedSubtitleStreamIndex,
+                                        isLoading = uiState.isDetailLoading,
+                                        isCompactWidth = isCompactWidth,
+                                        onSelectSeason = viewModel::selectSeason,
+                                        onSelectMediaSource = viewModel::selectMediaSource,
+                                        onSelectAudioStream = viewModel::selectDetailAudioStream,
+                                        onSelectSubtitleStream = viewModel::selectDetailSubtitleStream,
+                                        onToggleWatched = viewModel::toggleWatched,
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onPlay = { item, resume -> viewModel.playItem(item, resume) },
+                                        onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                    )
+
+                                    is AppRoute.Search -> SearchScreen(
+                                        query = uiState.searchQuery,
+                                        results = uiState.searchResults,
+                                        isSearching = uiState.isSearching,
+                                        voiceSearchSupported = uiState.voiceSearchSupported,
+                                        isVoiceListening = uiState.isVoiceListening,
+                                        voiceStatusMessage = uiState.voiceStatusMessage,
+                                        session = session,
+                                        apiClient = viewModel.apiClient,
+                                        onQueryChange = viewModel::search,
+                                        onStartVoiceSearch = viewModel::startVoiceSearch,
+                                        onItemClick = { item -> viewModel.openMediaItem(item) },
+                                        onItemContextMenu = viewModel::openContextMenu,
+                                        onItemFocus = viewModel::onItemFocused,
+                                        onExitLeftToSidebar = { focusActiveSidebar() },
+                                        onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                    )
+
+                                    is AppRoute.Settings -> SettingsScreen(
+                                        session = session,
+                                        platformKind = viewModel.platformKind,
+                                        audioSettings = uiState.audioSettings,
+                                        playbackSettings = uiState.playbackSettings,
+                                        aiSettings = uiState.aiSettings,
+                                        aiTestStatus = uiState.aiTestStatus,
+                                        isTestingAi = uiState.isTestingAi,
+                                        detectedCapabilities = detectedCaps,
+                                        cacheStats = uiState.cacheStats,
+                                        onTogglePassthrough = viewModel::updateAudioPassthroughEnabled,
+                                        onToggleCodec = viewModel::updateAudioCodec,
+                                        onTogglePcmFallback = viewModel::updateMultichannelPcmFallback,
+                                        onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
+                                        onUpdateAiSettings = viewModel::updateAiSettings,
+                                        onTestAiConnection = viewModel::testAiConnection,
+                                        onRefreshCapabilities = viewModel.playerController::refreshAudioCapabilities,
+                                        onClearCache = viewModel::clearLibraryCache,
+                                        onLogout = viewModel::logout,
+                                        onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (useBottomNav) {
+                        LaunchedEffect(uiState.currentRoute, uiState.homeSections.isNotEmpty()) {
+                            if (uiState.currentRoute is AppRoute.Home && uiState.homeSections.isNotEmpty() && !anyChildHasFocus) {
+                                delay(40)
+                                recoverCurrentFocus()
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .systemBarsPadding()
+                                .displayCutoutPadding()
+                        ) {
+                            navContent(Modifier.weight(1f).fillMaxWidth())
+                            EstuaryBottomNavigation(
+                                currentRoute = uiState.currentRoute,
+                                libraries = uiState.libraries,
+                                voiceSearchSupported = uiState.voiceSearchSupported,
+                                isVoiceListening = uiState.isVoiceListening,
+                                onNavigate = { viewModel.navigateTo(it, addToBackStack = (uiState.currentRoute != it)) },
+                                onOpenAiAssistant = viewModel::openAiAssistantDialog,
+                                onVoiceSearch = viewModel::startVoiceSearch,
+                                onLogout = viewModel::logout
+                            )
+                        }
+                    } else {
+                        LaunchedEffect(session.userId) {
+                            delay(40)
+                            runCatching { homeNavFocusRequester.requestFocus() }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .systemBarsPadding()
+                                .displayCutoutPadding()
+                        ) {
+                            EstuarySidebar(
+                                sidebarWidth = sidebarWidth,
+                                sessionUsername = session.username,
+                                serverName = session.serverName,
+                                currentRoute = uiState.currentRoute,
+                                libraries = uiState.libraries,
+                                voiceSearchSupported = uiState.voiceSearchSupported,
+                                isVoiceListening = uiState.isVoiceListening,
+                                homeFocusRequester = homeNavFocusRequester,
+                                onSidebarItemFocused = { req, target ->
+                                    lastSidebarItemFocus = req
+                                    if (uiState.currentRoute is AppRoute.Home) {
+                                        sidebarPreviewTarget = target
+                                    }
+                                },
+                                onNavigate = { targetRoute ->
+                                    if (targetRoute is AppRoute.Home) {
+                                        sidebarPreviewTarget = SidebarPreviewTarget.Home
+                                    }
+                                    viewModel.navigateTo(targetRoute, addToBackStack = (uiState.currentRoute != targetRoute))
+                                },
+                                onVoiceSearch = viewModel::startVoiceSearch,
+                                onOpenAiAssistant = viewModel::openAiAssistantDialog,
+                                onExitRightToContent = {
+                                    if (!focusManager.moveFocus(FocusDirection.Right)) {
+                                        if (screenRecoverFocus?.invoke() != true &&
+                                            runCatching { firstTileFocusRequester.requestFocus() }.isFailure
+                                        ) {
+                                            focusManager.moveFocus(FocusDirection.Next)
+                                        }
+                                    }
+                                },
+                                onLogout = viewModel::logout
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .onKeyEvent { keyEvent ->
+                                        if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionLeft) {
+                                            if (focusManager.moveFocus(FocusDirection.Left)) {
+                                                true
+                                            } else {
+                                                focusActiveSidebar()
+                                            }
+                                        } else {
+                                            false
+                                        }
+                                    }
+                            ) {
+                                navContent(Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+                }
+
+                // Kodi Overlays: Stream selection, Resume prompt, Context Menu, and Detailed Info
+                uiState.pendingStreamSelectionItem?.let { streamItem ->
+                    KodiStreamSelectionDialog(
+                        item = streamItem,
+                        onSelectSource = { src ->
+                            viewModel.playWithMediaSource(
+                                item = streamItem,
+                                mediaSourceId = src.id,
+                                resumeFromSaved = true,
+                                askResumeIfAvailable = true
+                            )
+                        },
+                        onDismiss = viewModel::dismissStreamSelection
+                    )
+                }
+
+                uiState.pendingResumeSelection?.let { resumeChoice ->
+                    KodiResumeChoiceDialog(
+                        item = resumeChoice.item,
+                        onResume = { viewModel.confirmResumeSelection(resumeFromSaved = true) },
+                        onRestart = { viewModel.confirmResumeSelection(resumeFromSaved = false) },
+                        onDismiss = viewModel::dismissResumeSelection
+                    )
+                }
+
+                uiState.contextMenuItem?.let { ctxItem ->
+                    KodiContextMenuDialog(
+                        item = ctxItem,
+                        onPlay = { resume ->
+                            viewModel.dismissContextMenu()
+                            viewModel.playItem(ctxItem, resumeFromSaved = resume)
+                        },
+                        onSelectStream = if (ctxItem.mediaSources.size > 1) {
+                            {
+                                viewModel.dismissContextMenu()
+                                viewModel.openMediaItem(ctxItem)
+                            }
+                        } else {
+                            null
+                        },
+                        onToggleWatched = { viewModel.toggleWatched(ctxItem) },
+                        onToggleFavorite = { viewModel.toggleFavorite(ctxItem) },
+                        onShowDetailedInfo = { viewModel.openDetailedInfo(ctxItem) },
+                        onDismiss = viewModel::dismissContextMenu
+                    )
+                }
+
+                uiState.infoModalItem?.let { infoItem ->
+                    KodiDetailedInfoDialog(
+                        item = infoItem,
+                        isLoading = uiState.isInfoModalLoading,
+                        session = session,
+                        apiClient = viewModel.apiClient,
+                        onPlay = { item, resume ->
+                            viewModel.dismissDetailedInfo()
+                            if (item.mediaSources.size > 1) {
+                                viewModel.openMediaItem(item)
+                            } else {
+                                viewModel.playItem(item, resumeFromSaved = resume)
+                            }
+                        },
+                        onSelectMediaSourceAndPlay = { item, sourceId ->
+                            viewModel.playWithMediaSource(item, sourceId, resumeFromSaved = true)
+                        },
+                        onToggleWatched = viewModel::toggleWatched,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onDismiss = viewModel::dismissDetailedInfo
+                    )
+                }
+                if (uiState.aiAssistantState.isOpen) {
+                    KodiAiAssistantDialog(
+                        state = uiState.aiAssistantState,
+                        session = session,
+                        apiClient = viewModel.apiClient,
+                        voiceSearchSupported = uiState.voiceSearchSupported,
+                        isVoiceListening = uiState.isVoiceListening,
+                        onSubmitQuery = { q -> viewModel.submitAiQuery(q, openedFromDialog = true) },
+                        onStartVoice = viewModel::startVoiceSearch,
+                        onPlayItem = { item ->
+                            viewModel.dismissAiAssistantDialog()
+                            viewModel.openMediaItem(item)
+                        },
+                        onOpenDetail = { item ->
+                            viewModel.dismissAiAssistantDialog()
+                            viewModel.openDetailedInfo(item)
+                        },
+                        onOpenSettings = {
+                            viewModel.dismissAiAssistantDialog()
+                            viewModel.navigateTo(AppRoute.Settings)
+                        },
+                        onClear = viewModel::clearAiConversation,
+                        onDismiss = viewModel::dismissAiAssistantDialog
+                    )
+                }
+            }
+
+            if (playerState.isActive) {
+                EstuaryPlayerScreen(
+                    playerState = playerState,
+                    session = uiState.session,
+                    apiClient = viewModel.apiClient,
+                    nextQueueItem = uiState.nextQueueItem,
+                    voiceSearchSupported = uiState.voiceSearchSupported,
+                    videoSurface = videoSurface,
+                    onTogglePlayPause = viewModel.playerController::togglePlayPause,
+                    onSeekTo = viewModel.playerController::seekTo,
+                    onSeekBy = viewModel.playerController::seekBy,
+                    onSelectAudioStream = viewModel::switchActiveAudioStream,
+                    onSelectSubtitleStream = viewModel::switchActiveSubtitleStream,
+                    onAdjustAudioDelay = viewModel.playerController::adjustAudioDelay,
+                    onAdjustSubtitleDelay = viewModel.playerController::adjustSubtitleDelay,
+                    onPlayNext = viewModel::playNextInQueue,
+                    onVoiceSearch = viewModel::startVoiceSearch,
+                    onRegisterBackIntercept = { handler -> viewModel.playerBackIntercept = handler },
+                    onRetry = viewModel::retryCurrentPlayback,
+                    onStop = { viewModel.stopPlayback() },
+                    onClose = { viewModel.stopPlayback() }
+                )
+            }
+
+            // Voice recognition / command confirmation pill (visible across all screens including player)
+            uiState.voiceStatusMessage?.let { statusMsg ->
+                Surface(
+                    color = EstuaryColors.SidebarBackground.copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, EstuaryColors.AccentBright),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 24.dp)
+                        .pointerInput(uiState.isVoiceListening) {
+                            detectTapGestures {
+                                if (uiState.isVoiceListening) {
+                                    viewModel.startVoiceSearch()
+                                }
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (uiState.isVoiceListening) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = EstuaryColors.AccentBright
+                            )
+                            Text(
+                                text = "$statusMsg (klepnutím zrušíš)",
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Mic,
+                                contentDescription = null,
+                                tint = EstuaryColors.AccentBright,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = statusMsg,
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun EstuarySidebar(
+    sidebarWidth: androidx.compose.ui.unit.Dp = 248.dp,
+    sessionUsername: String,
+    serverName: String,
+    currentRoute: AppRoute,
+    libraries: List<EmbyItem>,
+    voiceSearchSupported: Boolean,
+    isVoiceListening: Boolean,
+    homeFocusRequester: FocusRequester,
+    onSidebarItemFocused: (FocusRequester, SidebarPreviewTarget) -> Unit,
+    onNavigate: (AppRoute) -> Unit,
+    onVoiceSearch: () -> Unit,
+    onOpenAiAssistant: () -> Unit,
+    onExitRightToContent: () -> Unit,
+    onLogout: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(sidebarWidth)
+            .fillMaxHeight()
+            .background(EstuaryColors.SidebarBackground)
+            .verticalScroll(rememberScrollState())
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight) {
+                    onExitRightToContent()
+                    true
+                } else {
+                    false
+                }
+            }
+            .padding(vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        // Top user + brand bar
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Person,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(30.dp)
+            )
+            Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Tv,
+                        contentDescription = null,
+                        tint = EstuaryColors.AccentBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "EMBY PLAYER",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = "$sessionUsername @ $serverName",
+                    color = EstuaryColors.TextSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        HorizontalDivider(
+            color = EstuaryColors.BorderSubtle,
+            modifier = Modifier.padding(vertical = 8.dp)
+        )
+
+        SidebarItem(
+            label = "Domů",
+            icon = Icons.Default.Home,
+            selected = currentRoute is AppRoute.Home,
+            focusRequester = homeFocusRequester,
+            onFocused = { onSidebarItemFocused(homeFocusRequester, SidebarPreviewTarget.Home) },
+            onClick = { onNavigate(AppRoute.Home) }
+        )
+
+        libraries.forEach { lib ->
+            val req = remember(lib.id) { FocusRequester() }
+            SidebarItem(
+                label = lib.name,
+                icon = iconForCollectionType(lib.collectionType),
+                selected = currentRoute is AppRoute.Library && currentRoute.libraryId == lib.id,
+                focusRequester = req,
+                onFocused = {
+                    onSidebarItemFocused(
+                        req,
+                        SidebarPreviewTarget.Library(lib.id, lib.name, lib.collectionType)
+                    )
+                },
+                onClick = { onNavigate(AppRoute.Library(lib.id, lib.name, lib.collectionType)) }
+            )
+        }
+
+        val searchReq = remember { FocusRequester() }
+        SidebarItem(
+            label = "Hledat",
+            icon = Icons.Default.Search,
+            selected = currentRoute is AppRoute.Search,
+            focusRequester = searchReq,
+            onFocused = { onSidebarItemFocused(searchReq, SidebarPreviewTarget.Search) },
+            onClick = { onNavigate(AppRoute.Search) }
+        )
+
+        if (voiceSearchSupported) {
+            val voiceReq = remember { FocusRequester() }
+            SidebarItem(
+                label = if (isVoiceListening) "Poslouchám…" else "Hlasové ovládání",
+                icon = Icons.Default.Mic,
+                selected = isVoiceListening,
+                focusRequester = voiceReq,
+                onFocused = { onSidebarItemFocused(voiceReq, SidebarPreviewTarget.Voice) },
+                onClick = onVoiceSearch
+            )
+        }
+
+        val aiReq = remember { FocusRequester() }
+        SidebarItem(
+            label = "AI Asistent",
+            icon = Icons.Default.AutoAwesome,
+            selected = false,
+            focusRequester = aiReq,
+            onFocused = { onSidebarItemFocused(aiReq, SidebarPreviewTarget.AiAssistant) },
+            onClick = onOpenAiAssistant
+        )
+
+        Spacer(modifier = Modifier.weight(1f, fill = false))
+        HorizontalDivider(
+            color = EstuaryColors.BorderSubtle,
+            modifier = Modifier.padding(vertical = 8.dp)
+        )
+
+        val logoutReq = remember { FocusRequester() }
+        SidebarItem(
+            label = "Změnit uživatele",
+            icon = Icons.AutoMirrored.Filled.Logout,
+            selected = false,
+            focusRequester = logoutReq,
+            onFocused = { onSidebarItemFocused(logoutReq, SidebarPreviewTarget.SwitchUser) },
+            onClick = onLogout
+        )
+
+        val settingsReq = remember { FocusRequester() }
+        SidebarItem(
+            label = "Nastavení",
+            icon = Icons.Default.Settings,
+            selected = currentRoute is AppRoute.Settings,
+            focusRequester = settingsReq,
+            onFocused = { onSidebarItemFocused(settingsReq, SidebarPreviewTarget.Settings) },
+            onClick = { onNavigate(AppRoute.Settings) }
+        )
+    }
+}
+
+@Composable
+private fun SidebarItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    focusRequester: FocusRequester,
+    onFocused: () -> Unit,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var hasFocus by remember { mutableStateOf(false) }
+    val bgColor = when {
+        hasFocus -> EstuaryColors.Accent
+        selected -> EstuaryColors.Accent.copy(alpha = 0.28f)
+        else -> Color.Transparent
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester)
+            .onFocusChanged {
+                val focusedNow = it.isFocused || it.hasFocus
+                hasFocus = focusedNow
+                if (focusedNow) onFocused()
+            }
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (hasFocus || selected) Color.White else EstuaryColors.TextSecondary,
+            modifier = Modifier.size(21.dp)
+        )
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = if (hasFocus || selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (hasFocus || selected) Color.White else EstuaryColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private data class BottomNavTab(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val selected: Boolean,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun EstuaryBottomNavigation(
+    currentRoute: AppRoute,
+    libraries: List<EmbyItem>,
+    voiceSearchSupported: Boolean,
+    isVoiceListening: Boolean,
+    onNavigate: (AppRoute) -> Unit,
+    onOpenAiAssistant: () -> Unit,
+    onVoiceSearch: () -> Unit,
+    onLogout: () -> Unit
+) {
+    val tabs = buildList {
+        add(
+            BottomNavTab(
+                id = "home",
+                label = "Domů",
+                icon = Icons.Default.Home,
+                selected = currentRoute is AppRoute.Home,
+                onClick = { onNavigate(AppRoute.Home) }
+            )
+        )
+        libraries.forEach { lib ->
+            add(
+                BottomNavTab(
+                    id = "lib-${lib.id}",
+                    label = lib.name,
+                    icon = iconForCollectionType(lib.collectionType),
+                    selected = currentRoute is AppRoute.Library && currentRoute.libraryId == lib.id,
+                    onClick = { onNavigate(AppRoute.Library(lib.id, lib.name, lib.collectionType)) }
+                )
+            )
+        }
+        add(
+            BottomNavTab(
+                id = "search",
+                label = "Hledat",
+                icon = Icons.Default.Search,
+                selected = currentRoute is AppRoute.Search,
+                onClick = { onNavigate(AppRoute.Search) }
+            )
+        )
+        if (voiceSearchSupported) {
+            add(
+                BottomNavTab(
+                    id = "voice",
+                    label = if (isVoiceListening) "Poslouchám" else "Hlas",
+                    icon = Icons.Default.Mic,
+                    selected = isVoiceListening,
+                    onClick = onVoiceSearch
+                )
+            )
+        }
+        add(
+            BottomNavTab(
+                id = "ai",
+                label = "AI Asistent",
+                icon = Icons.Default.AutoAwesome,
+                selected = false,
+                onClick = onOpenAiAssistant
+            )
+        )
+        add(
+            BottomNavTab(
+                id = "logout",
+                label = "Uživatel",
+                icon = Icons.AutoMirrored.Filled.Logout,
+                selected = false,
+                onClick = onLogout
+            )
+        )
+        add(
+            BottomNavTab(
+                id = "settings",
+                label = "Nastavení",
+                icon = Icons.Default.Settings,
+                selected = currentRoute is AppRoute.Settings,
+                onClick = { onNavigate(AppRoute.Settings) }
+            )
+        )
+    }
+
+    Surface(
+        color = EstuaryColors.SidebarBackground,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            HorizontalDivider(color = EstuaryColors.BorderSubtle)
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(tabs, key = { it.id }) { tab ->
+                    var hasFocus by remember { mutableStateOf(false) }
+                    val bgColor = when {
+                        hasFocus -> EstuaryColors.Accent
+                        tab.selected -> EstuaryColors.Accent.copy(alpha = 0.28f)
+                        else -> Color.Transparent
+                    }
+                    val fgColor = if (hasFocus || tab.selected) Color.White else EstuaryColors.TextSecondary
+                    Column(
+                        modifier = Modifier
+                            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+                            .background(bgColor, RoundedCornerShape(8.dp))
+                            .estuaryFocusBorder(shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.03f)
+                            .clickable(onClick = tab.onClick)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (tab.selected && !hasFocus) EstuaryColors.AccentBright else fgColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = tab.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (tab.selected || hasFocus) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (tab.selected && !hasFocus) EstuaryColors.AccentBright else fgColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun iconForCollectionType(type: String?): ImageVector = when (type?.lowercase()) {
+    "movies" -> Icons.Default.Movie
+    "tvshows" -> Icons.Default.Tv
+    "music" -> Icons.Default.MusicNote
+    else -> Icons.Default.Folder
+}
+
+@Composable
+private fun EstuaryBackdrop(
+    session: ServerSession,
+    apiClient: EmbyApiClient,
+    focusedItemFlow: StateFlow<EmbyItem?>,
+    fallbackItem: EmbyItem?
+) {
+    val liveFocusedItem by focusedItemFlow.collectAsState()
+    val focusedItem = liveFocusedItem ?: fallbackItem
+    val targetUrl = remember(session.serverUrl, session.userId, focusedItem?.id) {
+        focusedItem?.let { apiClient.backdropImageUrl(session, it, maxWidth = 1280) }
+    }
+    var settledUrl by remember { mutableStateOf(targetUrl) }
+    LaunchedEffect(targetUrl) {
+        if (targetUrl == null) {
+            settledUrl = null
+        } else if (settledUrl == null) {
+            settledUrl = targetUrl
+        } else {
+            delay(220)
+            settledUrl = targetUrl
+        }
+    }
+    Crossfade(targetState = settledUrl, modifier = Modifier.fillMaxSize()) { url ->
+        if (url != null) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}

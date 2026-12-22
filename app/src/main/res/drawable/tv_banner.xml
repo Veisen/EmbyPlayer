@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Deep cinema widescreen background -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="320"
+                android:endY="180"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item
+                    android:color="#FF060E18"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF0D2136"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FF081421"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Radial emerald-cyan spotlight behind emblem -->
+    <path android:pathData="M90,90m-110,0a110,110 0,1 1,220 0a110,110 0,1 1,-220 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="84"
+                android:centerY="90"
+                android:gradientRadius="110"
+                android:type="radial">
+                <item
+                    android:color="#4D12A0D7"
+                    android:offset="0.0" />
+                <item
+                    android:color="#2410B981"
+                    android:offset="0.55" />
+                <item
+                    android:color="#00060E18"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle top & bottom cinema edge highlights -->
+    <path
+        android:fillColor="#2238BDF8"
+        android:pathData="M0,0h320v1.5h-320z" />
+    <path
+        android:fillColor="#1A10B981"
+        android:pathData="M0,178.5h320v1.5h-320z" />
+
+    <!-- Emblem soft drop shadow -->
+    <path
+        android:fillColor="#55000000"
+        android:pathData="M86.5,46.0 L127.0,86.5 C130.5,90.0 130.5,95.6 127.0,99.1 L86.5,139.6 C83.0,143.1 77.4,143.1 73.9,139.6 L33.4,99.1 C29.9,95.6 29.9,90.0 33.4,86.5 L73.9,46.0 C77.4,42.5 83.0,42.5 86.5,46.0 Z" />
+
+    <!-- Emblem diamond badge -->
+    <path android:pathData="M85.5,43.0 L126.0,83.5 C129.5,87.0 129.5,92.6 126.0,96.1 L85.5,136.6 C82.0,140.1 76.4,140.1 72.9,136.6 L32.4,96.1 C28.9,92.6 28.9,87.0 32.4,83.5 L72.9,43.0 C76.4,39.5 82.0,39.5 85.5,43.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="130"
+                android:startX="38"
+                android:startY="46"
+                android:type="linear">
+                <item
+                    android:color="#FF4ADE80"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF10B981"
+                    android:offset="0.45" />
+                <item
+                    android:color="#FF12A0D7"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Emblem inner glossy border -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M84.4,45.6 L123.4,84.6 C126.3,87.5 126.3,92.1 123.4,95.0 L84.4,134.0 C81.5,136.9 76.9,136.9 74.0,134.0 L35.0,95.0 C32.1,92.1 32.1,87.5 35.0,84.6 L74.0,45.6 C76.9,42.7 81.5,42.7 84.4,45.6 Z"
+        android:strokeWidth="1.3"
+        android:strokeColor="#66FFFFFF" />
+
+    <!-- Play icon inside diamond -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M67.0,70.5 C67.0,68.4 69.3,67.1 71.1,68.2 L99.5,85.4 C101.3,86.5 101.3,89.1 99.5,90.2 L71.1,107.4 C69.3,108.5 67.0,107.2 67.0,105.1 Z" />
+
+    <!-- Clean geometric "EMBY" wordmark (top row) -->
+    <!-- E -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M148,60 h22 v5.5 h-15.5 v6.5 h13.5 v5 h-13.5 v7 h16 v5.5 h-22.5 z" />
+    <!-- M -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M176,60 h6.5 l8.5,16.5 l8.5,-16.5 h6.5 v29.5 h-6 v-19.5 l-7.2,14 h-3.6 l-7.2,-14 v19.5 h-6 z" />
+    <!-- B -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M213,60 h13.5 c5.5,0 9,2.8 9,7.4 c0,3.2 -1.8,5.6 -4.6,6.6 c3.5,1 5.6,3.7 5.6,7.4 c0,5 -3.8,8.1 -9.8,8.1 h-13.7 z M219.5,65.2 v7 h6.4 c2.4,0 3.8,-1.3 3.8,-3.5 c0,-2.2 -1.4,-3.5 -3.8,-3.5 z M219.5,77 v7.3 h6.8 c2.7,0 4.3,-1.4 4.3,-3.7 c0,-2.3 -1.6,-3.6 -4.3,-3.6 z" />
+    <!-- Y -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M241,60 h7 l6.8,12.2 l6.8,-12.2 h6.9 l-10.5,17.8 v11.7 h-6.5 v-11.7 z" />
+
+    <!-- Sleek "PLAYER" subtitle (bottom row in emerald-cyan) -->
+    <!-- P -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M148,100 h8.2 c4,0 6.5,2.3 6.5,5.9 c0,3.6 -2.5,5.9 -6.5,5.9 h-4.5 v6.2 h-3.7 z M151.7,103.2 v5.5 h4.2 c2,0 3.2,-1.1 3.2,-2.7 c0,-1.7 -1.2,-2.8 -3.2,-2.8 z" />
+    <!-- L -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M167,100 h3.7 v14.8 h9.2 v3.2 h-12.9 z" />
+    <!-- A -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M190.5,100 h4.2 l6.8,18 h-4 l-1.4,-4 h-7 l-1.4,4 h-4 z M190.1,111 h5 l-2.5,-7.2 z" />
+    <!-- Y -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M204,100 h4.2 l4.3,7.8 l4.3,-7.8 h4.1 l-6.6,11.2 v6.8 h-3.7 v-6.8 z" />
+    <!-- E -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M225,100 h12.5 v3.2 h-8.8 v4.1 h7.8 v3.1 h-7.8 v4.4 h9.1 v3.2 h-12.8 z" />
+    <!-- R -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M242,100 h8.5 c4,0 6.5,2.2 6.5,5.7 c0,2.5 -1.4,4.5 -3.7,5.3 l4.3,7 h-4.2 l-3.8,-6.4 h-3.9 v6.4 h-3.7 z M245.7,103.2 v5.3 h4.4 c2,0 3.2,-1 3.2,-2.6 c0,-1.7 -1.2,-2.7 -3.2,-2.7 z" />
+
+    <!-- Subtle emerald-cyan accent underline -->
+    <path android:pathData="M148,125 h110 c1,0 1,2.2 0,2.2 h-110 c-1,0 -1,-2.2 0,-2.2 z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="258"
+                android:endY="126"
+                android:startX="148"
+                android:startY="126"
+                android:type="linear">
+                <item
+                    android:color="#FF4ADE80"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF12A0D7"
+                    android:offset="0.65" />
+                <item
+                    android:color="#0012A0D7"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

@@ -1,0 +1,1676 @@
+package cz.klipper.embyplayer.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import cz.klipper.embyplayer.emby.EmbyApiClient
+import cz.klipper.embyplayer.model.EmbyChapterInfo
+import cz.klipper.embyplayer.model.EmbyItem
+import cz.klipper.embyplayer.model.EmbyMediaStream
+import cz.klipper.embyplayer.model.ServerSession
+import cz.klipper.embyplayer.player.PlayerUiState
+import kotlinx.coroutines.delay
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private enum class OsdInitialFocus {
+    PLAY_PAUSE,
+    SEEK_BAR
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun EstuaryPlayerScreen(
+    playerState: PlayerUiState,
+    session: ServerSession? = null,
+    apiClient: EmbyApiClient? = null,
+    nextQueueItem: EmbyItem?,
+    voiceSearchSupported: Boolean = false,
+    videoSurface: @Composable (Modifier) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onSeekBy: (Long) -> Unit,
+    onSelectAudioStream: (EmbyMediaStream) -> Unit,
+    onSelectSubtitleStream: (EmbyMediaStream?) -> Unit,
+    onAdjustAudioDelay: (Long) -> Unit,
+    onAdjustSubtitleDelay: (Long) -> Unit,
+    onPlayNext: () -> Unit,
+    onVoiceSearch: () -> Unit = {},
+    onRegisterBackIntercept: (((() -> Boolean)?) -> Unit) = {},
+    onRetry: (Boolean) -> Unit = {},
+    onStop: () -> Unit = {},
+    onClose: () -> Unit
+) {
+    val effectiveStop: () -> Unit = {
+        onStop()
+        onClose()
+    }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var initialOsdFocus by remember { mutableStateOf(OsdInitialFocus.PLAY_PAUSE) }
+    var showAudioDialog by remember { mutableStateOf(false) }
+    var showSubtitleDialog by remember { mutableStateOf(false) }
+    var showChaptersDialog by remember { mutableStateOf(false) }
+    var showToolsDialog by remember { mutableStateOf(false) }
+    var showSyncDialog by remember { mutableStateOf(false) }
+    var lastInteractionTick by remember { mutableIntStateOf(0) }
+
+    val playerRootFocusRequester = remember { FocusRequester() }
+    val playPauseFocusRequester = remember { FocusRequester() }
+    val seekBarFocusRequester = remember { FocusRequester() }
+    val closeButtonFocusRequester = remember { FocusRequester() }
+
+    val item = playerState.currentItem
+    val chapters = remember(item?.id, item?.chapters) {
+        item?.chapters.orEmpty().sortedBy { it.startPositionTicks }
+    }
+    val durationMs = playerState.durationMs.coerceAtLeast(item?.durationMs ?: 0L).coerceAtLeast(1L)
+    var draggingFraction by remember { mutableStateOf<Float?>(null) }
+    val progress = (playerState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val displayedFraction = draggingFraction ?: progress
+    val displayedPosMs = (displayedFraction * durationMs).toLong().coerceIn(0L, durationMs)
+
+    val currentChapterIdx = remember(chapters, displayedPosMs) {
+        if (chapters.isEmpty()) -1
+        else chapters.indexOfLast { it.startPositionMs <= displayedPosMs + 500L }
+    }
+    val currentChapter = chapters.getOrNull(currentChapterIdx)
+
+    val jumpPreviousChapterOrRestart: () -> Unit = {
+        lastInteractionTick++
+        if (chapters.isNotEmpty()) {
+            val idx = currentChapterIdx
+            if (idx >= 0) {
+                val curStart = chapters[idx].startPositionMs
+                if (displayedPosMs - curStart > 3_500L || idx == 0) {
+                    onSeekTo(curStart)
+                } else {
+                    onSeekTo(chapters[idx - 1].startPositionMs)
+                }
+            } else {
+                onSeekTo(0L)
+            }
+        } else {
+            onSeekTo(0L)
+        }
+    }
+
+    val jumpNextChapterOrItem: () -> Unit = {
+        lastInteractionTick++
+        if (chapters.isNotEmpty() && currentChapterIdx + 1 < chapters.size) {
+            onSeekTo(chapters[currentChapterIdx + 1].startPositionMs)
+        } else if (nextQueueItem != null) {
+            onPlayNext()
+        }
+    }
+
+    val anySubDialogOpen = showAudioDialog || showSubtitleDialog || showChaptersDialog || showToolsDialog || showSyncDialog
+
+    DisposableEffect(Unit) {
+        onRegisterBackIntercept {
+            when {
+                showSyncDialog -> {
+                    showSyncDialog = false
+                    true
+                }
+                showToolsDialog -> {
+                    showToolsDialog = false
+                    true
+                }
+                showChaptersDialog -> {
+                    showChaptersDialog = false
+                    true
+                }
+                showAudioDialog -> {
+                    showAudioDialog = false
+                    true
+                }
+                showSubtitleDialog -> {
+                    showSubtitleDialog = false
+                    true
+                }
+                controlsVisible && !playerState.isExternalDesktopWindow -> {
+                    controlsVisible = false
+                    true
+                }
+                else -> false
+            }
+        }
+        onDispose {
+            onRegisterBackIntercept(null)
+        }
+    }
+
+    LaunchedEffect(controlsVisible, anySubDialogOpen) {
+        if (!anySubDialogOpen) {
+            if (controlsVisible) {
+                delay(20)
+                val targetRequester = if (initialOsdFocus == OsdInitialFocus.SEEK_BAR) {
+                    seekBarFocusRequester
+                } else {
+                    playPauseFocusRequester
+                }
+                runCatching { targetRequester.requestFocus() }
+            } else {
+                runCatching { playerRootFocusRequester.requestFocus() }
+            }
+        }
+    }
+
+    LaunchedEffect(controlsVisible, playerState.isPlaying, anySubDialogOpen, lastInteractionTick) {
+        if (controlsVisible && playerState.isPlaying && !anySubDialogOpen) {
+            delay(5.seconds)
+            controlsVisible = false
+        }
+    }
+
+    var endClockLabel by remember { mutableStateOf("") }
+    LaunchedEffect(displayedPosMs, durationMs, controlsVisible) {
+        if (controlsVisible) {
+            val remaining = (durationMs - displayedPosMs).coerceAtLeast(0L)
+            val endLocal = (Clock.System.now() + remaining.milliseconds).toLocalDateTime(TimeZone.currentSystemDefault())
+            val hh = endLocal.hour.toString().padStart(2, '0')
+            val mm = endLocal.minute.toString().padStart(2, '0')
+            endClockLabel = "$hh:$mm"
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(playerRootFocusRequester)
+            .focusProperties { canFocus = !controlsVisible && !anySubDialogOpen }
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                lastInteractionTick++
+
+                if (anySubDialogOpen) {
+                    if (event.key == Key.Back || event.key == Key.Escape || event.key == Key.Backspace) {
+                        showSyncDialog = false
+                        showToolsDialog = false
+                        showChaptersDialog = false
+                        showAudioDialog = false
+                        showSubtitleDialog = false
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
+
+                when (event.key) {
+                    Key.Backspace -> {
+                        effectiveStop()
+                        true
+                    }
+                    Key.MediaPlayPause -> {
+                        if (!controlsVisible) initialOsdFocus = OsdInitialFocus.PLAY_PAUSE
+                        onTogglePlayPause()
+                        controlsVisible = true
+                        true
+                    }
+                    Key.MediaFastForward -> {
+                        if (!controlsVisible) initialOsdFocus = OsdInitialFocus.SEEK_BAR
+                        onSeekBy(30_000L)
+                        controlsVisible = true
+                        true
+                    }
+                    Key.MediaRewind -> {
+                        if (!controlsVisible) initialOsdFocus = OsdInitialFocus.SEEK_BAR
+                        onSeekBy(-10_000L)
+                        controlsVisible = true
+                        true
+                    }
+                    Key.MediaPrevious -> {
+                        jumpPreviousChapterOrRestart()
+                        controlsVisible = true
+                        true
+                    }
+                    Key.MediaNext -> {
+                        jumpNextChapterOrItem()
+                        controlsVisible = true
+                        true
+                    }
+                    Key.MediaStop -> {
+                        effectiveStop()
+                        true
+                    }
+                    else -> if (!controlsVisible) {
+                        when (event.key) {
+                            Key.DirectionLeft -> {
+                                initialOsdFocus = OsdInitialFocus.SEEK_BAR
+                                onSeekBy(-10_000L)
+                                controlsVisible = true
+                                true
+                            }
+                            Key.DirectionRight -> {
+                                initialOsdFocus = OsdInitialFocus.SEEK_BAR
+                                onSeekBy(30_000L)
+                                controlsVisible = true
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                initialOsdFocus = OsdInitialFocus.SEEK_BAR
+                                controlsVisible = true
+                                true
+                            }
+                            Key.DirectionCenter,
+                            Key.Enter,
+                            Key.NumPadEnter,
+                            Key.DirectionDown,
+                            Key.Info,
+                            Key.Menu -> {
+                                initialOsdFocus = OsdInitialFocus.PLAY_PAUSE
+                                controlsVisible = true
+                                true
+                            }
+                            Key.Spacebar -> {
+                                initialOsdFocus = OsdInitialFocus.PLAY_PAUSE
+                                onTogglePlayPause()
+                                controlsVisible = true
+                                true
+                            }
+                            else -> false
+                        }
+                    } else {
+                        if ((event.key == Key.Back || event.key == Key.Escape) && !playerState.isExternalDesktopWindow) {
+                            controlsVisible = false
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                initialOsdFocus = OsdInitialFocus.PLAY_PAUSE
+                lastInteractionTick++
+                controlsVisible = !controlsVisible
+            }
+    ) {
+        videoSurface(Modifier.fillMaxSize())
+
+        if (playerState.isExternalDesktopWindow) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(EstuaryColors.Background),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(24.dp)
+                ) {
+                    Text(
+                        text = "Přehrávání běží v okně MPV",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = EstuaryColors.AccentBright
+                    )
+                    Text(
+                        text = item?.name ?: "",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = EstuaryColors.TextPrimary
+                    )
+                    Text(
+                        text = playerState.passthroughInfoLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = EstuaryColors.TextSecondary
+                    )
+                }
+            }
+        }
+
+        if (playerState.isBuffering) {
+            val bufferedAheadSec = ((playerState.bufferedPositionMs - playerState.positionMs).coerceAtLeast(0L)) / 1000L
+            Surface(
+                color = Color(0xCC030A14),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, EstuaryColors.BorderSubtle),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = EstuaryColors.AccentBright,
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 3.dp
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Načítám video do bufferu…",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        val detail = buildList {
+                            if (playerState.bufferedPercentage > 0) add("${playerState.bufferedPercentage}%")
+                            if (bufferedAheadSec > 0L) add("zásoba +${bufferedAheadSec}s")
+                        }.joinToString(" • ")
+                        if (detail.isNotBlank()) {
+                            Text(
+                                text = detail,
+                                color = EstuaryColors.AccentBright,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible || playerState.errorMessage != null || playerState.isExternalDesktopWindow,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .displayCutoutPadding()
+            ) {
+                // =========================================================================
+                // TOP TRANSLUCENT OSD BAR (EmbyPlayer Logo | Time & SeekBar | Close X)
+                // =========================================================================
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .background(Color(0xC8030A14))
+                        .padding(horizontal = 24.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        // Brand logo (EmbyPlayer)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tv,
+                                contentDescription = null,
+                                tint = EstuaryColors.AccentBright,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Text(
+                                text = "EmbyPlayer",
+                                color = Color.White,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        // Speaker + compact stream mode indicator
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = null,
+                                tint = Color(0xFFE2E8F0),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            if (playerState.passthroughActive) {
+                                Text(
+                                    text = "PASSTHROUGH",
+                                    color = EstuaryColors.AccentBright,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        // Progress Bar + Elapsed/Total timestamps
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = formatPlayerHms(displayedPosMs),
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (currentChapter != null) {
+                                    Text(
+                                        text = "${currentChapterIdx + 1}/${chapters.size} • ${currentChapter.name ?: "Kapitola ${currentChapterIdx + 1}"}",
+                                        color = EstuaryColors.AccentBright,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 12.dp).weight(1f, fill = false)
+                                    )
+                                }
+                                Text(
+                                    text = formatPlayerHms(durationMs),
+                                    color = Color(0xFFE2E8F0),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            var isSliderFocused by remember { mutableStateOf(false) }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(26.dp)
+                                    .focusRequester(seekBarFocusRequester)
+                                    .onFocusChanged { isSliderFocused = it.isFocused || it.hasFocus }
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        when (keyEvent.key) {
+                                            Key.DirectionLeft -> {
+                                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                                    lastInteractionTick++
+                                                    onSeekBy(-10_000L)
+                                                }
+                                                true
+                                            }
+                                            Key.DirectionRight -> {
+                                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                                    lastInteractionTick++
+                                                    onSeekBy(30_000L)
+                                                }
+                                                true
+                                            }
+                                            Key.DirectionDown -> {
+                                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                                    lastInteractionTick++
+                                                    runCatching { playPauseFocusRequester.requestFocus() }
+                                                }
+                                                true
+                                            }
+                                            Key.DirectionUp -> {
+                                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                                    lastInteractionTick++
+                                                    runCatching { closeButtonFocusRequester.requestFocus() }
+                                                }
+                                                true
+                                            }
+                                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                                    lastInteractionTick++
+                                                    onTogglePlayPause()
+                                                }
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    }
+                                    .focusable()
+                                    .then(
+                                        if (isSliderFocused) {
+                                            Modifier.border(
+                                                BorderStroke(1.5.dp, EstuaryColors.AccentBright),
+                                                RoundedCornerShape(4.dp)
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                // Custom crisp blue progress track with buffered reserve & chapter tick markers underneath touch-only Slider
+                                val bufferedFraction = (playerState.bufferedPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp)
+                                        .height(8.dp)
+                                        .background(Color(0x40FFFFFF))
+                                ) {
+                                    if (bufferedFraction > 0.002f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(bufferedFraction)
+                                                .fillMaxHeight()
+                                                .background(Color(0x66A8E1FA))
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(displayedFraction.coerceIn(0f, 1f))
+                                            .fillMaxHeight()
+                                            .background(EstuaryColors.AccentBright)
+                                    )
+                                    if (chapters.size > 1 && durationMs > 0L) {
+                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                            chapters.drop(1).forEach { chap ->
+                                                val frac = (chap.startPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                                                val x = size.width * frac
+                                                drawLine(
+                                                    color = Color(0xEE030A14),
+                                                    start = Offset(x, 0f),
+                                                    end = Offset(x, size.height),
+                                                    strokeWidth = 2.dp.toPx()
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Slider(
+                                    value = displayedFraction,
+                                    onValueChange = { fraction ->
+                                        lastInteractionTick++
+                                        draggingFraction = fraction
+                                    },
+                                    onValueChangeFinished = {
+                                        val target = draggingFraction
+                                        draggingFraction = null
+                                        if (target != null) {
+                                            lastInteractionTick++
+                                            onSeekTo((target * durationMs).toLong())
+                                        }
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.Transparent,
+                                        activeTrackColor = Color.Transparent,
+                                        inactiveTrackColor = Color.Transparent
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusProperties { canFocus = false }
+                                )
+                            }
+                        }
+
+                        // Top-right Close (X) button
+                        IconButton(
+                            onClick = effectiveStop,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .focusRequester(closeButtonFocusRequester)
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                        lastInteractionTick++
+                                        runCatching { seekBarFocusRequester.requestFocus() }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                                .estuaryFocusBorder(shape = CircleShape)
+                                .background(Color(0x55102C46), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Zavřít přehrávač",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (!playerState.errorMessage.isNullOrBlank()) {
+                    Surface(
+                        color = Color(0xEB1A0B0E),
+                        border = BorderStroke(1.5.dp, EstuaryColors.Error),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .widthIn(max = 560.dp)
+                            .padding(20.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = playerState.errorMessage,
+                                color = Color.White,
+                                fontSize = 14.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                EstuaryActionButton(
+                                    text = "Zkusit znovu",
+                                    isPrimary = true,
+                                    onClick = { onRetry(false) }
+                                )
+                                if (playerState.playbackMethod != cz.klipper.embyplayer.model.PlaybackMethod.TRANSCODE) {
+                                    EstuaryActionButton(
+                                        text = "Úspornější stream (Transcode)",
+                                        isPrimary = false,
+                                        onClick = { onRetry(true) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================================
+                // BOTTOM TRANSLUCENT OSD PANEL (Thumb + Title/Season/Ep + 2x2 Flags + End Time + Controls)
+                // =========================================================================
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .background(Color(0xCC030A14))
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Upper tier: Thumbnail | Metadata | 2x2 Technical Flags + End Time
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        // Left: 16:9 Framed Thumbnail
+                        val thumbUrl = remember(session?.serverUrl, session?.userId, item?.id) {
+                            if (session != null && apiClient != null && item != null) {
+                                apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 480)
+                            } else {
+                                null
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(154.dp)
+                                .aspectRatio(16f / 9f)
+                                .border(1.5.dp, Color(0xBBFFFFFF), RectangleShape)
+                                .background(EstuaryColors.SurfaceElevated),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (thumbUrl != null) {
+                                AsyncImage(
+                                    model = thumbUrl,
+                                    contentDescription = item?.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Movie,
+                                    contentDescription = null,
+                                    tint = EstuaryColors.TextSecondary,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                        }
+
+                        // Middle: Series/Year + Large Title + Season/Episode or Chapter/HDMI info
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            val isEpisode = item?.type.equals("Episode", ignoreCase = true)
+                            val topSubtitle = when {
+                                isEpisode && !item?.seriesName.isNullOrBlank() -> item?.seriesName
+                                else -> listOfNotNull(
+                                    item?.productionYear?.toString(),
+                                    playerState.playbackMethod.label,
+                                    playerState.displayModeLabel.takeIf { it.isNotBlank() }?.let { "HDMI $it" }
+                                ).joinToString(" • ").takeIf { it.isNotBlank() }
+                            }
+                            if (!topSubtitle.isNullOrBlank()) {
+                                Text(
+                                    text = topSubtitle,
+                                    color = Color(0xFFE2E8F0),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Text(
+                                text = item?.name ?: "Přehrávač",
+                                color = Color.White,
+                                fontSize = 23.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            if (isEpisode) {
+                                val seasonNum = item?.parentIndexNumber
+                                val epNum = item?.indexNumber
+                                val seParts = listOfNotNull(
+                                    seasonNum?.let { "Sezóna: $it" },
+                                    epNum?.let { "Epizoda: $it" },
+                                    playerState.displayModeLabel.takeIf { it.isNotBlank() }?.let { "HDMI: $it" }
+                                ).joinToString("    ")
+                                if (seParts.isNotBlank()) {
+                                    Text(
+                                        text = seParts,
+                                        color = Color(0xFFCBD5E1),
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                val subLine = buildList {
+                                    if (currentChapter != null) {
+                                        add("Kapitola ${currentChapterIdx + 1}/${chapters.size}: ${currentChapter.name ?: ""}".trimEnd(':', ' '))
+                                    }
+                                    item?.genres?.take(3)?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
+                                    if (playerState.passthroughInfoLabel.isNotBlank()) add(playerState.passthroughInfoLabel)
+                                }.joinToString(" • ")
+                                if (subLine.isNotBlank()) {
+                                    Text(
+                                        text = subLine,
+                                        color = Color(0xFFCBD5E1),
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        // Right: 2x2 Bordered Media Flags Grid + End Clock Time
+                        val summary = remember(item?.id, item?.mediaSources) { item?.primaryMediaSummary() }
+                        val vCodec = playerState.videoCodecLabel.ifBlank { summary?.videoCodec ?: "VIDEO" }.uppercase()
+                        val vRes = when {
+                            playerState.videoWidth >= 3800 -> "4K UHD"
+                            playerState.videoWidth >= 1900 -> "1080 HD"
+                            playerState.videoWidth >= 1260 -> "720p"
+                            playerState.videoHeight > 0 -> "${playerState.videoHeight}p"
+                            else -> summary?.resolutionLabel ?: "HD"
+                        } + if (playerState.isHdrVideo) " HDR" else ""
+                        val rawAudio = playerState.audioCodecLabel.ifBlank { summary?.audioCodec ?: "AUDIO" }.uppercase()
+                        val aCodec = when (rawAudio) {
+                            "EAC3" -> "DD+"
+                            "AC3" -> "DOLBY"
+                            "TRUEHD" -> "TrueHD"
+                            else -> rawAudio
+                        }
+                        val aChannels = summary?.audioChannels ?: "2.0"
+
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PlayerOsdFlagBox(text = vCodec)
+                                PlayerOsdFlagBox(text = vRes)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PlayerOsdFlagBox(text = aCodec)
+                                PlayerOsdFlagBox(text = aChannels)
+                            }
+                            if (endClockLabel.isNotBlank()) {
+                                Text(
+                                    text = "Čas ukončení $endClockLabel",
+                                    color = Color(0xFFE2E8F0),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = Color(0x26FFFFFF))
+
+                    // Lower tier: Transport Controls (|◄ ◄◄ ❚❚ ■ ►► ►|) + Right Quick Actions (Chapters, Audio, Subtitles, Gear)
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        // Centered Transport Icons
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PlayerOsdIconButton(
+                                icon = Icons.Default.SkipPrevious,
+                                contentDescription = if (chapters.isNotEmpty()) "Předchozí kapitola" else "Na začátek",
+                                onClick = jumpPreviousChapterOrRestart,
+                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            )
+                            PlayerOsdIconButton(
+                                icon = Icons.Default.FastRewind,
+                                contentDescription = "Zpět o 10s",
+                                onClick = {
+                                    lastInteractionTick++
+                                    onSeekBy(-10_000L)
+                                },
+                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            )
+                            PlayerOsdIconButton(
+                                icon = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = "Přehrát / Pozastavit",
+                                emphasized = true,
+                                modifier = Modifier.focusRequester(playPauseFocusRequester),
+                                onClick = {
+                                    lastInteractionTick++
+                                    onTogglePlayPause()
+                                },
+                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            )
+                            PlayerOsdIconButton(
+                                icon = Icons.Default.Stop,
+                                contentDescription = "Zastavit přehrávání",
+                                onClick = {
+                                    lastInteractionTick++
+                                    effectiveStop()
+                                },
+                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            )
+                            PlayerOsdIconButton(
+                                icon = Icons.Default.FastForward,
+                                contentDescription = "Vpřed o 30s",
+                                onClick = {
+                                    lastInteractionTick++
+                                    onSeekBy(30_000L)
+                                },
+                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            )
+                            PlayerOsdIconButton(
+                                icon = Icons.Default.SkipNext,
+                                contentDescription = when {
+                                    chapters.isNotEmpty() && currentChapterIdx + 1 < chapters.size -> "Další kapitola"
+                                    nextQueueItem != null -> "Další: ${nextQueueItem.name}"
+                                    else -> "Další kapitola"
+                                },
+                                enabled = (chapters.isNotEmpty() && currentChapterIdx + 1 < chapters.size) || nextQueueItem != null,
+                                onClick = jumpNextChapterOrItem,
+                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            )
+                        }
+
+                        // Right-side Quick Actions: Chapters, Audio, Subtitles, Settings
+                        Row(
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (chapters.isNotEmpty()) {
+                                PlayerOsdSmallAction(
+                                    icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                    label = "Kapitoly (${chapters.size})",
+                                    onClick = { showChaptersDialog = true },
+                                    onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                                )
+                            }
+                            PlayerOsdIconButton(
+                                icon = Icons.Default.Audiotrack,
+                                contentDescription = "Zvukové stopy",
+                                onClick = { showAudioDialog = true },
+                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            )
+                            PlayerOsdIconButton(
+                                icon = Icons.Default.Subtitles,
+                                contentDescription = "Titulky",
+                                onClick = { showSubtitleDialog = true },
+                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            )
+                            PlayerOsdIconButton(
+                                icon = Icons.Default.Settings,
+                                contentDescription = "Nastavení přehrávání",
+                                onClick = { showToolsDialog = true },
+                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showChaptersDialog) {
+            ChaptersOverlay(
+                itemId = item?.id.orEmpty(),
+                chapters = chapters,
+                currentChapterIndex = currentChapterIdx,
+                session = session,
+                apiClient = apiClient,
+                onSelectChapter = { chap ->
+                    onSeekTo(chap.startPositionMs)
+                    showChaptersDialog = false
+                },
+                onDismiss = { showChaptersDialog = false }
+            )
+        }
+
+        if (showAudioDialog) {
+            val streams = playerState.resolvedPlayback?.mediaSource?.mediaStreams
+                ?.filter { it.type == "Audio" }.orEmpty()
+            TrackSelectorOverlay(
+                title = "Výběr zvukové stopy",
+                streams = streams,
+                selectedIndex = playerState.resolvedPlayback?.selectedAudioStreamIndex,
+                allowDisable = false,
+                onSelect = { stream ->
+                    if (stream != null) onSelectAudioStream(stream)
+                    showAudioDialog = false
+                },
+                onDismiss = { showAudioDialog = false }
+            )
+        }
+
+        if (showSubtitleDialog) {
+            val streams = playerState.resolvedPlayback?.mediaSource?.mediaStreams
+                ?.filter { it.type == "Subtitle" }.orEmpty()
+            TrackSelectorOverlay(
+                title = "Výběr titulků",
+                streams = streams,
+                selectedIndex = playerState.resolvedPlayback?.selectedSubtitleStreamIndex,
+                allowDisable = true,
+                onSelect = { stream ->
+                    onSelectSubtitleStream(stream)
+                    showSubtitleDialog = false
+                },
+                onDismiss = { showSubtitleDialog = false }
+            )
+        }
+
+        if (showToolsDialog) {
+            PlayerToolsOverlay(
+                playerState = playerState,
+                nextQueueItem = nextQueueItem,
+                hasChapters = chapters.isNotEmpty(),
+                voiceSearchSupported = voiceSearchSupported,
+                onOpenChapters = {
+                    showToolsDialog = false
+                    showChaptersDialog = true
+                },
+                onOpenAudio = {
+                    showToolsDialog = false
+                    showAudioDialog = true
+                },
+                onOpenSubtitles = {
+                    showToolsDialog = false
+                    showSubtitleDialog = true
+                },
+                onOpenSync = {
+                    showToolsDialog = false
+                    showSyncDialog = true
+                },
+                onPlayNext = {
+                    showToolsDialog = false
+                    onPlayNext()
+                },
+                onVoiceSearch = {
+                    showToolsDialog = false
+                    onVoiceSearch()
+                },
+                onDismiss = { showToolsDialog = false }
+            )
+        }
+
+        if (showSyncDialog) {
+            SyncOffsetOverlay(
+                audioDelayMs = playerState.audioDelayMs,
+                subtitleDelayMs = playerState.subtitleDelayMs,
+                onAdjustAudioDelay = onAdjustAudioDelay,
+                onAdjustSubtitleDelay = onAdjustSubtitleDelay,
+                onDismiss = { showSyncDialog = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerOsdFlagBox(text: String) {
+    Box(
+        modifier = Modifier
+            .widthIn(min = 82.dp)
+            .border(BorderStroke(1.2.dp, Color(0xCCFFFFFF)), RectangleShape)
+            .background(Color(0x99020B14))
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun PlayerOsdIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+    enabled: Boolean = true,
+    onUp: (() -> Boolean)? = null,
+    onClick: () -> Unit
+) {
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = CircleShape
+    val bg = when {
+        !enabled -> Color.Transparent
+        hasFocus -> EstuaryColors.Accent
+        emphasized -> Color(0x5512B5E5)
+        else -> Color.Transparent
+    }
+    Box(
+        modifier = modifier
+            .size(if (emphasized) 48.dp else 42.dp)
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp && onUp != null) {
+                    onUp()
+                } else {
+                    false
+                }
+            }
+            .clip(shape)
+            .then(if (enabled) Modifier.estuaryFocusBorder(shape = shape, scaleOnFocus = 1.06f) else Modifier)
+            .background(bg, shape)
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) Color.White else Color(0x44FFFFFF),
+            modifier = Modifier.size(if (emphasized) 30.dp else 26.dp)
+        )
+    }
+}
+
+@Composable
+private fun PlayerOsdSmallAction(
+    icon: ImageVector,
+    label: String,
+    onUp: (() -> Boolean)? = null,
+    onClick: () -> Unit
+) {
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(6.dp)
+    Row(
+        modifier = Modifier
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp && onUp != null) {
+                    onUp()
+                } else {
+                    false
+                }
+            }
+            .clip(shape)
+            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.03f)
+            .background(if (hasFocus) EstuaryColors.Accent else Color(0x55102C46), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ChaptersOverlay(
+    itemId: String,
+    chapters: List<EmbyChapterInfo>,
+    currentChapterIndex: Int,
+    session: ServerSession?,
+    apiClient: EmbyApiClient?,
+    onSelectChapter: (EmbyChapterInfo) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val firstFocusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(Unit) {
+        if (currentChapterIndex > 0) {
+            listState.scrollToItem((currentChapterIndex - 1).coerceAtLeast(0))
+        }
+        delay(25)
+        runCatching { firstFocusRequester.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xAA000000))
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = EstuaryColors.SurfaceSolid,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.5.dp, EstuaryColors.BorderSubtle),
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(0.9f)
+                .focusGroup()
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .pointerInput(Unit) { detectTapGestures { /* consume */ } }
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Kapitoly (${chapters.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = EstuaryColors.TextPrimary
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = EstuaryColors.TextSecondary)
+                    }
+                }
+
+                LazyColumn(
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.height(340.dp)
+                ) {
+                    itemsIndexed(chapters) { idx, chap ->
+                        val isCurrent = idx == currentChapterIndex
+                        val shape = RoundedCornerShape(8.dp)
+                        val focusMod = if (idx == currentChapterIndex.coerceAtLeast(0)) {
+                            Modifier.focusRequester(firstFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                        val imgUrl = if (session != null && apiClient != null && itemId.isNotBlank()) {
+                            apiClient.chapterImageUrl(session, itemId, idx, chap.imageTag, maxWidth = 320)
+                        } else {
+                            null
+                        }
+                        Row(
+                            modifier = focusMod
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.01f)
+                                .background(
+                                    if (isCurrent) EstuaryColors.Accent.copy(alpha = 0.35f)
+                                    else EstuaryColors.SurfaceElevated
+                                )
+                                .clickable { onSelectChapter(chap) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (imgUrl != null) {
+                                AsyncImage(
+                                    model = imgUrl,
+                                    contentDescription = chap.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .width(88.dp)
+                                        .aspectRatio(16f / 9f)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(EstuaryColors.Background)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = chap.name?.takeIf { it.isNotBlank() } ?: "Kapitola ${idx + 1}",
+                                    color = Color.White,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = formatPlayerHms(chap.startPositionMs),
+                                    color = if (isCurrent) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            if (isCurrent) {
+                                EstuaryBadge("Aktuální", containerColor = EstuaryColors.Accent)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerToolsOverlay(
+    playerState: PlayerUiState,
+    nextQueueItem: EmbyItem?,
+    hasChapters: Boolean,
+    voiceSearchSupported: Boolean,
+    onOpenChapters: () -> Unit,
+    onOpenAudio: () -> Unit,
+    onOpenSubtitles: () -> Unit,
+    onOpenSync: () -> Unit,
+    onPlayNext: () -> Unit,
+    onVoiceSearch: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { firstFocus.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xAA000000))
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = EstuaryColors.SurfaceSolid,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.5.dp, EstuaryColors.BorderSubtle),
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(0.9f)
+                .focusGroup()
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .pointerInput(Unit) { detectTapGestures { /* consume */ } }
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Možnosti přehrávače",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = EstuaryColors.TextPrimary
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = EstuaryColors.TextSecondary)
+                    }
+                }
+
+                // Technical diagnostics summary
+                val infoParts = listOfNotNull(
+                    playerState.playbackMethod.label,
+                    if (playerState.videoWidth > 0 && playerState.videoHeight > 0) {
+                        "${playerState.videoWidth}×${playerState.videoHeight}" +
+                            if (playerState.videoFrameRate > 0f) "@${((playerState.videoFrameRate * 100).toInt() / 100.0)}fps" else ""
+                    } else null,
+                    playerState.displayModeLabel.takeIf { it.isNotBlank() }?.let { "HDMI: $it" },
+                    playerState.passthroughInfoLabel.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                if (infoParts.isNotBlank()) {
+                    Text(
+                        text = infoParts,
+                        color = EstuaryColors.AccentBright,
+                        fontSize = 12.sp
+                    )
+                }
+
+                HorizontalDivider(color = EstuaryColors.BorderSubtle)
+
+                EstuaryActionButton(
+                    text = "A/V Synchronizace (zpoždění zvuku / titulků)",
+                    isPrimary = false,
+                    onClick = onOpenSync,
+                    modifier = Modifier.fillMaxWidth().focusRequester(firstFocus),
+                    leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                )
+                if (hasChapters) {
+                    EstuaryActionButton(
+                        text = "Kapitoly",
+                        isPrimary = false,
+                        onClick = onOpenChapters,
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                    )
+                }
+                EstuaryActionButton(
+                    text = "Zvukové stopy",
+                    isPrimary = false,
+                    onClick = onOpenAudio,
+                    modifier = Modifier.fillMaxWidth(),
+                    leadingIcon = { Icon(Icons.Default.Audiotrack, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                )
+                EstuaryActionButton(
+                    text = "Titulky",
+                    isPrimary = false,
+                    onClick = onOpenSubtitles,
+                    modifier = Modifier.fillMaxWidth(),
+                    leadingIcon = { Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                )
+                if (nextQueueItem != null) {
+                    EstuaryActionButton(
+                        text = "Další: ${nextQueueItem.name}",
+                        isPrimary = false,
+                        onClick = onPlayNext,
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingIcon = { Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                    )
+                }
+                if (voiceSearchSupported) {
+                    EstuaryActionButton(
+                        text = "Hlasový příkaz / vyhledávání",
+                        isPrimary = false,
+                        onClick = onVoiceSearch,
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingIcon = { Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncOffsetOverlay(
+    audioDelayMs: Long,
+    subtitleDelayMs: Long,
+    onAdjustAudioDelay: (Long) -> Unit,
+    onAdjustSubtitleDelay: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val firstFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { firstFocusRequester.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xAA000000))
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = EstuaryColors.SurfaceSolid,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth(0.9f)
+                .focusGroup()
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .pointerInput(Unit) { detectTapGestures { /* consume */ } }
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("A/V Synchronizace", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = EstuaryColors.TextPrimary)
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = EstuaryColors.TextSecondary)
+                    }
+                }
+                Text("Zpoždění zvuku: ${audioDelayMs} ms", color = EstuaryColors.TextPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EstuaryActionButton("-100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(-100L) }, modifier = Modifier.weight(1f).focusRequester(firstFocusRequester))
+                    EstuaryActionButton("+100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(100L) }, modifier = Modifier.weight(1f))
+                }
+                Text("Zpoždění titulků: ${subtitleDelayMs} ms", color = EstuaryColors.TextPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EstuaryActionButton("-100 ms", isPrimary = false, onClick = { onAdjustSubtitleDelay(-100L) }, modifier = Modifier.weight(1f))
+                    EstuaryActionButton("+100 ms", isPrimary = false, onClick = { onAdjustSubtitleDelay(100L) }, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackSelectorOverlay(
+    title: String,
+    streams: List<EmbyMediaStream>,
+    selectedIndex: Int?,
+    allowDisable: Boolean,
+    onSelect: (EmbyMediaStream?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val firstFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { firstFocusRequester.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xAA000000))
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = EstuaryColors.SurfaceSolid,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(0.9f)
+                .focusGroup()
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .pointerInput(Unit) { detectTapGestures { /* consume */ } }
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = EstuaryColors.TextPrimary
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = EstuaryColors.TextSecondary)
+                    }
+                }
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.height(260.dp)
+                ) {
+                    if (allowDisable) {
+                        item {
+                            TrackOptionRow(
+                                label = "Vypnuto",
+                                isSelected = selectedIndex == null,
+                                onClick = { onSelect(null) },
+                                modifier = Modifier.focusRequester(firstFocusRequester)
+                            )
+                        }
+                    }
+                    itemsIndexed(streams, key = { _, stream -> stream.index }) { idx, stream ->
+                        val rowMod = if (!allowDisable && idx == 0) {
+                            Modifier.focusRequester(firstFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                        TrackOptionRow(
+                            label = stream.label(),
+                            isSelected = stream.index == selectedIndex,
+                            onClick = { onSelect(stream) },
+                            modifier = rowMod
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackOptionRow(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.01f)
+            .background(
+                if (isSelected) EstuaryColors.Accent.copy(alpha = 0.35f) else EstuaryColors.SurfaceElevated,
+                shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = EstuaryColors.TextPrimary,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+        )
+        if (isSelected) {
+            Spacer(modifier = Modifier.size(8.dp))
+            EstuaryBadge("Aktivní", containerColor = EstuaryColors.Accent)
+        }
+    }
+}
+
+private fun formatPlayerHms(ms: Long): String {
+    if (ms <= 0L) return "00:00:00"
+    val totalSeconds = ms / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    val hStr = hours.toString().padStart(2, '0')
+    val mStr = minutes.toString().padStart(2, '0')
+    val sStr = seconds.toString().padStart(2, '0')
+    return "$hStr:$mStr:$sStr"
+}
