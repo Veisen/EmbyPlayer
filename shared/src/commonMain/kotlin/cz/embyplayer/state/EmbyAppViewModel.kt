@@ -167,6 +167,9 @@ data class EmbyAppUiState(
     val isDownloadingSubtitleId: String? = null,
     val subtitleSearchStatus: String? = null,
     val subtitleSearchLanguage: String = "ces",
+    val playlists: List<EmbyItem> = emptyList(),
+    val isLoadingPlaylists: Boolean = false,
+    val playlistActionStatus: String? = null,
     val connectionTestStatus: String? = null,
     val isTestingConnection: Boolean = false,
     val pendingPinPromptTitle: String? = null,
@@ -2279,7 +2282,8 @@ class EmbyAppViewModel(
                     detailEpisodes = emptyList(),
                     detailTracks = emptyList(),
                     remoteSubtitles = emptyList(),
-                    subtitleSearchStatus = null
+                    subtitleSearchStatus = null,
+                    playlistActionStatus = null
                 )
             }
             runCatching {
@@ -2458,6 +2462,102 @@ class EmbyAppViewModel(
                 }
             }
         }
+    }
+
+    fun loadPlaylists() {
+        val session = _uiState.value.session ?: return
+        scope.launch {
+            _uiState.update { it.copy(isLoadingPlaylists = true, playlistActionStatus = null) }
+            runCatching { apiClient.getPlaylists(session) }
+                .onSuccess { list ->
+                    _uiState.update { it.copy(isLoadingPlaylists = false, playlists = list) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingPlaylists = false,
+                            playlistActionStatus = "Chyba načítání playlistů: ${err.message ?: err}"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun addItemToPlaylist(playlist: EmbyItem, itemId: String) {
+        val session = _uiState.value.session ?: return
+        scope.launch {
+            _uiState.update { it.copy(playlistActionStatus = null) }
+            runCatching { apiClient.addItemToPlaylist(session, playlist.id, itemId) }
+                .onSuccess {
+                    _uiState.update { it.copy(playlistActionStatus = "Přidáno do playlistu „${playlist.name}“.") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(playlistActionStatus = "Chyba: ${err.message ?: err}") }
+                }
+        }
+    }
+
+    fun createPlaylistAndAdd(name: String, itemId: String) {
+        val session = _uiState.value.session ?: return
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            _uiState.update { it.copy(playlistActionStatus = "Chyba: Zadej název playlistu.") }
+            return
+        }
+        scope.launch {
+            _uiState.update { it.copy(isLoadingPlaylists = true, playlistActionStatus = null) }
+            runCatching {
+                apiClient.createPlaylist(session, cleanName, itemId)
+                apiClient.getPlaylists(session)
+            }.onSuccess { refreshed ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingPlaylists = false,
+                        playlists = refreshed,
+                        playlistActionStatus = "Vytvořen playlist „$cleanName“ a položka přidána."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingPlaylists = false,
+                        playlistActionStatus = "Chyba: ${err.message ?: err}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun playLocalTrailer(itemId: String) {
+        val session = _uiState.value.session ?: return
+        scope.launch {
+            runCatching { apiClient.getLocalTrailers(session, itemId) }
+                .onSuccess { trailers ->
+                    val first = trailers.firstOrNull()
+                    if (first != null) {
+                        playItem(first, resumeFromSaved = false)
+                    } else {
+                        _uiState.update { it.copy(errorBanner = "Lokální trailer nebyl na serveru nalezen.") }
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(errorBanner = "Chyba načítání traileru: ${err.message ?: err}") }
+                }
+        }
+    }
+
+    fun applyImportedAiConfig(bundle: cz.embyplayer.model.SharedConfigBundle) {
+        val current = _uiState.value.aiSettings
+        val hasAi = !bundle.aiApiKey.isNullOrBlank() || !bundle.aiApiBaseUrl.isNullOrBlank()
+        if (!hasAi && bundle.aiEnabled == null) return
+        val next = current.copy(
+            enabled = bundle.aiEnabled ?: current.enabled,
+            providerPreset = bundle.aiProviderPreset ?: current.providerPreset,
+            apiBaseUrl = bundle.aiApiBaseUrl ?: current.apiBaseUrl,
+            modelName = bundle.aiModelName ?: current.modelName,
+            apiKey = bundle.aiApiKey ?: current.apiKey
+        )
+        updateAiSettings(next)
     }
 
     fun toggleWatched(item: EmbyItem) {

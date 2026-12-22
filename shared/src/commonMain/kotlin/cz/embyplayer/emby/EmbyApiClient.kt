@@ -244,6 +244,44 @@ class EmbyApiClient {
         }
     }
 
+    suspend fun getLocalTrailers(session: ServerSession, itemId: String): List<EmbyItem> {
+        return client.get("${session.serverUrl}/Users/${session.userId}/Items/$itemId/LocalTrailers") {
+            applySessionHeaders(session)
+            parameter("Fields", DEFAULT_ITEM_FIELDS)
+        }.body()
+    }
+
+    suspend fun getPlaylists(session: ServerSession): List<EmbyItem> {
+        val response: EmbyItemsResponse = client.get("${session.serverUrl}/Users/${session.userId}/Items") {
+            applySessionHeaders(session)
+            parameter("Recursive", true)
+            parameter("IncludeItemTypes", "Playlist")
+            parameter("SortBy", "SortName")
+            parameter("SortOrder", "Ascending")
+            parameter("Limit", 100)
+        }.body()
+        return response.items
+    }
+
+    suspend fun addItemToPlaylist(session: ServerSession, playlistId: String, itemId: String) {
+        client.post("${session.serverUrl}/Playlists/$playlistId/Items") {
+            applySessionHeaders(session)
+            parameter("Ids", itemId)
+            parameter("UserId", session.userId)
+        }
+    }
+
+    suspend fun createPlaylist(session: ServerSession, name: String, itemId: String): String {
+        val response: Map<String, kotlinx.serialization.json.JsonElement> =
+            client.post("${session.serverUrl}/Playlists") {
+                applySessionHeaders(session)
+                parameter("Name", name.trim())
+                parameter("Ids", itemId)
+                parameter("UserId", session.userId)
+            }.body()
+        return response["Id"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()
+    }
+
     suspend fun getLibraries(session: ServerSession): List<EmbyItem> {
         val response: EmbyItemsResponse = client.get("${session.serverUrl}/Users/${session.userId}/Views") {
             applySessionHeaders(session)
@@ -775,7 +813,7 @@ class EmbyApiClient {
         private const val LIST_ITEM_FIELDS =
             "Overview,OriginalTitle,Taglines,Genres,Tags,MediaSources,ParentId,SeriesId,SeasonId,PrimaryImageAspectRatio,UserData,DateCreated,PremiereDate,ChildCount,RecursiveItemCount"
         private const val DEFAULT_ITEM_FIELDS =
-            "Overview,OriginalTitle,Taglines,Genres,Tags,MediaSources,People,Chapters,ParentId,SeriesId,SeasonId,PrimaryImageAspectRatio,UserData,DateCreated,PremiereDate,ChildCount,RecursiveItemCount"
+            "Overview,OriginalTitle,Taglines,Genres,Tags,MediaSources,People,Chapters,ParentId,SeriesId,SeasonId,PrimaryImageAspectRatio,UserData,DateCreated,PremiereDate,ChildCount,RecursiveItemCount,LocalTrailerCount,RemoteTrailers"
         const val AI_CATALOG_FIELDS =
             "Overview,OriginalTitle,Taglines,Genres,Tags,People,ParentId,SeriesId,PrimaryImageAspectRatio,UserData,DateCreated,PremiereDate"
     }

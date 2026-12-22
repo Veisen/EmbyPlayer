@@ -365,6 +365,7 @@ fun EmbyApp(
                             remoteAuthToken = token
                         )
                     },
+                    onApplyImportedAiConfig = viewModel::applyImportedAiConfig,
                     onRegisterRecoverFocus = { screenRecoverFocus = it }
                 )
                 return@Box
@@ -841,8 +842,15 @@ fun EmbyApp(
                                         isDownloadingSubtitleId = uiState.isDownloadingSubtitleId,
                                         subtitleSearchStatus = uiState.subtitleSearchStatus,
                                         subtitleSearchLanguage = uiState.subtitleSearchLanguage,
+                                        playlists = uiState.playlists,
+                                        isLoadingPlaylists = uiState.isLoadingPlaylists,
+                                        playlistActionStatus = uiState.playlistActionStatus,
                                         onSearchRemoteSubtitles = viewModel::searchRemoteSubtitles,
                                         onDownloadRemoteSubtitle = viewModel::downloadRemoteSubtitle,
+                                        onLoadPlaylists = viewModel::loadPlaylists,
+                                        onAddToPlaylist = viewModel::addItemToPlaylist,
+                                        onCreatePlaylistAndAdd = viewModel::createPlaylistAndAdd,
+                                        onPlayLocalTrailer = viewModel::playLocalTrailer,
                                         onSelectSeason = viewModel::selectSeason,
                                         onSelectMediaSource = viewModel::selectMediaSource,
                                         onSelectAudioStream = viewModel::selectDetailAudioStream,
@@ -892,6 +900,7 @@ fun EmbyApp(
                                         onUpdateConnectionConfig = viewModel::updateConnectionConfig,
                                         onSwitchConnectionEndpoint = viewModel::switchConnectionEndpoint,
                                         onTestRemoteConnection = viewModel::testRemoteConnection,
+                                        onApplyImportedAiConfig = viewModel::applyImportedAiConfig,
                                         onRequestParentalPin = viewModel::requestParentalPin,
                                         onRefreshCapabilities = viewModel.playerController::refreshAudioCapabilities,
                                         onClearCache = viewModel::clearLibraryCache,

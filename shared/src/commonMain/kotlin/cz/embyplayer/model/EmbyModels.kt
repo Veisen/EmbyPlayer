@@ -76,7 +76,9 @@ data class EmbyItem(
     @SerialName("People") val people: List<EmbyPerson> = emptyList(),
     @SerialName("Chapters") val chapters: List<EmbyChapterInfo> = emptyList(),
     @SerialName("AlbumArtist") val albumArtist: String? = null,
-    @SerialName("Artists") val artists: List<String> = emptyList()
+    @SerialName("Artists") val artists: List<String> = emptyList(),
+    @SerialName("LocalTrailerCount") val localTrailerCount: Int? = null,
+    @SerialName("RemoteTrailers") val remoteTrailers: List<EmbyRemoteTrailer> = emptyList()
 ) {
     val durationMs: Long get() = (runTimeTicks ?: 0L) / 10_000L
     val resumePositionMs: Long get() = (userData?.playbackPositionTicks ?: 0L) / 10_000L
@@ -165,6 +167,13 @@ data class EmbyUserData(
     @SerialName("Played") val played: Boolean = false,
     @SerialName("IsFavorite") val isFavorite: Boolean = false,
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null
+)
+
+@Immutable
+@Serializable
+data class EmbyRemoteTrailer(
+    @SerialName("Url") val url: String = "",
+    @SerialName("Name") val name: String? = null
 )
 
 @Immutable

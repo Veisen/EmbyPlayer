@@ -70,8 +70,10 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cz.embyplayer.emby.DiscoveredEmbyServer
 import cz.embyplayer.emby.generateSecureRemoteToken
+import cz.embyplayer.model.ConfigTransfer
 import cz.embyplayer.model.EmbyUser
 import cz.embyplayer.model.ServerSession
+import cz.embyplayer.model.SharedConfigBundle
 
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalLayoutApi::class)
@@ -93,6 +95,7 @@ fun LoginScreen(
     onRemoveSavedSession: (ServerSession) -> Unit,
     onTestServer: (localUrl: String, remoteUrl: String, headerName: String, token: String) -> Unit,
     onLogin: (localUrl: String, user: String, pass: String, remoteUrl: String, headerName: String, token: String) -> Unit,
+    onApplyImportedAiConfig: (SharedConfigBundle) -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
@@ -484,6 +487,42 @@ fun LoginScreen(
                                 text = copiedNotice!!,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = EstuaryColors.Success
+                            )
+                        }
+                        var importInput by remember { mutableStateOf("") }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            EstuaryTextInput(
+                                value = importInput,
+                                onValueChange = { importInput = it },
+                                label = "Import konfigu (EMBYCFG:...)",
+                                placeholder = "Vlož kód z telefonu/PC",
+                                colors = fieldColors,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EstuaryActionButton(
+                                text = "Import",
+                                isPrimary = false,
+                                onClick = {
+                                    val parsed = ConfigTransfer.decode(importInput)
+                                    if (parsed != null) {
+                                        if (parsed.localServerUrl.isNotBlank()) {
+                                            hasUserEditedUrl = true
+                                            serverUrl = parsed.localServerUrl
+                                        }
+                                        if (parsed.remoteServerUrl.isNotBlank()) remoteServerUrl = parsed.remoteServerUrl
+                                        if (parsed.remoteAuthHeaderName.isNotBlank()) remoteAuthHeaderName = parsed.remoteAuthHeaderName
+                                        if (parsed.remoteAuthToken.isNotBlank()) remoteAuthToken = parsed.remoteAuthToken
+                                        onApplyImportedAiConfig(parsed)
+                                        importInput = ""
+                                        copiedNotice = "Konfigurace importována."
+                                    } else {
+                                        copiedNotice = "Neplatný kód (musí začínat EMBYCFG:)."
+                                    }
+                                }
                             )
                         }
                         Text(

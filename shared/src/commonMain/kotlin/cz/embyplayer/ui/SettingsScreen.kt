@@ -52,10 +52,12 @@ import cz.embyplayer.model.AiAssistantSettings
 import cz.embyplayer.model.AiProviderPreset
 import cz.embyplayer.model.AudioCodec
 import cz.embyplayer.model.AudioPassthroughSettings
+import cz.embyplayer.model.ConfigTransfer
 import cz.embyplayer.model.DetectedAudioCapabilities
 import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.ServerSession
+import cz.embyplayer.model.SharedConfigBundle
 import cz.embyplayer.storage.CacheStats
 
 private data class BitrateOption(val mbps: Int, val label: String)
@@ -125,6 +127,7 @@ fun SettingsScreen(
     onUpdateConnectionConfig: (localUrl: String, remoteUrl: String, headerName: String, token: String) -> Unit = { _, _, _, _ -> },
     onSwitchConnectionEndpoint: (useRemote: Boolean) -> Unit = {},
     onTestRemoteConnection: (remoteUrl: String, headerName: String, token: String) -> Unit = { _, _, _ -> },
+    onApplyImportedAiConfig: (SharedConfigBundle) -> Unit = {},
     onRequestParentalPin: (title: String, onUnlocked: () -> Unit) -> Unit = { _, action -> action() },
     onRefreshCapabilities: () -> Unit,
     onClearCache: () -> Unit,
@@ -871,6 +874,68 @@ fun SettingsScreen(
                     text = copiedNotice!!,
                     style = MaterialTheme.typography.labelSmall,
                     color = EstuaryColors.Success
+                )
+            }
+
+            // Export / Import config bundle for fast TV setup
+            var importBundleInput by remember { mutableStateOf("") }
+            var includeAiInExport by remember { mutableStateOf(false) }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EstuaryActionButton(
+                    text = "Exportovat konfig (pro TV)",
+                    isPrimary = false,
+                    onClick = {
+                        val code = ConfigTransfer.encode(
+                            localServerUrl = localUrl,
+                            remoteServerUrl = remoteUrl,
+                            remoteAuthHeaderName = headerName,
+                            remoteAuthToken = token,
+                            aiSettings = if (includeAiInExport) aiSettings else null
+                        )
+                        clipboard.setText(AnnotatedString(code))
+                        copiedNotice = "Konfigurační kód (EMBYCFG:…) zkopírován do schránky."
+                    },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
+                )
+                EstuaryFilterChip(
+                    selected = includeAiInExport,
+                    onClick = { includeAiInExport = !includeAiInExport },
+                    label = if (includeAiInExport) "Včetně AI klíče ✓" else "Přibalit AI klíč"
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                EstuaryTextInput(
+                    value = importBundleInput,
+                    onValueChange = { importBundleInput = it },
+                    label = "Importovat konfig (EMBYCFG:...)",
+                    placeholder = "Vlož kód z jiného zařízení",
+                    colors = connFieldColors,
+                    modifier = Modifier.weight(1f)
+                )
+                EstuaryActionButton(
+                    text = "Import",
+                    isPrimary = false,
+                    onClick = {
+                        val parsed = ConfigTransfer.decode(importBundleInput)
+                        if (parsed != null) {
+                            if (parsed.localServerUrl.isNotBlank()) localUrl = parsed.localServerUrl
+                            if (parsed.remoteServerUrl.isNotBlank()) remoteUrl = parsed.remoteServerUrl
+                            if (parsed.remoteAuthHeaderName.isNotBlank()) headerName = parsed.remoteAuthHeaderName
+                            if (parsed.remoteAuthToken.isNotBlank()) token = parsed.remoteAuthToken
+                            onApplyImportedAiConfig(parsed)
+                            importBundleInput = ""
+                            copiedNotice = "Konfigurace načtena – nezapomeň kliknout na Uložit připojení."
+                        } else {
+                            copiedNotice = "Neplatný kód (musí začínat EMBYCFG:)."
+                        }
+                    }
                 )
             }
 

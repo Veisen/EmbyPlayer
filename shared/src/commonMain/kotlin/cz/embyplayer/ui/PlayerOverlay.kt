@@ -190,6 +190,30 @@ fun EstuaryPlayerScreen(
     var autoSkippedIntroForItemId by remember(item?.id) { mutableStateOf<String?>(null) }
     var upNextDismissedForItemId by remember(item?.id) { mutableStateOf<String?>(null) }
     var upNextTriggeredForItemId by remember(item?.id) { mutableStateOf<String?>(null) }
+    // Sleep timer: -1 = end of video, 0 = off, >0 = remaining seconds
+    var sleepTimerRemainingSec by remember { mutableIntStateOf(0) }
+    LaunchedEffect(sleepTimerRemainingSec, playerState.isActive) {
+        if (!playerState.isActive) {
+            sleepTimerRemainingSec = 0
+            return@LaunchedEffect
+        }
+        if (sleepTimerRemainingSec > 0) {
+            delay(1000)
+            if (sleepTimerRemainingSec == 1) {
+                sleepTimerRemainingSec = 0
+                onStop()
+            } else {
+                sleepTimerRemainingSec -= 1
+            }
+        }
+    }
+    LaunchedEffect(sleepTimerRemainingSec, playerState.positionMs, durationMs, item?.id) {
+        if (sleepTimerRemainingSec == -1 && durationMs > 10_000L && playerState.positionMs >= durationMs - 2_000L) {
+            sleepTimerRemainingSec = 0
+            upNextDismissedForItemId = item?.id
+            onStop()
+        }
+    }
     var draggingFraction by remember { mutableStateOf<Float?>(null) }
     val progress = (playerState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     val displayedFraction = draggingFraction ?: progress
@@ -759,6 +783,21 @@ fun EstuaryPlayerScreen(
                                 Text(
                                     text = "PASSTHROUGH",
                                     color = EstuaryColors.AccentBright,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                            if (sleepTimerRemainingSec != 0) {
+                                val sleepLabel = if (sleepTimerRemainingSec == -1) {
+                                    "Spánek: konec"
+                                } else {
+                                    val mins = (sleepTimerRemainingSec + 59) / 60
+                                    "Spánek: ${mins}m"
+                                }
+                                Text(
+                                    text = "• $sleepLabel",
+                                    color = EstuaryColors.Gold,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
@@ -1423,6 +1462,8 @@ fun EstuaryPlayerScreen(
                     showSyncDialog = true
                 },
                 onSetPlaybackSpeed = onSetPlaybackSpeed,
+                sleepTimerRemainingSec = sleepTimerRemainingSec,
+                onSetSleepTimerSec = { sleepTimerRemainingSec = it },
                 onPlayNext = {
                     showToolsDialog = false
                     onPlayNext()
@@ -1697,6 +1738,8 @@ private fun PlayerToolsOverlay(
     onOpenSubtitles: () -> Unit,
     onOpenSync: () -> Unit,
     onSetPlaybackSpeed: (Float) -> Unit,
+    sleepTimerRemainingSec: Int,
+    onSetSleepTimerSec: (Int) -> Unit,
     onPlayNext: () -> Unit,
     onVoiceSearch: () -> Unit,
     onDismiss: () -> Unit
@@ -1783,6 +1826,38 @@ private fun PlayerToolsOverlay(
                         EstuaryFilterChip(
                             selected = kotlin.math.abs(playerState.playbackSpeed - speed) < 0.01f,
                             onClick = { onSetPlaybackSpeed(speed) },
+                            label = label
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Spánkový časovač",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EstuaryColors.TextSecondary
+                )
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        0 to "Vypnuto",
+                        15 * 60 to "15 min",
+                        30 * 60 to "30 min",
+                        45 * 60 to "45 min",
+                        60 * 60 to "60 min",
+                        -1 to "Konec videa"
+                    ).forEach { (sec, label) ->
+                        val isSelected = when {
+                            sec == 0 -> sleepTimerRemainingSec == 0
+                            sec == -1 -> sleepTimerRemainingSec == -1
+                            else -> sleepTimerRemainingSec in (sec - 60)..sec
+                        }
+                        EstuaryFilterChip(
+                            selected = isSelected,
+                            onClick = { onSetSleepTimerSec(sec) },
                             label = label
                         )
                     }

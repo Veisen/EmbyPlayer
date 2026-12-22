@@ -27,10 +27,12 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,6 +53,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,8 +83,15 @@ fun DetailScreen(
     isDownloadingSubtitleId: String? = null,
     subtitleSearchStatus: String? = null,
     subtitleSearchLanguage: String = "ces",
+    playlists: List<EmbyItem> = emptyList(),
+    isLoadingPlaylists: Boolean = false,
+    playlistActionStatus: String? = null,
     onSearchRemoteSubtitles: (itemId: String, language: String) -> Unit = { _, _ -> },
     onDownloadRemoteSubtitle: (itemId: String, subtitleId: String) -> Unit = { _, _ -> },
+    onLoadPlaylists: () -> Unit = {},
+    onAddToPlaylist: (playlist: EmbyItem, itemId: String) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (name: String, itemId: String) -> Unit = { _, _ -> },
+    onPlayLocalTrailer: (itemId: String) -> Unit = {},
     onSelectSeason: (String, String) -> Unit,
     onSelectMediaSource: (String) -> Unit,
     onSelectAudioStream: (Int) -> Unit,
@@ -92,6 +102,9 @@ fun DetailScreen(
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     var showSubtitleSearch by remember(item?.id) { mutableStateOf(false) }
+    var showPlaylistPanel by remember(item?.id) { mutableStateOf(false) }
+    var newPlaylistName by remember(item?.id) { mutableStateOf("") }
+    val uriHandler = LocalUriHandler.current
     if (isLoading || item == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = EstuaryColors.AccentBright)
@@ -263,6 +276,106 @@ fun DetailScreen(
                                 )
                             }
                         )
+
+                        val hasLocalTrailer = (item.localTrailerCount ?: 0) > 0
+                        val remoteTrailerUrl = item.remoteTrailers.firstOrNull { it.url.isNotBlank() }?.url
+                        if (hasLocalTrailer || !remoteTrailerUrl.isNullOrBlank()) {
+                            EstuaryActionButton(
+                                text = "Trailer",
+                                isPrimary = false,
+                                onClick = {
+                                    if (hasLocalTrailer) {
+                                        onPlayLocalTrailer(item.id)
+                                    } else if (!remoteTrailerUrl.isNullOrBlank()) {
+                                        runCatching { uriHandler.openUri(remoteTrailerUrl) }
+                                    }
+                                },
+                                leadingIcon = { Icon(Icons.Default.Theaters, contentDescription = null) }
+                            )
+                        }
+
+                        if (item.type != "Playlist") {
+                            EstuaryActionButton(
+                                text = if (showPlaylistPanel) "Skrýt playlisty" else "+ Playlist",
+                                isPrimary = false,
+                                onClick = {
+                                    val next = !showPlaylistPanel
+                                    showPlaylistPanel = next
+                                    if (next && playlists.isEmpty() && !isLoadingPlaylists) {
+                                        onLoadPlaylists()
+                                    }
+                                },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null) }
+                            )
+                        }
+                    }
+
+                    if (showPlaylistPanel) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(EstuaryColors.SurfaceElevated.copy(alpha = 0.7f))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Přidat do playlistu",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EstuaryColors.TextPrimary
+                            )
+                            if (isLoadingPlaylists) {
+                                Text("Načítám playlisty…", style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
+                            } else if (playlists.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    playlists.forEach { pl ->
+                                        EstuaryFilterChip(
+                                            selected = false,
+                                            onClick = { onAddToPlaylist(pl, item.id) },
+                                            label = pl.name
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = "Zatím nemáš žádné playlisty — vytvoř nový níže.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EstuaryColors.TextSecondary
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                EstuaryTextInput(
+                                    value = newPlaylistName,
+                                    onValueChange = { newPlaylistName = it },
+                                    label = "Nový playlist",
+                                    placeholder = "např. Na víkend",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                EstuaryActionButton(
+                                    text = "Vytvořit",
+                                    isPrimary = true,
+                                    onClick = {
+                                        onCreatePlaylistAndAdd(newPlaylistName, item.id)
+                                        newPlaylistName = ""
+                                    }
+                                )
+                            }
+                            if (!playlistActionStatus.isNullOrBlank()) {
+                                Text(
+                                    text = playlistActionStatus,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (playlistActionStatus.startsWith("Chyba")) EstuaryColors.Error else EstuaryColors.Success
+                                )
+                            }
+                        }
                     }
                 }
             }
