@@ -37,9 +37,17 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "EmbyPlayer"
             packageVersion = "1.0.0"
+            includeAllModules = true
 
             macOS {
+                bundleID = "cz.embyplayer.desktop"
                 iconFile.set(project.file("icons/embyplayer.icns"))
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSMicrophoneUsageDescription</key>
+                        <string>EmbyPlayer používá mikrofon pro hlasové vyhledávání.</string>
+                    """.trimIndent()
+                }
             }
             windows {
                 iconFile.set(project.file("icons/embyplayer.ico"))

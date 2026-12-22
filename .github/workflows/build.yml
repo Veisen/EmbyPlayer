@@ -175,10 +175,20 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build macOS DMG package
+      - name: Build and ad-hoc sign macOS DMG package
         run: |
           chmod +x gradlew
-          ./gradlew :desktopApp:packageDmg --no-daemon --stacktrace
+          ./gradlew :desktopApp:createDistributable --no-daemon --stacktrace
+          APP_PATH="desktopApp/build/compose/binaries/main/app/EmbyPlayer.app"
+          codesign --force --deep --sign - "$APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          STAGE_DIR="$RUNNER_TEMP/dmg-stage"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR" "desktopApp/build/compose/binaries/main/dmg"
+          cp -R "$APP_PATH" "$STAGE_DIR/"
+          ln -s /Applications "$STAGE_DIR/Applications"
+          hdiutil create -volname "EmbyPlayer" -srcfolder "$STAGE_DIR" -ov -format UDZO \
+            "desktopApp/build/compose/binaries/main/dmg/EmbyPlayer-1.0.0.dmg"
 
       - name: Upload macOS DMG artifact
         uses: actions/upload-artifact@v4
