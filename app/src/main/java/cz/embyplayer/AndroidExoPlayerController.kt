@@ -100,7 +100,10 @@ class AndroidExoPlayerController(
         return context.packageManager.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)
     }
 
-    private fun ensurePlayer(audioSettings: AudioPassthroughSettings): ExoPlayer {
+    private fun ensurePlayer(
+        audioSettings: AudioPassthroughSettings,
+        httpHeaders: Map<String, String> = emptyMap()
+    ): ExoPlayer {
         val existing = rawExoPlayer
         if (existing != null) return existing
 
@@ -127,6 +130,11 @@ class AndroidExoPlayerController(
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(25_000)
             .setAllowCrossProtocolRedirects(true)
+            .apply {
+                if (httpHeaders.isNotEmpty()) {
+                    setDefaultRequestProperties(httpHeaders)
+                }
+            }
 
         val resilientLoadErrorPolicy = object : DefaultLoadErrorHandlingPolicy(8) {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
@@ -314,7 +322,7 @@ class AndroidExoPlayerController(
         currentAudioSettings = audioSettings
         // Recreate sink if passthrough configuration changed
         releasePlayer()
-        val exo = ensurePlayer(audioSettings)
+        val exo = ensurePlayer(audioSettings, session.cloudflareAccessHeaders())
 
         val startMs = (resolved.item.userData?.playbackPositionTicks ?: 0L) / 10_000L
         val subtitleConfigs = resolved.externalSubtitles.map { sub ->

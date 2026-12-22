@@ -81,8 +81,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.setSingletonImageLoaderFactory
+import coil3.network.ktor3.KtorNetworkFetcherFactory
+import cz.embyplayer.emby.CloudflareAccessHeaderStore
 import cz.embyplayer.emby.EmbyApiClient
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.plugin
+import io.ktor.client.request.header
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.model.ServerSession
@@ -104,6 +112,21 @@ fun EmbyApp(
     onFocusEnvironment: (FocusManager, InputModeManager) -> Unit = { _, _ -> },
     onRegisterDirectionalHandler: ((FocusDirection) -> Boolean) -> Unit = {}
 ) {
+    setSingletonImageLoaderFactory { context ->
+        val imageHttpClient = HttpClient().apply {
+            plugin(HttpSend).intercept { request ->
+                val cfHeaders = CloudflareAccessHeaderStore.headersForUrl(request.url.buildString())
+                cfHeaders.forEach { (k, v) -> request.header(k, v) }
+                execute(request)
+            }
+        }
+        ImageLoader.Builder(context)
+            .components {
+                add(KtorNetworkFetcherFactory(httpClient = { imageHttpClient }))
+            }
+            .build()
+    }
+
     val uiState by viewModel.uiState.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
     val detectedCaps by viewModel.detectedAudioCapabilities.collectAsState()
@@ -311,11 +334,17 @@ fun EmbyApp(
                     savedSessions = uiState.savedSessions,
                     userImageUrlProvider = viewModel.apiClient::userImageUrl,
                     onDiscoverServers = viewModel::discoverServers,
-                    onLoadPublicUsers = { url -> viewModel.loadPublicUsers(url, silentIfError = false) },
+                    onLoadPublicUsers = { url, cfId, cfSecret ->
+                        viewModel.loadPublicUsers(url, silentIfError = false, cfAccessClientId = cfId, cfAccessClientSecret = cfSecret)
+                    },
                     onSwitchSession = viewModel::switchSession,
                     onRemoveSavedSession = viewModel::removeSavedSession,
-                    onTestServer = viewModel::testServer,
-                    onLogin = viewModel::login,
+                    onTestServer = { url, cfId, cfSecret ->
+                        viewModel.testServer(url, cfAccessClientId = cfId, cfAccessClientSecret = cfSecret)
+                    },
+                    onLogin = { url, user, pass, cfId, cfSecret ->
+                        viewModel.login(url, user, pass, cfAccessClientId = cfId, cfAccessClientSecret = cfSecret)
+                    },
                     onRegisterRecoverFocus = { screenRecoverFocus = it }
                 )
                 return@Box

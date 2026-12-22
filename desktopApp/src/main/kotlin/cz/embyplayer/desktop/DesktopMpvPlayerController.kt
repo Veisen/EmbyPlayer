@@ -146,6 +146,9 @@ class DesktopMpvPlayerController : PlayerController {
             if (passthroughList.isNotEmpty()) {
                 add("--audio-spdif=${passthroughList.joinToString(",")}")
             }
+            session.cloudflareAccessHeaders().forEach { (key, value) ->
+                add("--http-header-fields-append=$key: $value")
+            }
             resolved.externalSubtitles.forEach { sub ->
                 add("--sub-file=${sub.url}")
             }

@@ -1,6 +1,7 @@
 package cz.embyplayer.state
 
 import androidx.compose.runtime.Immutable
+import cz.embyplayer.emby.CloudflareAccessHeaderStore
 import cz.embyplayer.emby.DiscoveredEmbyServer
 import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.emby.discoverLocalEmbyServers
@@ -285,8 +286,14 @@ class EmbyAppViewModel(
                 )
             }
             if (savedSession != null) {
+                CloudflareAccessHeaderStore.update(
+                    savedSession.serverUrl,
+                    savedSession.cfAccessClientId,
+                    savedSession.cfAccessClientSecret
+                )
                 loadHome()
             } else {
+                CloudflareAccessHeaderStore.clear()
                 discoverServers()
             }
         }
@@ -547,10 +554,16 @@ class EmbyAppViewModel(
         }
     }
 
-    fun loadPublicUsers(serverUrl: String, silentIfError: Boolean = false) {
+    fun loadPublicUsers(
+        serverUrl: String,
+        silentIfError: Boolean = false,
+        cfAccessClientId: String = "",
+        cfAccessClientSecret: String = ""
+    ) {
         val trimmed = serverUrl.trim()
         if (trimmed.isBlank()) return
         val normalized = apiClient.normalizeServerUrl(trimmed)
+        CloudflareAccessHeaderStore.update(normalized, cfAccessClientId, cfAccessClientSecret)
         scope.launch {
             _uiState.update {
                 it.copy(
@@ -558,8 +571,12 @@ class EmbyAppViewModel(
                     loginError = if (silentIfError) it.loginError else null
                 )
             }
-            val infoResult = runCatching { apiClient.testServer(normalized) }
-            val usersResult = runCatching { apiClient.getPublicUsers(normalized) }
+            val infoResult = runCatching {
+                apiClient.testServer(normalized, cfAccessClientId, cfAccessClientSecret)
+            }
+            val usersResult = runCatching {
+                apiClient.getPublicUsers(normalized, cfAccessClientId, cfAccessClientSecret)
+            }
 
             val info = infoResult.getOrNull()
             val users = usersResult.getOrNull()
@@ -593,19 +610,42 @@ class EmbyAppViewModel(
         }
     }
 
-    fun testServer(url: String) {
-        loadPublicUsers(url, silentIfError = false)
+    fun testServer(
+        url: String,
+        cfAccessClientId: String = "",
+        cfAccessClientSecret: String = ""
+    ) {
+        loadPublicUsers(
+            serverUrl = url,
+            silentIfError = false,
+            cfAccessClientId = cfAccessClientId,
+            cfAccessClientSecret = cfAccessClientSecret
+        )
     }
 
-    fun login(serverUrl: String, username: String, password: String) {
+    fun login(
+        serverUrl: String,
+        username: String,
+        password: String,
+        cfAccessClientId: String = "",
+        cfAccessClientSecret: String = ""
+    ) {
         if (serverUrl.isBlank() || username.isBlank()) {
             _uiState.update { it.copy(loginError = "Zadej adresu serveru a vyber nebo zadej uživatele.") }
             return
         }
+        val normalized = apiClient.normalizeServerUrl(serverUrl)
+        CloudflareAccessHeaderStore.update(normalized, cfAccessClientId, cfAccessClientSecret)
         scope.launch {
             _uiState.update { it.copy(isLoggingIn = true, loginError = null) }
             runCatching {
-                val session = apiClient.authenticate(serverUrl, username, password)
+                val session = apiClient.authenticate(
+                    rawUrl = normalized,
+                    username = username,
+                    password = password,
+                    cfAccessClientId = cfAccessClientId,
+                    cfAccessClientSecret = cfAccessClientSecret
+                )
                 activateSession(session)
             }.onFailure { err ->
                 _uiState.update {
@@ -645,6 +685,11 @@ class EmbyAppViewModel(
     }
 
     private suspend fun activateSession(session: ServerSession) {
+        CloudflareAccessHeaderStore.update(
+            session.serverUrl,
+            session.cfAccessClientId,
+            session.cfAccessClientSecret
+        )
         storage.saveSession(session)
         val updatedSaved = (listOf(session) + _uiState.value.savedSessions)
             .distinctBy { "${it.serverUrl}|${it.userId}" }
@@ -665,6 +710,7 @@ class EmbyAppViewModel(
     fun logout() {
         scope.launch {
             playerController.stop()
+            CloudflareAccessHeaderStore.clear()
             storage.saveSession(null)
             _uiState.update {
                 EmbyAppUiState(

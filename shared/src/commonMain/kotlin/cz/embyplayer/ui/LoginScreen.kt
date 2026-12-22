@@ -26,10 +26,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -83,11 +86,11 @@ fun LoginScreen(
     savedSessions: List<ServerSession>,
     userImageUrlProvider: (String, EmbyUser) -> String?,
     onDiscoverServers: () -> Unit,
-    onLoadPublicUsers: (String) -> Unit,
+    onLoadPublicUsers: (String, String, String) -> Unit,
     onSwitchSession: (ServerSession) -> Unit,
     onRemoveSavedSession: (ServerSession) -> Unit,
-    onTestServer: (String) -> Unit,
-    onLogin: (String, String, String) -> Unit,
+    onTestServer: (String, String, String) -> Unit,
+    onLogin: (String, String, String, String, String) -> Unit,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     var serverUrl by remember {
@@ -97,6 +100,10 @@ fun LoginScreen(
                 ?: "http://192.168.1.100:8096"
         )
     }
+    val initialCfSession = remember(savedSessions) { savedSessions.firstOrNull { it.hasCloudflareAccess() } }
+    var cfAccessClientId by remember { mutableStateOf(initialCfSession?.cfAccessClientId ?: "") }
+    var cfAccessClientSecret by remember { mutableStateOf(initialCfSession?.cfAccessClientSecret ?: "") }
+    var showCloudflareFields by remember { mutableStateOf(initialCfSession != null) }
     var hasUserEditedUrl by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -212,7 +219,7 @@ fun LoginScreen(
                                             color = EstuaryColors.TextPrimary
                                         )
                                         Text(
-                                            text = saved.serverUrl,
+                                            text = if (saved.hasCloudflareAccess()) "${saved.serverUrl} • CF Access" else saved.serverUrl,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = EstuaryColors.TextSecondary
                                         )
@@ -278,7 +285,7 @@ fun LoginScreen(
                                     .clickable {
                                         hasUserEditedUrl = true
                                         serverUrl = srv.address
-                                        onLoadPublicUsers(srv.address)
+                                        onLoadPublicUsers(srv.address, cfAccessClientId.trim(), cfAccessClientSecret.trim())
                                     }
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -309,17 +316,96 @@ fun LoginScreen(
                         hasUserEditedUrl = true
                         serverUrl = it
                     },
-                    label = "Adresa Emby serveru (vč. portu)",
+                    label = "Adresa Emby serveru (vč. portu nebo https://...)",
                     placeholder = "http://192.168.1.100:8096",
                     confirmLabel = "Hotovo",
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
-                        onDone = { onLoadPublicUsers(serverUrl) }
+                        onDone = { onLoadPublicUsers(serverUrl, cfAccessClientId.trim(), cfAccessClientSecret.trim()) }
                     ),
-                    onSubmitFromKeyboard = { onLoadPublicUsers(it) },
+                    onSubmitFromKeyboard = { onLoadPublicUsers(it, cfAccessClientId.trim(), cfAccessClientSecret.trim()) },
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                val cfActive = cfAccessClientId.isNotBlank() && cfAccessClientSecret.isNotBlank()
+                val cfToggleShape = RoundedCornerShape(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cfToggleShape)
+                        .background(EstuaryColors.SurfaceElevated.copy(alpha = 0.65f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(cfToggleShape)
+                            .estuaryFocusBorder(shape = cfToggleShape, scaleOnFocus = 1.01f)
+                            .clickable { showCloudflareFields = !showCloudflareFields }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = if (cfActive) EstuaryColors.Success else EstuaryColors.AccentBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Cloudflare Access (Service Token)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EstuaryColors.TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (cfActive) {
+                            Text(
+                                text = "Aktivní",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EstuaryColors.Success
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showCloudflareFields) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = EstuaryColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    if (showCloudflareFields) {
+                        EstuaryTextInput(
+                            value = cfAccessClientId,
+                            onValueChange = { cfAccessClientId = it },
+                            label = "CF-Access-Client-Id",
+                            placeholder = "xxxx.access",
+                            confirmLabel = "Hotovo",
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            onSubmitFromKeyboard = { },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        EstuaryTextInput(
+                            value = cfAccessClientSecret,
+                            onValueChange = { cfAccessClientSecret = it },
+                            label = "CF-Access-Client-Secret",
+                            isPassword = true,
+                            confirmLabel = "Hotovo",
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            onSubmitFromKeyboard = { },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "Token se posílá jen na adresu tohoto Emby serveru a ukládá se v profilu. Na desktopu při přímém streamu přes CF se použije mpv.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EstuaryColors.TextSecondary
+                        )
+                    }
+                }
 
                 // Public users list on the server
                 Row(
@@ -335,7 +421,11 @@ fun LoginScreen(
                     EstuaryActionButton(
                         text = if (isLoadingPublicUsers) "Načítám..." else "Načíst uživatele",
                         isPrimary = false,
-                        onClick = { if (!isLoadingPublicUsers) onLoadPublicUsers(serverUrl) },
+                        onClick = {
+                            if (!isLoadingPublicUsers) {
+                                onLoadPublicUsers(serverUrl, cfAccessClientId.trim(), cfAccessClientSecret.trim())
+                            }
+                        },
                         modifier = if (savedSessions.isEmpty()) Modifier.focusRequester(initialFocusRequester) else Modifier,
                         leadingIcon = if (isLoadingPublicUsers) {
                             { CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White) }
@@ -368,7 +458,7 @@ fun LoginScreen(
                                         password = ""
                                         if (!user.hasPassword) {
                                             if (!isLoggingIn) {
-                                                onLogin(serverUrl, user.name, "")
+                                                onLogin(serverUrl, user.name, "", cfAccessClientId.trim(), cfAccessClientSecret.trim())
                                             }
                                         } else {
                                             passwordFocusRequester.requestFocus()
@@ -465,14 +555,14 @@ fun LoginScreen(
                     keyboardActions = KeyboardActions(
                         onDone = {
                             if (!isLoggingIn) {
-                                onLogin(serverUrl, username.trim(), password)
+                                onLogin(serverUrl, username.trim(), password, cfAccessClientId.trim(), cfAccessClientSecret.trim())
                             }
                         }
                     ),
                     focusRequester = passwordFocusRequester,
                     onSubmitFromKeyboard = { pwd ->
                         if (!isLoggingIn) {
-                            onLogin(serverUrl, username.trim(), pwd)
+                            onLogin(serverUrl, username.trim(), pwd, cfAccessClientId.trim(), cfAccessClientSecret.trim())
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -503,7 +593,7 @@ fun LoginScreen(
                     EstuaryActionButton(
                         text = "Ověřit server",
                         isPrimary = false,
-                        onClick = { onTestServer(serverUrl) },
+                        onClick = { onTestServer(serverUrl, cfAccessClientId.trim(), cfAccessClientSecret.trim()) },
                         modifier = Modifier.weight(1f)
                     )
                     EstuaryActionButton(
@@ -511,7 +601,7 @@ fun LoginScreen(
                         isPrimary = true,
                         onClick = {
                             if (!isLoggingIn) {
-                                onLogin(serverUrl, username.trim(), password)
+                                onLogin(serverUrl, username.trim(), password, cfAccessClientId.trim(), cfAccessClientSecret.trim())
                             }
                         },
                         modifier = Modifier.weight(1f),

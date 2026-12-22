@@ -7,7 +7,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -29,13 +31,17 @@ class EmbyMediaLibraryService : MediaLibraryService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val apiClient = EmbyApiClient()
     private lateinit var storage: AndroidPreferencesStorage
+    private lateinit var httpDataSourceFactory: DefaultHttpDataSource.Factory
     private lateinit var player: ExoPlayer
     private var mediaLibrarySession: MediaLibrarySession? = null
 
     override fun onCreate() {
         super.onCreate()
         storage = AndroidPreferencesStorage(applicationContext)
+        httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
         player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -94,6 +100,7 @@ class EmbyMediaLibraryService : MediaLibraryService() {
             return serviceScope.future {
                 val embySession = storage.loadSession()
                     ?: return@future LibraryResult.ofItemList(ImmutableList.of(), params)
+                httpDataSourceFactory.setDefaultRequestProperties(embySession.cloudflareAccessHeaders())
 
                 val items: List<MediaItem> = runCatching {
                     when {

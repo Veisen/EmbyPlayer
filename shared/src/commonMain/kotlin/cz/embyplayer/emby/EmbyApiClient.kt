@@ -24,6 +24,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -96,14 +97,40 @@ class EmbyApiClient {
         return if (token.isNullOrBlank()) base else "$base, Token=\"$token\""
     }
 
-    suspend fun testServer(rawUrl: String): PublicSystemInfo {
-        val baseUrl = normalizeServerUrl(rawUrl)
-        return client.get("$baseUrl/System/Info/Public").body()
+    private fun HttpRequestBuilder.applyCloudflareHeaders(clientId: String, clientSecret: String) {
+        val id = clientId.trim()
+        val secret = clientSecret.trim()
+        if (id.isNotEmpty() && secret.isNotEmpty()) {
+            header(CloudflareAccessHeaderStore.HEADER_CLIENT_ID, id)
+            header(CloudflareAccessHeaderStore.HEADER_CLIENT_SECRET, secret)
+        }
     }
 
-    suspend fun getPublicUsers(rawUrl: String): List<EmbyUser> {
+    private fun HttpRequestBuilder.applySessionHeaders(session: ServerSession) {
+        header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+        applyCloudflareHeaders(session.cfAccessClientId, session.cfAccessClientSecret)
+    }
+
+    suspend fun testServer(
+        rawUrl: String,
+        cfAccessClientId: String = "",
+        cfAccessClientSecret: String = ""
+    ): PublicSystemInfo {
         val baseUrl = normalizeServerUrl(rawUrl)
-        return client.get("$baseUrl/Users/Public").body()
+        return client.get("$baseUrl/System/Info/Public") {
+            applyCloudflareHeaders(cfAccessClientId, cfAccessClientSecret)
+        }.body()
+    }
+
+    suspend fun getPublicUsers(
+        rawUrl: String,
+        cfAccessClientId: String = "",
+        cfAccessClientSecret: String = ""
+    ): List<EmbyUser> {
+        val baseUrl = normalizeServerUrl(rawUrl)
+        return client.get("$baseUrl/Users/Public") {
+            applyCloudflareHeaders(cfAccessClientId, cfAccessClientSecret)
+        }.body()
     }
 
     fun userImageUrl(rawServerUrl: String, user: EmbyUser, maxWidth: Int = 200): String? {
@@ -116,13 +143,18 @@ class EmbyApiClient {
         rawUrl: String,
         username: String,
         password: String,
-        existingDeviceId: String? = null
+        existingDeviceId: String? = null,
+        cfAccessClientId: String = "",
+        cfAccessClientSecret: String = ""
     ): ServerSession {
         val baseUrl = normalizeServerUrl(rawUrl)
         val deviceId = existingDeviceId ?: "embyplayer-${Random.nextInt(100_000, 999_999)}"
-        val systemInfo = runCatching { testServer(baseUrl) }.getOrNull()
+        val systemInfo = runCatching {
+            testServer(baseUrl, cfAccessClientId, cfAccessClientSecret)
+        }.getOrNull()
         val result: AuthenticationResult = client.post("$baseUrl/Users/AuthenticateByName") {
             header("X-Emby-Authorization", authHeader(deviceId))
+            applyCloudflareHeaders(cfAccessClientId, cfAccessClientSecret)
             contentType(ContentType.Application.Json)
             setBody(AuthenticateRequest(username = username, pw = password))
         }.body()
@@ -134,20 +166,22 @@ class EmbyApiClient {
             accessToken = result.accessToken,
             serverName = systemInfo?.serverName?.ifBlank { "Emby Server" } ?: "Emby Server",
             serverId = result.serverId.ifBlank { systemInfo?.id ?: "" },
-            deviceId = deviceId
+            deviceId = deviceId,
+            cfAccessClientId = cfAccessClientId.trim(),
+            cfAccessClientSecret = cfAccessClientSecret.trim()
         )
     }
 
     suspend fun getLibraries(session: ServerSession): List<EmbyItem> {
         val response: EmbyItemsResponse = client.get("${session.serverUrl}/Users/${session.userId}/Views") {
-            header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+            applySessionHeaders(session)
         }.body()
         return response.items
     }
 
     suspend fun getResumeItems(session: ServerSession, limit: Int = 16): List<EmbyItem> {
         val response: EmbyItemsResponse = client.get("${session.serverUrl}/Users/${session.userId}/Items/Resume") {
-            header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+            applySessionHeaders(session)
             parameter("Recursive", true)
             parameter("Fields", LIST_ITEM_FIELDS)
             parameter("MediaTypes", "Video")
@@ -158,7 +192,7 @@ class EmbyApiClient {
 
     suspend fun getNextUp(session: ServerSession, limit: Int = 16): List<EmbyItem> {
         val response: EmbyItemsResponse = client.get("${session.serverUrl}/Shows/NextUp") {
-            header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+            applySessionHeaders(session)
             parameter("UserId", session.userId)
             parameter("Fields", LIST_ITEM_FIELDS)
             parameter("Limit", limit)
@@ -168,7 +202,7 @@ class EmbyApiClient {
 
     suspend fun getLatestItems(session: ServerSession, parentId: String, limit: Int = 16): List<EmbyItem> {
         return client.get("${session.serverUrl}/Users/${session.userId}/Items/Latest") {
-            header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+            applySessionHeaders(session)
             parameter("ParentId", parentId)
             parameter("Fields", LIST_ITEM_FIELDS)
             parameter("Limit", limit)
@@ -190,7 +224,7 @@ class EmbyApiClient {
         fields: String = LIST_ITEM_FIELDS
     ): EmbyItemsResponse = withContext(Dispatchers.Default) {
         client.get("${session.serverUrl}/Users/${session.userId}/Items") {
-            header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+            applySessionHeaders(session)
             parameter("Recursive", recursive)
             parameter("Fields", fields)
             if (!parentId.isNullOrBlank()) parameter("ParentId", parentId)
@@ -254,7 +288,7 @@ class EmbyApiClient {
 
     suspend fun getAlbumTracks(session: ServerSession, albumId: String): List<EmbyItem> {
         val response: EmbyItemsResponse = client.get("${session.serverUrl}/Users/${session.userId}/Items") {
-            header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+            applySessionHeaders(session)
             parameter("ParentId", albumId)
             parameter("IncludeItemTypes", "Audio")
             parameter("SortBy", "ParentIndexNumber,IndexNumber,SortName")
@@ -266,7 +300,7 @@ class EmbyApiClient {
 
     suspend fun getSeasons(session: ServerSession, seriesId: String): List<EmbyItem> {
         val response: EmbyItemsResponse = client.get("${session.serverUrl}/Shows/$seriesId/Seasons") {
-            header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+            applySessionHeaders(session)
             parameter("UserId", session.userId)
             parameter("Fields", LIST_ITEM_FIELDS)
         }.body()
@@ -275,7 +309,7 @@ class EmbyApiClient {
 
     suspend fun getEpisodes(session: ServerSession, seriesId: String, seasonId: String? = null): List<EmbyItem> {
         val response: EmbyItemsResponse = client.get("${session.serverUrl}/Shows/$seriesId/Episodes") {
-            header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+            applySessionHeaders(session)
             parameter("UserId", session.userId)
             if (!seasonId.isNullOrBlank()) parameter("SeasonId", seasonId)
             parameter("Fields", LIST_ITEM_FIELDS)
@@ -285,7 +319,7 @@ class EmbyApiClient {
 
     suspend fun getItemDetails(session: ServerSession, itemId: String): EmbyItem {
         return client.get("${session.serverUrl}/Users/${session.userId}/Items/$itemId") {
-            header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+            applySessionHeaders(session)
             parameter("Fields", DEFAULT_ITEM_FIELDS)
         }.body()
     }
@@ -294,11 +328,11 @@ class EmbyApiClient {
         val url = "${session.serverUrl}/Users/${session.userId}/PlayedItems/$itemId"
         if (played) {
             client.post(url) {
-                header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+                applySessionHeaders(session)
             }
         } else {
             client.delete(url) {
-                header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+                applySessionHeaders(session)
             }
         }
     }
@@ -307,11 +341,11 @@ class EmbyApiClient {
         val url = "${session.serverUrl}/Users/${session.userId}/FavoriteItems/$itemId"
         if (favorite) {
             client.post(url) {
-                header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+                applySessionHeaders(session)
             }
         } else {
             client.delete(url) {
-                header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+                applySessionHeaders(session)
             }
         }
     }
@@ -350,7 +384,7 @@ class EmbyApiClient {
         )
 
         val response: PlaybackInfoResponse = client.post("${session.serverUrl}/Items/${item.id}/PlaybackInfo") {
-            header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+            applySessionHeaders(session)
             contentType(ContentType.Application.Json)
             setBody(request)
         }.body()
@@ -575,7 +609,7 @@ class EmbyApiClient {
     suspend fun reportPlaybackStart(session: ServerSession, request: PlaybackStartRequest) {
         runCatching {
             client.post("${session.serverUrl}/Sessions/Playing") {
-                header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+                applySessionHeaders(session)
                 contentType(ContentType.Application.Json)
                 setBody(request)
             }
@@ -585,7 +619,7 @@ class EmbyApiClient {
     suspend fun reportPlaybackProgress(session: ServerSession, request: PlaybackProgressRequest) {
         runCatching {
             client.post("${session.serverUrl}/Sessions/Playing/Progress") {
-                header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+                applySessionHeaders(session)
                 contentType(ContentType.Application.Json)
                 setBody(request)
             }
@@ -595,7 +629,7 @@ class EmbyApiClient {
     suspend fun reportPlaybackStopped(session: ServerSession, request: PlaybackStopRequest) {
         runCatching {
             client.post("${session.serverUrl}/Sessions/Playing/Stopped") {
-                header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+                applySessionHeaders(session)
                 contentType(ContentType.Application.Json)
                 setBody(request)
             }

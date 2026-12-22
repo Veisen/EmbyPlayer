@@ -187,8 +187,23 @@ data class ServerSession(
     val accessToken: String,
     val serverName: String = "Emby Server",
     val serverId: String = "",
-    val deviceId: String = "embyplayer-device"
-)
+    val deviceId: String = "embyplayer-device",
+    val cfAccessClientId: String = "",
+    val cfAccessClientSecret: String = ""
+) {
+    fun hasCloudflareAccess(): Boolean =
+        cfAccessClientId.isNotBlank() && cfAccessClientSecret.isNotBlank()
+
+    fun cloudflareAccessHeaders(): Map<String, String> =
+        if (hasCloudflareAccess()) {
+            mapOf(
+                "CF-Access-Client-Id" to cfAccessClientId.trim(),
+                "CF-Access-Client-Secret" to cfAccessClientSecret.trim()
+            )
+        } else {
+            emptyMap()
+        }
+}
 
 enum class PlaybackMethod(val apiValue: String, val label: String) {
     DIRECT_PLAY("DirectPlay", "Direct Play"),

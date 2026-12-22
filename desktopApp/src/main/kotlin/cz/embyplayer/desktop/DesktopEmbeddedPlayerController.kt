@@ -353,9 +353,10 @@ class DesktopEmbeddedPlayerController : PlayerController {
         stopInternal(resetUi = false)
         _videoFrameFlow.value = null
 
-        val vlc = ensurePlayer(audioSettings, playbackSettings, resolved)
+        val requiresCfHeaders = session.hasCloudflareAccess()
+        val vlc = if (requiresCfHeaders) null else ensurePlayer(audioSettings, playbackSettings, resolved)
         if (vlc == null) {
-            // Fallback to external MPV if libVLC isn't installed on this machine
+            // Fallback to external MPV if libVLC isn't installed or CF Access headers are required
             val mpvAvailable = playbackSettings.mpvExecutablePath.isNotBlank() || isMpvInstalled()
             if (mpvAvailable) {
                 usingFallbackMpv = true
@@ -380,9 +381,13 @@ class DesktopEmbeddedPlayerController : PlayerController {
                 videoCodecLabel = resolved.videoCodec ?: "",
                 audioCodecLabel = resolved.audioCodec ?: "",
                 passthroughActive = false,
-                passthroughInfoLabel = "libVLC nenalezeno",
+                passthroughInfoLabel = if (requiresCfHeaders) "Vyžaduje MPV (CF Access)" else "libVLC nenalezeno",
                 isExternalDesktopWindow = false,
-                errorMessage = "Pro vestavěné přehrávání nainstaluj VLC Media Player (Windows/macOS: videolan.org, Linux: libvlc) nebo zadej cestu ke knihovně VLC v Nastavení."
+                errorMessage = if (requiresCfHeaders) {
+                    "Pro streamování přes Cloudflare Access na desktopu je potřeba nainstalovat přehrávač mpv (winget install mpv / brew install mpv / apt install mpv) nebo nastavit cestu v Nastavení."
+                } else {
+                    "Pro vestavěné přehrávání nainstaluj VLC Media Player (Windows/macOS: videolan.org, Linux: libvlc) nebo zadej cestu ke knihovně VLC v Nastavení."
+                }
             )
             return
         }
