@@ -10,6 +10,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,7 +71,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -83,8 +86,9 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import cz.embyplayer.model.EmbyItem
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun EstuaryBadge(
@@ -169,13 +173,48 @@ fun Modifier.kodiItemInteraction(
         .then(
             if (!isTv) {
                 Modifier.pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                                event.changes.forEach { it.consume() }
-                                ContextMenuGuard.clear()
-                                latestOnContextMenu()
+                    val maxSlop = (viewConfiguration.touchSlop * 0.6f).coerceAtLeast(6f)
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (currentEvent.buttons.isSecondaryPressed) {
+                            currentEvent.changes.forEach { it.consume() }
+                            ContextMenuGuard.clear()
+                            latestOnContextMenu()
+                            return@awaitEachGesture
+                        }
+                        if (down.type != PointerType.Touch || down.isConsumed) {
+                            return@awaitEachGesture
+                        }
+                        val pointerId = down.id
+                        val startPos = down.position
+                        var aborted = false
+                        // Require a deliberate 750ms still hold so slow scrolling or stopping a fling
+                        // on tablets/phones never accidentally opens the context menu.
+                        val waitResult = withTimeoutOrNull(750L) {
+                            while (true) {
+                                val event = awaitPointerEvent(pass = PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                if (change == null || !change.pressed || change.isConsumed ||
+                                    (change.position - startPos).getDistance() > maxSlop
+                                ) {
+                                    aborted = true
+                                    return@withTimeoutOrNull true
+                                }
+                            }
+                        }
+                        if (!aborted && waitResult == null) {
+                            longPressConsumed = true
+                            ContextMenuGuard.clear()
+                            latestOnContextMenu()
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    change.consume()
+                                    if (!change.pressed) break
+                                }
+                            } finally {
+                                longPressConsumed = false
                             }
                         }
                     }
@@ -233,10 +272,14 @@ fun Modifier.kodiItemInteraction(
                     latestOnClick()
                 }
             },
-            onLongClick = {
-                longPressConsumed = true
-                ContextMenuGuard.markOpenedByLongPress()
-                latestOnContextMenu()
+            onLongClick = if (isTv) {
+                {
+                    longPressConsumed = true
+                    ContextMenuGuard.markOpenedByLongPress()
+                    latestOnContextMenu()
+                }
+            } else {
+                null
             }
         )
 }
