@@ -37,7 +37,18 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "EmbyPlayer"
             packageVersion = "1.0.0"
-            includeAllModules = true
+            modules(
+                "java.instrument",
+                "java.management",
+                "java.naming",
+                "java.net.http",
+                "java.prefs",
+                "java.security.jgss",
+                "java.sql",
+                "java.xml",
+                "jdk.crypto.ec",
+                "jdk.unsupported"
+            )
 
             macOS {
                 bundleID = "cz.embyplayer.desktop"
