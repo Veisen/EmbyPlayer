@@ -353,8 +353,8 @@ class DesktopEmbeddedPlayerController : PlayerController {
         stopInternal(resetUi = false)
         _videoFrameFlow.value = null
 
-        val requiresCfHeaders = session.hasCloudflareAccess()
-        val vlc = if (requiresCfHeaders) null else ensurePlayer(audioSettings, playbackSettings, resolved)
+        val requiresRemoteHeaders = session.shouldAttachRemoteToken()
+        val vlc = if (requiresRemoteHeaders) null else ensurePlayer(audioSettings, playbackSettings, resolved)
         if (vlc == null) {
             // Fallback to external MPV if libVLC isn't installed or CF Access headers are required
             val mpvAvailable = playbackSettings.mpvExecutablePath.isNotBlank() || isMpvInstalled()
@@ -381,10 +381,10 @@ class DesktopEmbeddedPlayerController : PlayerController {
                 videoCodecLabel = resolved.videoCodec ?: "",
                 audioCodecLabel = resolved.audioCodec ?: "",
                 passthroughActive = false,
-                passthroughInfoLabel = if (requiresCfHeaders) "Vyžaduje MPV (CF Access)" else "libVLC nenalezeno",
+                passthroughInfoLabel = if (requiresRemoteHeaders) "Vyžaduje MPV (Vzdálený token)" else "libVLC nenalezeno",
                 isExternalDesktopWindow = false,
-                errorMessage = if (requiresCfHeaders) {
-                    "Pro streamování přes Cloudflare Access na desktopu je potřeba nainstalovat přehrávač mpv (winget install mpv / brew install mpv / apt install mpv) nebo nastavit cestu v Nastavení."
+                errorMessage = if (requiresRemoteHeaders) {
+                    "Pro vzdálené streamování s vlastním tokenem (Cloudflare) na desktopu je potřeba přehrávač mpv (winget install mpv / brew install mpv / apt install mpv) nebo nastavit cestu v Nastavení. Na lokální LAN běží vestavěné libVLC."
                 } else {
                     "Pro vestavěné přehrávání nainstaluj VLC Media Player (Windows/macOS: videolan.org, Linux: libvlc) nebo zadej cestu ke knihovně VLC v Nastavení."
                 }
@@ -396,7 +396,7 @@ class DesktopEmbeddedPlayerController : PlayerController {
         pendingResolved = resolved
         appliedInitialTracks = false
 
-        val startMs = (resolved.item.userData?.playbackPositionTicks ?: 0L) / 10_000L
+        val startMs = resolved.startPositionMs.coerceAtLeast(0L)
         val startSec = startMs / 1000.0
         val passthroughText = when {
             resolved.isPassthroughEligible -> "VLC Passthrough (${resolved.audioCodec ?: "Bitstream"})"

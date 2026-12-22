@@ -108,19 +108,51 @@ object EmbyDeviceProfileBuilder {
             )
         )
 
+        val maxVideoHeight = playbackSettings.maxDirectPlayHeight
+        val maxVideoWidth = when (maxVideoHeight) {
+            2160 -> 3840
+            1080 -> 1920
+            720 -> 1280
+            480 -> 854
+            else -> 0
+        }
+
         val codecProfiles = buildList {
-            if (maxBitrateBps < 140_000_000L) {
+            val videoConditions = buildList {
+                if (maxBitrateBps < 140_000_000L) {
+                    add(
+                        ProfileCondition(
+                            condition = "LessThanEqual",
+                            property = "VideoBitrate",
+                            value = maxBitrateBps.toString(),
+                            isRequired = false
+                        )
+                    )
+                }
+                if (maxVideoHeight > 0 && maxVideoWidth > 0) {
+                    add(
+                        ProfileCondition(
+                            condition = "LessThanEqual",
+                            property = "Width",
+                            value = maxVideoWidth.toString(),
+                            isRequired = true
+                        )
+                    )
+                    add(
+                        ProfileCondition(
+                            condition = "LessThanEqual",
+                            property = "Height",
+                            value = maxVideoHeight.toString(),
+                            isRequired = true
+                        )
+                    )
+                }
+            }
+            if (videoConditions.isNotEmpty()) {
                 add(
                     CodecProfile(
                         type = "Video",
-                        conditions = listOf(
-                            ProfileCondition(
-                                condition = "LessThanEqual",
-                                property = "VideoBitrate",
-                                value = maxBitrateBps.toString(),
-                                isRequired = false
-                            )
-                        )
+                        conditions = videoConditions
                     )
                 )
             }

@@ -23,6 +23,7 @@ import cz.embyplayer.model.ServerSession
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
@@ -36,8 +37,23 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
+
+@Serializable
+data class RemoteSubtitleInfo(
+    @SerialName("Id") val id: String = "",
+    @SerialName("Name") val name: String = "",
+    @SerialName("ProviderName") val providerName: String? = null,
+    @SerialName("Author") val author: String? = null,
+    @SerialName("Format") val format: String? = null,
+    @SerialName("CommunityRating") val communityRating: Float? = null,
+    @SerialName("DownloadCount") val downloadCount: Int? = null,
+    @SerialName("IsHashMatch") val isHashMatch: Boolean? = null,
+    @SerialName("Language") val language: String? = null
+)
 
 data class ExternalSubtitle(
     val streamIndex: Int,
@@ -60,7 +76,8 @@ data class ResolvedPlayback(
     val isPassthroughEligible: Boolean,
     val audioCodec: String?,
     val videoCodec: String?,
-    val externalSubtitles: List<ExternalSubtitle> = emptyList()
+    val externalSubtitles: List<ExternalSubtitle> = emptyList(),
+    val startPositionMs: Long = 0L
 )
 
 class EmbyApiClient {
@@ -97,39 +114,56 @@ class EmbyApiClient {
         return if (token.isNullOrBlank()) base else "$base, Token=\"$token\""
     }
 
-    private fun HttpRequestBuilder.applyCloudflareHeaders(clientId: String, clientSecret: String) {
-        val id = clientId.trim()
-        val secret = clientSecret.trim()
-        if (id.isNotEmpty() && secret.isNotEmpty()) {
-            header(CloudflareAccessHeaderStore.HEADER_CLIENT_ID, id)
-            header(CloudflareAccessHeaderStore.HEADER_CLIENT_SECRET, secret)
+    private fun HttpRequestBuilder.applyRemoteAuthHeaders(headerName: String, token: String) {
+        val name = headerName.trim().ifBlank { RemoteAuthHeaderStore.DEFAULT_HEADER_NAME }
+        val value = token.trim()
+        if (name.isNotEmpty() && value.isNotEmpty()) {
+            header(name, value)
         }
     }
 
     private fun HttpRequestBuilder.applySessionHeaders(session: ServerSession) {
         header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
-        applyCloudflareHeaders(session.cfAccessClientId, session.cfAccessClientSecret)
+        if (session.shouldAttachRemoteToken()) {
+            applyRemoteAuthHeaders(session.remoteAuthHeaderName, session.remoteAuthToken)
+        }
     }
 
     suspend fun testServer(
         rawUrl: String,
-        cfAccessClientId: String = "",
-        cfAccessClientSecret: String = ""
+        remoteAuthHeaderName: String = RemoteAuthHeaderStore.DEFAULT_HEADER_NAME,
+        remoteAuthToken: String = "",
+        timeoutMs: Long? = null
     ): PublicSystemInfo {
         val baseUrl = normalizeServerUrl(rawUrl)
         return client.get("$baseUrl/System/Info/Public") {
-            applyCloudflareHeaders(cfAccessClientId, cfAccessClientSecret)
+            applyRemoteAuthHeaders(remoteAuthHeaderName, remoteAuthToken)
+            if (timeoutMs != null) {
+                timeout {
+                    connectTimeoutMillis = timeoutMs
+                    requestTimeoutMillis = timeoutMs
+                    socketTimeoutMillis = timeoutMs
+                }
+            }
         }.body()
     }
 
     suspend fun getPublicUsers(
         rawUrl: String,
-        cfAccessClientId: String = "",
-        cfAccessClientSecret: String = ""
+        remoteAuthHeaderName: String = RemoteAuthHeaderStore.DEFAULT_HEADER_NAME,
+        remoteAuthToken: String = "",
+        timeoutMs: Long? = null
     ): List<EmbyUser> {
         val baseUrl = normalizeServerUrl(rawUrl)
         return client.get("$baseUrl/Users/Public") {
-            applyCloudflareHeaders(cfAccessClientId, cfAccessClientSecret)
+            applyRemoteAuthHeaders(remoteAuthHeaderName, remoteAuthToken)
+            if (timeoutMs != null) {
+                timeout {
+                    connectTimeoutMillis = timeoutMs
+                    requestTimeoutMillis = timeoutMs
+                    socketTimeoutMillis = timeoutMs
+                }
+            }
         }.body()
     }
 
@@ -144,20 +178,35 @@ class EmbyApiClient {
         username: String,
         password: String,
         existingDeviceId: String? = null,
-        cfAccessClientId: String = "",
-        cfAccessClientSecret: String = ""
+        localServerUrl: String = "",
+        remoteServerUrl: String = "",
+        remoteAuthHeaderName: String = RemoteAuthHeaderStore.DEFAULT_HEADER_NAME,
+        remoteAuthToken: String = "",
+        isUsingRemoteUrl: Boolean = false
     ): ServerSession {
         val baseUrl = normalizeServerUrl(rawUrl)
         val deviceId = existingDeviceId ?: "embyplayer-${Random.nextInt(100_000, 999_999)}"
+        val sendToken = isUsingRemoteUrl || remoteServerUrl.isBlank()
         val systemInfo = runCatching {
-            testServer(baseUrl, cfAccessClientId, cfAccessClientSecret)
+            testServer(
+                rawUrl = baseUrl,
+                remoteAuthHeaderName = remoteAuthHeaderName,
+                remoteAuthToken = if (sendToken) remoteAuthToken else ""
+            )
         }.getOrNull()
         val result: AuthenticationResult = client.post("$baseUrl/Users/AuthenticateByName") {
             header("X-Emby-Authorization", authHeader(deviceId))
-            applyCloudflareHeaders(cfAccessClientId, cfAccessClientSecret)
+            if (sendToken) {
+                applyRemoteAuthHeaders(remoteAuthHeaderName, remoteAuthToken)
+            }
             contentType(ContentType.Application.Json)
             setBody(AuthenticateRequest(username = username, pw = password))
         }.body()
+
+        val normalizedLocal = localServerUrl.trim().takeIf { it.isNotBlank() }?.let(::normalizeServerUrl)
+            ?: if (!isUsingRemoteUrl) baseUrl else ""
+        val normalizedRemote = remoteServerUrl.trim().takeIf { it.isNotBlank() }?.let(::normalizeServerUrl)
+            ?: if (isUsingRemoteUrl) baseUrl else ""
 
         return ServerSession(
             serverUrl = baseUrl,
@@ -167,9 +216,32 @@ class EmbyApiClient {
             serverName = systemInfo?.serverName?.ifBlank { "Emby Server" } ?: "Emby Server",
             serverId = result.serverId.ifBlank { systemInfo?.id ?: "" },
             deviceId = deviceId,
-            cfAccessClientId = cfAccessClientId.trim(),
-            cfAccessClientSecret = cfAccessClientSecret.trim()
+            localServerUrl = normalizedLocal,
+            remoteServerUrl = normalizedRemote,
+            remoteAuthHeaderName = remoteAuthHeaderName.trim().ifBlank { RemoteAuthHeaderStore.DEFAULT_HEADER_NAME },
+            remoteAuthToken = remoteAuthToken.trim(),
+            isUsingRemoteUrl = isUsingRemoteUrl
         )
+    }
+
+    suspend fun searchRemoteSubtitles(
+        session: ServerSession,
+        itemId: String,
+        language: String = "ces"
+    ): List<RemoteSubtitleInfo> {
+        return client.get("${session.serverUrl}/Items/$itemId/RemoteSearch/Subtitles/$language") {
+            applySessionHeaders(session)
+        }.body()
+    }
+
+    suspend fun downloadRemoteSubtitle(
+        session: ServerSession,
+        itemId: String,
+        subtitleId: String
+    ) {
+        client.post("${session.serverUrl}/Items/$itemId/RemoteSearch/Subtitles/$subtitleId") {
+            applySessionHeaders(session)
+        }
     }
 
     suspend fun getLibraries(session: ServerSession): List<EmbyItem> {
@@ -393,21 +465,46 @@ class EmbyApiClient {
             ?: response.mediaSources.firstOrNull()
             ?: error("Emby server nevrátil žádný dostupný zdroj média (${response.errorCode ?: "neznámá chyba"}). ")
 
+        val videoStreamEarly = source.mediaStreams.firstOrNull { it.type == "Video" }
+        val maxHeight = playbackSettings.maxDirectPlayHeight
+        val maxWidth = when (maxHeight) {
+            2160 -> 3840
+            1080 -> 1920
+            720 -> 1280
+            480 -> 854
+            else -> 0
+        }
+        val exceedsMaxResolution = maxHeight > 0 && videoStreamEarly != null && (
+            (videoStreamEarly.height ?: 0) > maxHeight ||
+                (maxWidth > 0 && (videoStreamEarly.width ?: 0) > maxWidth)
+            )
+        val allowDirect = !playbackSettings.forceTranscoding && !exceedsMaxResolution
+
         val method: PlaybackMethod
         val streamUrl: String
 
         when {
-            !playbackSettings.forceTranscoding && source.supportsDirectPlay -> {
+            allowDirect && source.supportsDirectPlay -> {
                 method = PlaybackMethod.DIRECT_PLAY
                 streamUrl = buildDirectPlayUrl(session, item, source)
             }
-            !playbackSettings.forceTranscoding && source.supportsDirectStream && !source.directStreamUrl.isNullOrBlank() -> {
+            allowDirect && source.supportsDirectStream && !source.directStreamUrl.isNullOrBlank() -> {
                 method = PlaybackMethod.DIRECT_STREAM
                 streamUrl = absolutizeUrl(session.serverUrl, source.directStreamUrl)
             }
             !source.transcodingUrl.isNullOrBlank() -> {
                 method = PlaybackMethod.TRANSCODE
-                streamUrl = absolutizeUrl(session.serverUrl, source.transcodingUrl)
+                var tUrl = absolutizeUrl(session.serverUrl, source.transcodingUrl)
+                if (exceedsMaxResolution) {
+                    val sep = if (tUrl.contains('?')) '&' else '?'
+                    if (!tUrl.contains("MaxHeight=", ignoreCase = true)) {
+                        tUrl += "${sep}MaxHeight=$maxHeight"
+                    }
+                    if (maxWidth > 0 && !tUrl.contains("MaxWidth=", ignoreCase = true)) {
+                        tUrl += "&MaxWidth=$maxWidth"
+                    }
+                }
+                streamUrl = tUrl
             }
             !source.directStreamUrl.isNullOrBlank() -> {
                 method = PlaybackMethod.DIRECT_STREAM
@@ -479,7 +576,8 @@ class EmbyApiClient {
             isPassthroughEligible = isPassthroughEligible,
             audioCodec = selectedAudio?.codec?.uppercase(),
             videoCodec = videoStream?.codec?.uppercase(),
-            externalSubtitles = externalSubtitles
+            externalSubtitles = externalSubtitles,
+            startPositionMs = (startPositionTicks / 10_000L).coerceAtLeast(0L)
         )
     }
 

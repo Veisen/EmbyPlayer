@@ -94,6 +94,7 @@ data class DetectedAudioCapabilities(
 @Serializable
 data class PlaybackSettings(
     val maxBitrateMbps: Int = 0, // 0 = Neomezeno (Direct Play)
+    val maxDirectPlayHeight: Int = 0, // 0 = Neomezeno, 2160 / 1080 / 720 / 480
     val forceTranscoding: Boolean = false,
     val preferHevcInTranscode: Boolean = true,
     val autoSwitchDisplayMode: Boolean = true,
@@ -106,6 +107,7 @@ data class PlaybackSettings(
     val fallbackAudioLanguage: String = "eng",
     val preferredSubtitleLanguage: String = "ces",
     val fallbackSubtitleLanguage: String = "eng",
+    val parentalPin: String = "",
     val mpvExecutablePath: String = "",
     val vlcLibraryPath: String = ""
 )
@@ -192,21 +194,47 @@ data class ServerSession(
     val serverName: String = "Emby Server",
     val serverId: String = "",
     val deviceId: String = "embyplayer-device",
-    val cfAccessClientId: String = "",
-    val cfAccessClientSecret: String = ""
+    val localServerUrl: String = "",
+    val remoteServerUrl: String = "",
+    val remoteAuthHeaderName: String = DEFAULT_REMOTE_AUTH_HEADER,
+    val remoteAuthToken: String = "",
+    val isUsingRemoteUrl: Boolean = false
 ) {
-    fun hasCloudflareAccess(): Boolean =
-        cfAccessClientId.isNotBlank() && cfAccessClientSecret.isNotBlank()
+    fun effectiveLocalUrl(): String =
+        localServerUrl.trim().trimEnd('/').ifBlank {
+            if (!isUsingRemoteUrl) serverUrl.trim().trimEnd('/') else ""
+        }
 
-    fun cloudflareAccessHeaders(): Map<String, String> =
-        if (hasCloudflareAccess()) {
-            mapOf(
-                "CF-Access-Client-Id" to cfAccessClientId.trim(),
-                "CF-Access-Client-Secret" to cfAccessClientSecret.trim()
-            )
+    fun hasRemoteServer(): Boolean = remoteServerUrl.isNotBlank()
+
+    fun hasRemoteToken(): Boolean =
+        remoteAuthHeaderName.isNotBlank() && remoteAuthToken.isNotBlank()
+
+    fun shouldAttachRemoteToken(): Boolean =
+        hasRemoteToken() && (isUsingRemoteUrl || remoteServerUrl.isBlank())
+
+    fun remoteAuthHeaders(): Map<String, String> =
+        if (hasRemoteToken()) {
+            mapOf(remoteAuthHeaderName.trim() to remoteAuthToken.trim())
         } else {
             emptyMap()
         }
+
+    fun activeRemoteAuthHeaders(): Map<String, String> =
+        if (shouldAttachRemoteToken()) remoteAuthHeaders() else emptyMap()
+
+    fun profileKey(): String =
+        "${serverId.ifBlank { effectiveLocalUrl().ifBlank { serverUrl.trimEnd('/') } }}|$userId"
+
+    companion object {
+        const val DEFAULT_REMOTE_AUTH_HEADER = "X-EmbyPlayer-Token"
+
+        fun buildCloudflareWafExpression(headerName: String, token: String): String {
+            val cleanHeader = headerName.trim().ifBlank { DEFAULT_REMOTE_AUTH_HEADER }.lowercase()
+            val cleanToken = token.trim().ifBlank { "<VYGENERUJ_TOKEN>" }.replace("\"", "\\\"")
+            return "not any(http.request.headers[\"$cleanHeader\"][*] eq \"$cleanToken\")"
+        }
+    }
 }
 
 enum class PlaybackMethod(val apiValue: String, val label: String) {

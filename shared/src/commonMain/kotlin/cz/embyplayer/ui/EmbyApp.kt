@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -85,7 +86,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
-import cz.embyplayer.emby.CloudflareAccessHeaderStore
+import cz.embyplayer.emby.RemoteAuthHeaderStore
 import cz.embyplayer.emby.EmbyApiClient
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpSend
@@ -115,8 +116,8 @@ fun EmbyApp(
     setSingletonImageLoaderFactory { context ->
         val imageHttpClient = HttpClient().apply {
             plugin(HttpSend).intercept { request ->
-                val cfHeaders = CloudflareAccessHeaderStore.headersForUrl(request.url.buildString())
-                cfHeaders.forEach { (k, v) -> request.header(k, v) }
+                val remoteHeaders = RemoteAuthHeaderStore.headersForUrl(request.url.buildString())
+                remoteHeaders.forEach { (k, v) -> request.header(k, v) }
                 execute(request)
             }
         }
@@ -182,7 +183,8 @@ fun EmbyApp(
         uiState.pendingStreamSelectionItem != null ||
         uiState.pendingResumeSelection != null ||
         uiState.contextMenuItem != null ||
-        uiState.infoModalItem != null
+        uiState.infoModalItem != null ||
+        uiState.pendingPinPromptTitle != null
 
     var wasOverlayActive by remember { mutableStateOf(false) }
     LaunchedEffect(uiState.session?.userId, uiState.currentRoute, hasAnyModal, playerState.isActive) {
@@ -334,16 +336,34 @@ fun EmbyApp(
                     savedSessions = uiState.savedSessions,
                     userImageUrlProvider = viewModel.apiClient::userImageUrl,
                     onDiscoverServers = viewModel::discoverServers,
-                    onLoadPublicUsers = { url, cfId, cfSecret ->
-                        viewModel.loadPublicUsers(url, silentIfError = false, cfAccessClientId = cfId, cfAccessClientSecret = cfSecret)
+                    onLoadPublicUsers = { localUrl, remoteUrl, headerName, token ->
+                        viewModel.loadPublicUsers(
+                            serverUrl = localUrl,
+                            silentIfError = false,
+                            remoteServerUrl = remoteUrl,
+                            remoteAuthHeaderName = headerName,
+                            remoteAuthToken = token
+                        )
                     },
                     onSwitchSession = viewModel::switchSession,
                     onRemoveSavedSession = viewModel::removeSavedSession,
-                    onTestServer = { url, cfId, cfSecret ->
-                        viewModel.testServer(url, cfAccessClientId = cfId, cfAccessClientSecret = cfSecret)
+                    onTestServer = { localUrl, remoteUrl, headerName, token ->
+                        viewModel.testServer(
+                            url = localUrl,
+                            remoteServerUrl = remoteUrl,
+                            remoteAuthHeaderName = headerName,
+                            remoteAuthToken = token
+                        )
                     },
-                    onLogin = { url, user, pass, cfId, cfSecret ->
-                        viewModel.login(url, user, pass, cfAccessClientId = cfId, cfAccessClientSecret = cfSecret)
+                    onLogin = { localUrl, user, pass, remoteUrl, headerName, token ->
+                        viewModel.login(
+                            serverUrl = localUrl,
+                            username = user,
+                            password = pass,
+                            remoteServerUrl = remoteUrl,
+                            remoteAuthHeaderName = headerName,
+                            remoteAuthToken = token
+                        )
                     },
                     onRegisterRecoverFocus = { screenRecoverFocus = it }
                 )
@@ -816,6 +836,13 @@ fun EmbyApp(
                                         selectedSubtitleStreamIndex = uiState.selectedSubtitleStreamIndex,
                                         isLoading = uiState.isDetailLoading,
                                         isCompactWidth = isCompactWidth,
+                                        remoteSubtitles = uiState.remoteSubtitles,
+                                        isSearchingSubtitles = uiState.isSearchingSubtitles,
+                                        isDownloadingSubtitleId = uiState.isDownloadingSubtitleId,
+                                        subtitleSearchStatus = uiState.subtitleSearchStatus,
+                                        subtitleSearchLanguage = uiState.subtitleSearchLanguage,
+                                        onSearchRemoteSubtitles = viewModel::searchRemoteSubtitles,
+                                        onDownloadRemoteSubtitle = viewModel::downloadRemoteSubtitle,
                                         onSelectSeason = viewModel::selectSeason,
                                         onSelectMediaSource = viewModel::selectMediaSource,
                                         onSelectAudioStream = viewModel::selectDetailAudioStream,
@@ -852,6 +879,8 @@ fun EmbyApp(
                                         aiSettings = uiState.aiSettings,
                                         aiTestStatus = uiState.aiTestStatus,
                                         isTestingAi = uiState.isTestingAi,
+                                        connectionTestStatus = uiState.connectionTestStatus,
+                                        isTestingConnection = uiState.isTestingConnection,
                                         detectedCapabilities = detectedCaps,
                                         cacheStats = uiState.cacheStats,
                                         onTogglePassthrough = viewModel::updateAudioPassthroughEnabled,
@@ -860,6 +889,10 @@ fun EmbyApp(
                                         onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
                                         onUpdateAiSettings = viewModel::updateAiSettings,
                                         onTestAiConnection = viewModel::testAiConnection,
+                                        onUpdateConnectionConfig = viewModel::updateConnectionConfig,
+                                        onSwitchConnectionEndpoint = viewModel::switchConnectionEndpoint,
+                                        onTestRemoteConnection = viewModel::testRemoteConnection,
+                                        onRequestParentalPin = viewModel::requestParentalPin,
                                         onRefreshCapabilities = viewModel.playerController::refreshAudioCapabilities,
                                         onClearCache = viewModel::clearLibraryCache,
                                         onLogout = viewModel::logout,
@@ -1086,6 +1119,76 @@ fun EmbyApp(
                         onClear = viewModel::clearAiConversation,
                         onDismiss = viewModel::dismissAiAssistantDialog
                     )
+                }
+            }
+
+            // Parental PIN modal (available on login screen and inside app)
+            uiState.pendingPinPromptTitle?.let { pinTitle ->
+                var pinDraft by remember(pinTitle) { mutableStateOf("") }
+                val pinFocus = remember { FocusRequester() }
+                LaunchedEffect(pinTitle) { runCatching { pinFocus.requestFocus() } }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .clickable(onClick = viewModel::dismissParentalPin),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        color = EstuaryColors.Surface,
+                        shape = EstuaryShapes.Dialog,
+                        shadowElevation = 18.dp,
+                        modifier = Modifier
+                            .widthIn(max = 380.dp)
+                            .fillMaxWidth()
+                            .padding(24.dp)
+                            .clickable(enabled = false) {}
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Text(
+                                text = pinTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = EstuaryColors.TextPrimary
+                            )
+                            EstuaryTextInput(
+                                value = pinDraft,
+                                onValueChange = { pinDraft = it.filter { c -> c.isDigit() }.take(4) },
+                                label = "4místný PIN",
+                                isPassword = true,
+                                focusRequester = pinFocus,
+                                onSubmitFromKeyboard = { viewModel.submitParentalPin(it) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (!uiState.pinError.isNullOrBlank()) {
+                                Text(
+                                    text = uiState.pinError!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EstuaryColors.Error
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                EstuaryActionButton(
+                                    text = "Zrušit",
+                                    isPrimary = false,
+                                    onClick = viewModel::dismissParentalPin,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                EstuaryActionButton(
+                                    text = "Potvrdit",
+                                    isPrimary = true,
+                                    onClick = { viewModel.submitParentalPin(pinDraft) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

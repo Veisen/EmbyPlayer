@@ -23,12 +23,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,7 +39,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.emby.RemoteSubtitleInfo
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ServerSession
 
@@ -69,6 +75,13 @@ fun DetailScreen(
     selectedSubtitleStreamIndex: Int?,
     isLoading: Boolean,
     isCompactWidth: Boolean,
+    remoteSubtitles: List<RemoteSubtitleInfo> = emptyList(),
+    isSearchingSubtitles: Boolean = false,
+    isDownloadingSubtitleId: String? = null,
+    subtitleSearchStatus: String? = null,
+    subtitleSearchLanguage: String = "ces",
+    onSearchRemoteSubtitles: (itemId: String, language: String) -> Unit = { _, _ -> },
+    onDownloadRemoteSubtitle: (itemId: String, subtitleId: String) -> Unit = { _, _ -> },
     onSelectSeason: (String, String) -> Unit,
     onSelectMediaSource: (String) -> Unit,
     onSelectAudioStream: (Int) -> Unit,
@@ -78,6 +91,7 @@ fun DetailScreen(
     onPlay: (EmbyItem, Boolean) -> Unit,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
+    var showSubtitleSearch by remember(item?.id) { mutableStateOf(false) }
     if (isLoading || item == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = EstuaryColors.AccentBright)
@@ -277,7 +291,9 @@ fun DetailScreen(
             }
         }
 
-        if (item.mediaSources.size > 1 || audioStreams.isNotEmpty() || subtitleStreams.isNotEmpty()) {
+        val canDownloadSubtitles = item.type.equals("Movie", ignoreCase = true) ||
+            item.type.equals("Episode", ignoreCase = true)
+        if (item.mediaSources.size > 1 || audioStreams.isNotEmpty() || subtitleStreams.isNotEmpty() || canDownloadSubtitles) {
             item(key = "tracks") {
                 Column(
                     modifier = Modifier
@@ -330,29 +346,141 @@ fun DetailScreen(
                         }
                     }
 
-                    if (subtitleStreams.isNotEmpty()) {
-                        Text(
-                            text = "Titulky",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = EstuaryColors.TextPrimary
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                    if (subtitleStreams.isNotEmpty() || canDownloadSubtitles) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            EstuaryFilterChip(
-                                selected = selectedSubtitleStreamIndex == null,
-                                onClick = { onSelectSubtitleStream(null) },
-                                label = "Vypnuto"
+                            Text(
+                                text = "Titulky",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = EstuaryColors.TextPrimary
                             )
-                            subtitleStreams.forEach { stream ->
-                                val selected = stream.index == selectedSubtitleStreamIndex
-                                EstuaryFilterChip(
-                                    selected = selected,
-                                    onClick = { onSelectSubtitleStream(stream.index) },
-                                    label = stream.label()
+                            if (canDownloadSubtitles) {
+                                EstuaryActionButton(
+                                    text = if (showSubtitleSearch) "Skrýt hledání" else "Stáhnout titulky",
+                                    isPrimary = false,
+                                    onClick = {
+                                        val next = !showSubtitleSearch
+                                        showSubtitleSearch = next
+                                        if (next && remoteSubtitles.isEmpty() && !isSearchingSubtitles) {
+                                            onSearchRemoteSubtitles(item.id, subtitleSearchLanguage)
+                                        }
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Subtitles, contentDescription = null) }
                                 )
+                            }
+                        }
+                        if (subtitleStreams.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                EstuaryFilterChip(
+                                    selected = selectedSubtitleStreamIndex == null,
+                                    onClick = { onSelectSubtitleStream(null) },
+                                    label = "Vypnuto"
+                                )
+                                subtitleStreams.forEach { stream ->
+                                    val selected = stream.index == selectedSubtitleStreamIndex
+                                    EstuaryFilterChip(
+                                        selected = selected,
+                                        onClick = { onSelectSubtitleStream(stream.index) },
+                                        label = stream.label()
+                                    )
+                                }
+                            }
+                        }
+                        if (canDownloadSubtitles && showSubtitleSearch) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(EstuaryColors.SurfaceElevated.copy(alpha = 0.7f))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf("ces" to "Čeština (CZ)", "slk" to "Slovenština (SK)", "eng" to "Angličtina (EN)").forEach { (lang, label) ->
+                                        EstuaryFilterChip(
+                                            selected = subtitleSearchLanguage.equals(lang, ignoreCase = true),
+                                            onClick = { onSearchRemoteSubtitles(item.id, lang) },
+                                            label = label
+                                        )
+                                    }
+                                }
+                                if (isSearchingSubtitles) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.width(18.dp).height(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = EstuaryColors.AccentBright
+                                        )
+                                        Text("Hledám titulky na serveru…", style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
+                                    }
+                                }
+                                if (!subtitleSearchStatus.isNullOrBlank()) {
+                                    Text(
+                                        text = subtitleSearchStatus,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (subtitleSearchStatus.startsWith("Chyba")) EstuaryColors.Error else EstuaryColors.AccentBright
+                                    )
+                                }
+                                remoteSubtitles.take(12).forEach { sub ->
+                                    val subShape = RoundedCornerShape(8.dp)
+                                    val isDownloading = isDownloadingSubtitleId == sub.id
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(subShape)
+                                            .background(EstuaryColors.Surface)
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = sub.name.ifBlank { "Titulky" },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = EstuaryColors.TextPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val meta = buildList {
+                                                sub.providerName?.takeIf { it.isNotBlank() }?.let(this::add)
+                                                sub.format?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
+                                                sub.downloadCount?.let { add("$it stažení") }
+                                                if (sub.isHashMatch == true) add("Shoda hash")
+                                            }.joinToString(" • ")
+                                            if (meta.isNotBlank()) {
+                                                Text(
+                                                    text = meta,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (sub.isHashMatch == true) EstuaryColors.Success else EstuaryColors.TextSecondary
+                                                )
+                                            }
+                                        }
+                                        EstuaryActionButton(
+                                            text = if (isDownloading) "Stahuji…" else "Stáhnout",
+                                            isPrimary = sub.isHashMatch == true,
+                                            onClick = {
+                                                if (!isDownloading && sub.id.isNotBlank()) {
+                                                    onDownloadRemoteSubtitle(item.id, sub.id)
+                                                }
+                                            },
+                                            leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

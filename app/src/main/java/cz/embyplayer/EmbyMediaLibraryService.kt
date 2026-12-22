@@ -100,7 +100,7 @@ class EmbyMediaLibraryService : MediaLibraryService() {
             return serviceScope.future {
                 val embySession = storage.loadSession()
                     ?: return@future LibraryResult.ofItemList(ImmutableList.of(), params)
-                httpDataSourceFactory.setDefaultRequestProperties(embySession.cloudflareAccessHeaders())
+                httpDataSourceFactory.setDefaultRequestProperties(embySession.activeRemoteAuthHeaders())
 
                 val items: List<MediaItem> = runCatching {
                     when {

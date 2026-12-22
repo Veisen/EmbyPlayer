@@ -595,7 +595,7 @@ fun EstuaryPlayerScreen(
         val inIntroWindow = introRangeMs != null &&
             playerState.positionMs in introRangeMs.first until (introRangeMs.second - 1_500L)
         LaunchedEffect(inIntroWindow, autoSkipIntro, item?.id) {
-            if (inIntroWindow && autoSkipIntro && item != null && autoSkippedIntroForItemId != item.id && introRangeMs != null) {
+            if (inIntroWindow && autoSkipIntro && item != null && autoSkippedIntroForItemId != item.id) {
                 autoSkippedIntroForItemId = item.id
                 onSeekTo(introRangeMs.second)
                 chapterFeedbackForward = true

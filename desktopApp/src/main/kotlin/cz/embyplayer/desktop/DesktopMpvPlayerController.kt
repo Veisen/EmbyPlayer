@@ -91,7 +91,7 @@ class DesktopMpvPlayerController : PlayerController {
         stopInternal(resetUi = false)
 
         val mpvBin = findMpvExecutable(playbackSettings.mpvExecutablePath)
-        val startSec = ((resolved.item.userData?.playbackPositionTicks ?: 0L) / 10_000_000.0)
+        val startSec = resolved.startPositionMs.coerceAtLeast(0L) / 1000.0
         val passthroughList = buildList {
             if (audioSettings.passthroughEnabled) {
                 if (audioSettings.ac3Enabled) add("ac3")
@@ -146,7 +146,7 @@ class DesktopMpvPlayerController : PlayerController {
             if (passthroughList.isNotEmpty()) {
                 add("--audio-spdif=${passthroughList.joinToString(",")}")
             }
-            session.cloudflareAccessHeaders().forEach { (key, value) ->
+            session.activeRemoteAuthHeaders().forEach { (key, value) ->
                 add("--http-header-fields-append=$key: $value")
             }
             resolved.externalSubtitles.forEach { sub ->

@@ -25,15 +25,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,27 +55,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cz.embyplayer.emby.DiscoveredEmbyServer
+import cz.embyplayer.emby.generateSecureRemoteToken
 import cz.embyplayer.model.EmbyUser
 import cz.embyplayer.model.ServerSession
 
+@Suppress("DEPRECATION")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LoginScreen(
@@ -86,24 +88,33 @@ fun LoginScreen(
     savedSessions: List<ServerSession>,
     userImageUrlProvider: (String, EmbyUser) -> String?,
     onDiscoverServers: () -> Unit,
-    onLoadPublicUsers: (String, String, String) -> Unit,
+    onLoadPublicUsers: (localUrl: String, remoteUrl: String, headerName: String, token: String) -> Unit,
     onSwitchSession: (ServerSession) -> Unit,
     onRemoveSavedSession: (ServerSession) -> Unit,
-    onTestServer: (String, String, String) -> Unit,
-    onLogin: (String, String, String, String, String) -> Unit,
+    onTestServer: (localUrl: String, remoteUrl: String, headerName: String, token: String) -> Unit,
+    onLogin: (localUrl: String, user: String, pass: String, remoteUrl: String, headerName: String, token: String) -> Unit,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
+    val clipboard = LocalClipboardManager.current
+    val initialRemoteSession = remember(savedSessions) {
+        savedSessions.firstOrNull { it.hasRemoteServer() || it.hasRemoteToken() }
+    }
     var serverUrl by remember {
         mutableStateOf(
-            savedSessions.firstOrNull()?.serverUrl
+            savedSessions.firstOrNull()?.effectiveLocalUrl()?.takeIf { it.isNotBlank() }
+                ?: savedSessions.firstOrNull()?.serverUrl
                 ?: discoveredServers.firstOrNull()?.address
                 ?: "http://192.168.1.100:8096"
         )
     }
-    val initialCfSession = remember(savedSessions) { savedSessions.firstOrNull { it.hasCloudflareAccess() } }
-    var cfAccessClientId by remember { mutableStateOf(initialCfSession?.cfAccessClientId ?: "") }
-    var cfAccessClientSecret by remember { mutableStateOf(initialCfSession?.cfAccessClientSecret ?: "") }
-    var showCloudflareFields by remember { mutableStateOf(initialCfSession != null) }
+    var remoteServerUrl by remember { mutableStateOf(initialRemoteSession?.remoteServerUrl ?: "") }
+    var remoteAuthHeaderName by remember {
+        mutableStateOf(initialRemoteSession?.remoteAuthHeaderName?.ifBlank { ServerSession.DEFAULT_REMOTE_AUTH_HEADER } ?: ServerSession.DEFAULT_REMOTE_AUTH_HEADER)
+    }
+    var remoteAuthToken by remember { mutableStateOf(initialRemoteSession?.remoteAuthToken ?: "") }
+    var showToken by remember { mutableStateOf(false) }
+    var copiedNotice by remember { mutableStateOf<String?>(null) }
+    var showRemoteFields by remember { mutableStateOf(initialRemoteSession != null) }
     var hasUserEditedUrl by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -149,7 +160,7 @@ fun LoginScreen(
             shape = RoundedCornerShape(14.dp),
             tonalElevation = 8.dp,
             modifier = Modifier
-                .widthIn(max = 620.dp)
+                .widthIn(max = 640.dp)
                 .fillMaxWidth()
         ) {
             val scrollState = rememberScrollState()
@@ -218,8 +229,12 @@ fun LoginScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             color = EstuaryColors.TextPrimary
                                         )
+                                        val tags = buildList {
+                                            if (saved.hasRemoteServer()) add("LAN + Vzdálená")
+                                            if (saved.hasRemoteToken()) add("Token")
+                                        }.joinToString(" • ")
                                         Text(
-                                            text = if (saved.hasCloudflareAccess()) "${saved.serverUrl} • CF Access" else saved.serverUrl,
+                                            text = if (tags.isNotBlank()) "${saved.serverUrl} • $tags" else saved.serverUrl,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = EstuaryColors.TextSecondary
                                         )
@@ -285,7 +300,7 @@ fun LoginScreen(
                                     .clickable {
                                         hasUserEditedUrl = true
                                         serverUrl = srv.address
-                                        onLoadPublicUsers(srv.address, cfAccessClientId.trim(), cfAccessClientSecret.trim())
+                                        onLoadPublicUsers(srv.address, remoteServerUrl.trim(), remoteAuthHeaderName.trim(), remoteAuthToken.trim())
                                     }
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -316,24 +331,24 @@ fun LoginScreen(
                         hasUserEditedUrl = true
                         serverUrl = it
                     },
-                    label = "Adresa Emby serveru (vč. portu nebo https://...)",
+                    label = "Lokální (LAN) adresa Emby serveru",
                     placeholder = "http://192.168.1.100:8096",
                     confirmLabel = "Hotovo",
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
-                        onDone = { onLoadPublicUsers(serverUrl, cfAccessClientId.trim(), cfAccessClientSecret.trim()) }
+                        onDone = { onLoadPublicUsers(serverUrl, remoteServerUrl.trim(), remoteAuthHeaderName.trim(), remoteAuthToken.trim()) }
                     ),
-                    onSubmitFromKeyboard = { onLoadPublicUsers(it, cfAccessClientId.trim(), cfAccessClientSecret.trim()) },
+                    onSubmitFromKeyboard = { onLoadPublicUsers(it, remoteServerUrl.trim(), remoteAuthHeaderName.trim(), remoteAuthToken.trim()) },
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                val cfActive = cfAccessClientId.isNotBlank() && cfAccessClientSecret.isNotBlank()
-                val cfToggleShape = RoundedCornerShape(8.dp)
+                val remoteActive = remoteServerUrl.isNotBlank() || remoteAuthToken.isNotBlank()
+                val toggleShape = RoundedCornerShape(8.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(cfToggleShape)
+                        .clip(toggleShape)
                         .background(EstuaryColors.SurfaceElevated.copy(alpha = 0.65f))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -341,9 +356,9 @@ fun LoginScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(cfToggleShape)
-                            .estuaryFocusBorder(shape = cfToggleShape, scaleOnFocus = 1.01f)
-                            .clickable { showCloudflareFields = !showCloudflareFields }
+                            .clip(toggleShape)
+                            .estuaryFocusBorder(shape = toggleShape, scaleOnFocus = 1.01f)
+                            .clickable { showRemoteFields = !showRemoteFields }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -351,17 +366,17 @@ fun LoginScreen(
                         Icon(
                             imageVector = Icons.Default.Security,
                             contentDescription = null,
-                            tint = if (cfActive) EstuaryColors.Success else EstuaryColors.AccentBright,
+                            tint = if (remoteActive) EstuaryColors.Success else EstuaryColors.AccentBright,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Cloudflare Access (Service Token)",
+                            text = "Vzdálená adresa a vlastní token (Cloudflare)",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = EstuaryColors.TextPrimary,
                             modifier = Modifier.weight(1f)
                         )
-                        if (cfActive) {
+                        if (remoteActive) {
                             Text(
                                 text = "Aktivní",
                                 style = MaterialTheme.typography.labelSmall,
@@ -369,19 +384,19 @@ fun LoginScreen(
                             )
                         }
                         Icon(
-                            imageVector = if (showCloudflareFields) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            imageVector = if (showRemoteFields) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = null,
                             tint = EstuaryColors.TextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    if (showCloudflareFields) {
+                    if (showRemoteFields) {
                         EstuaryTextInput(
-                            value = cfAccessClientId,
-                            onValueChange = { cfAccessClientId = it },
-                            label = "CF-Access-Client-Id",
-                            placeholder = "xxxx.access",
+                            value = remoteServerUrl,
+                            onValueChange = { remoteServerUrl = it },
+                            label = "Vzdálená adresa (např. https://emby.domena.cz)",
+                            placeholder = "https://emby.domena.cz",
                             confirmLabel = "Hotovo",
                             colors = fieldColors,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -389,18 +404,90 @@ fun LoginScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                         EstuaryTextInput(
-                            value = cfAccessClientSecret,
-                            onValueChange = { cfAccessClientSecret = it },
-                            label = "CF-Access-Client-Secret",
-                            isPassword = true,
+                            value = remoteAuthHeaderName,
+                            onValueChange = { remoteAuthHeaderName = it },
+                            label = "Název HTTP hlavičky",
+                            placeholder = ServerSession.DEFAULT_REMOTE_AUTH_HEADER,
                             confirmLabel = "Hotovo",
                             colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            onSubmitFromKeyboard = { },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        EstuaryTextInput(
+                            value = remoteAuthToken,
+                            onValueChange = { remoteAuthToken = it },
+                            label = "Vygenerovaný tajný token",
+                            placeholder = "Klikni na Vygenerovat...",
+                            isPassword = !showToken,
+                            confirmLabel = "Hotovo",
+                            colors = fieldColors,
+                            trailingIcon = {
+                                IconButton(onClick = { showToken = !showToken }) {
+                                    Icon(
+                                        imageVector = if (showToken) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = if (showToken) "Skrýt token" else "Zobrazit token",
+                                        tint = EstuaryColors.TextSecondary
+                                    )
+                                }
+                            },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             onSubmitFromKeyboard = { },
                             modifier = Modifier.fillMaxWidth()
                         )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            EstuaryActionButton(
+                                text = "Vygenerovat",
+                                isPrimary = false,
+                                onClick = {
+                                    remoteAuthToken = generateSecureRemoteToken()
+                                    showToken = true
+                                    copiedNotice = "Nový token vygenerován."
+                                },
+                                leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            )
+                            EstuaryActionButton(
+                                text = "Kopírovat token",
+                                isPrimary = false,
+                                onClick = {
+                                    if (remoteAuthToken.isNotBlank()) {
+                                        clipboard.setText(AnnotatedString(remoteAuthToken.trim()))
+                                        copiedNotice = "Token zkopírován do schránky."
+                                    }
+                                },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            )
+                            val wafExpression = ServerSession.buildCloudflareWafExpression(remoteAuthHeaderName, remoteAuthToken)
+                            EstuaryActionButton(
+                                text = "Kopírovat CF WAF pravidlo",
+                                isPrimary = false,
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(wafExpression))
+                                    copiedNotice = "CF WAF pravidlo zkopírováno."
+                                },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            )
+                        }
+                        if (remoteAuthToken.isNotBlank()) {
+                            Text(
+                                text = ServerSession.buildCloudflareWafExpression(remoteAuthHeaderName, remoteAuthToken),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = EstuaryColors.AccentBright
+                            )
+                        }
+                        if (!copiedNotice.isNullOrBlank()) {
+                            Text(
+                                text = copiedNotice!!,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EstuaryColors.Success
+                            )
+                        }
                         Text(
-                            text = "Token se posílá jen na adresu tohoto Emby serveru a ukládá se v profilu. Na desktopu při přímém streamu přes CF se použije mpv.",
+                            text = "Aplikace nejdřív zkusí LAN (2 s); když není dostupná, automaticky přepne na vzdálenou adresu s touto hlavičkou. Token ověř v Cloudflare WAF (Custom rule → Block).",
                             style = MaterialTheme.typography.labelSmall,
                             color = EstuaryColors.TextSecondary
                         )
@@ -423,7 +510,7 @@ fun LoginScreen(
                         isPrimary = false,
                         onClick = {
                             if (!isLoadingPublicUsers) {
-                                onLoadPublicUsers(serverUrl, cfAccessClientId.trim(), cfAccessClientSecret.trim())
+                                onLoadPublicUsers(serverUrl, remoteServerUrl.trim(), remoteAuthHeaderName.trim(), remoteAuthToken.trim())
                             }
                         },
                         modifier = if (savedSessions.isEmpty()) Modifier.focusRequester(initialFocusRequester) else Modifier,
@@ -443,7 +530,7 @@ fun LoginScreen(
                         publicUsers.forEach { user ->
                             val shape = RoundedCornerShape(10.dp)
                             val isSelected = username.equals(user.name, ignoreCase = true)
-                            val avatarUrl = userImageUrlProvider(serverUrl, user)
+                            val avatarUrl = userImageUrlProvider(serverUrl.ifBlank { remoteServerUrl }, user)
                             Row(
                                 modifier = Modifier
                                     .widthIn(min = 150.dp)
@@ -458,7 +545,7 @@ fun LoginScreen(
                                         password = ""
                                         if (!user.hasPassword) {
                                             if (!isLoggingIn) {
-                                                onLogin(serverUrl, user.name, "", cfAccessClientId.trim(), cfAccessClientSecret.trim())
+                                                onLogin(serverUrl, user.name, "", remoteServerUrl.trim(), remoteAuthHeaderName.trim(), remoteAuthToken.trim())
                                             }
                                         } else {
                                             passwordFocusRequester.requestFocus()
@@ -555,14 +642,14 @@ fun LoginScreen(
                     keyboardActions = KeyboardActions(
                         onDone = {
                             if (!isLoggingIn) {
-                                onLogin(serverUrl, username.trim(), password, cfAccessClientId.trim(), cfAccessClientSecret.trim())
+                                onLogin(serverUrl, username.trim(), password, remoteServerUrl.trim(), remoteAuthHeaderName.trim(), remoteAuthToken.trim())
                             }
                         }
                     ),
                     focusRequester = passwordFocusRequester,
                     onSubmitFromKeyboard = { pwd ->
                         if (!isLoggingIn) {
-                            onLogin(serverUrl, username.trim(), pwd, cfAccessClientId.trim(), cfAccessClientSecret.trim())
+                            onLogin(serverUrl, username.trim(), pwd, remoteServerUrl.trim(), remoteAuthHeaderName.trim(), remoteAuthToken.trim())
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -593,7 +680,7 @@ fun LoginScreen(
                     EstuaryActionButton(
                         text = "Ověřit server",
                         isPrimary = false,
-                        onClick = { onTestServer(serverUrl, cfAccessClientId.trim(), cfAccessClientSecret.trim()) },
+                        onClick = { onTestServer(serverUrl, remoteServerUrl.trim(), remoteAuthHeaderName.trim(), remoteAuthToken.trim()) },
                         modifier = Modifier.weight(1f)
                     )
                     EstuaryActionButton(
@@ -601,7 +688,7 @@ fun LoginScreen(
                         isPrimary = true,
                         onClick = {
                             if (!isLoggingIn) {
-                                onLogin(serverUrl, username.trim(), password, cfAccessClientId.trim(), cfAccessClientSecret.trim())
+                                onLogin(serverUrl, username.trim(), password, remoteServerUrl.trim(), remoteAuthHeaderName.trim(), remoteAuthToken.trim())
                             }
                         },
                         modifier = Modifier.weight(1f),

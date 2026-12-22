@@ -322,9 +322,9 @@ class AndroidExoPlayerController(
         currentAudioSettings = audioSettings
         // Recreate sink if passthrough configuration changed
         releasePlayer()
-        val exo = ensurePlayer(audioSettings, session.cloudflareAccessHeaders())
+        val exo = ensurePlayer(audioSettings, session.activeRemoteAuthHeaders())
 
-        val startMs = (resolved.item.userData?.playbackPositionTicks ?: 0L) / 10_000L
+        val startMs = resolved.startPositionMs.coerceAtLeast(0L)
         val subtitleConfigs = resolved.externalSubtitles.map { sub ->
             val mimeType = when (sub.codec?.lowercase()) {
                 "vtt", "webvtt" -> androidx.media3.common.MimeTypes.TEXT_VTT

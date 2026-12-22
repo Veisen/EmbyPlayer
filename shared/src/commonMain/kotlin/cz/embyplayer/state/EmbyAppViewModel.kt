@@ -1,9 +1,10 @@
 package cz.embyplayer.state
 
 import androidx.compose.runtime.Immutable
-import cz.embyplayer.emby.CloudflareAccessHeaderStore
 import cz.embyplayer.emby.DiscoveredEmbyServer
 import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.emby.RemoteAuthHeaderStore
+import cz.embyplayer.emby.RemoteSubtitleInfo
 import cz.embyplayer.emby.discoverLocalEmbyServers
 import cz.embyplayer.model.AiAssistantSettings
 import cz.embyplayer.model.AiProviderPreset
@@ -161,6 +162,15 @@ data class EmbyAppUiState(
     val selectedAudioStreamIndex: Int? = null,
     val selectedSubtitleStreamIndex: Int? = null,
     val isDetailLoading: Boolean = false,
+    val remoteSubtitles: List<RemoteSubtitleInfo> = emptyList(),
+    val isSearchingSubtitles: Boolean = false,
+    val isDownloadingSubtitleId: String? = null,
+    val subtitleSearchStatus: String? = null,
+    val subtitleSearchLanguage: String = "ces",
+    val connectionTestStatus: String? = null,
+    val isTestingConnection: Boolean = false,
+    val pendingPinPromptTitle: String? = null,
+    val pinError: String? = null,
     val searchQuery: String = "",
     val searchResults: List<EmbyItem> = emptyList(),
     val isSearching: Boolean = false,
@@ -254,6 +264,7 @@ class EmbyAppViewModel(
     private val aiAssistantClient = AiAssistantClient()
     private val webMovieSearchClient = WebMovieSearchClient()
     private var aiJob: Job? = null
+    private var pendingPinAction: (() -> Unit)? = null
     var playerBackIntercept: (() -> Boolean)? = null
     var customKeyboardBackIntercept: (() -> Boolean)? = null
 
@@ -286,14 +297,16 @@ class EmbyAppViewModel(
                 )
             }
             if (savedSession != null) {
-                CloudflareAccessHeaderStore.update(
-                    savedSession.serverUrl,
-                    savedSession.cfAccessClientId,
-                    savedSession.cfAccessClientSecret
-                )
+                RemoteAuthHeaderStore.updateForSession(savedSession)
+                val resolvedSession = resolveBestEndpointForSession(savedSession)
+                if (resolvedSession != savedSession) {
+                    RemoteAuthHeaderStore.updateForSession(resolvedSession)
+                    storage.saveSession(resolvedSession)
+                    _uiState.update { it.copy(session = resolvedSession) }
+                }
                 loadHome()
             } else {
-                CloudflareAccessHeaderStore.clear()
+                RemoteAuthHeaderStore.clear()
                 discoverServers()
             }
         }
@@ -557,13 +570,18 @@ class EmbyAppViewModel(
     fun loadPublicUsers(
         serverUrl: String,
         silentIfError: Boolean = false,
-        cfAccessClientId: String = "",
-        cfAccessClientSecret: String = ""
+        remoteServerUrl: String = "",
+        remoteAuthHeaderName: String = RemoteAuthHeaderStore.DEFAULT_HEADER_NAME,
+        remoteAuthToken: String = ""
     ) {
-        val trimmed = serverUrl.trim()
-        if (trimmed.isBlank()) return
-        val normalized = apiClient.normalizeServerUrl(trimmed)
-        CloudflareAccessHeaderStore.update(normalized, cfAccessClientId, cfAccessClientSecret)
+        val localTrimmed = serverUrl.trim()
+        val remoteTrimmed = remoteServerUrl.trim()
+        if (localTrimmed.isBlank() && remoteTrimmed.isBlank()) return
+        val normalizedLocal = if (localTrimmed.isNotBlank()) apiClient.normalizeServerUrl(localTrimmed) else ""
+        val normalizedRemote = if (remoteTrimmed.isNotBlank()) apiClient.normalizeServerUrl(remoteTrimmed) else ""
+        val headerName = remoteAuthHeaderName.trim().ifBlank { RemoteAuthHeaderStore.DEFAULT_HEADER_NAME }
+        val token = remoteAuthToken.trim()
+
         scope.launch {
             _uiState.update {
                 it.copy(
@@ -571,25 +589,68 @@ class EmbyAppViewModel(
                     loginError = if (silentIfError) it.loginError else null
                 )
             }
-            val infoResult = runCatching {
-                apiClient.testServer(normalized, cfAccessClientId, cfAccessClientSecret)
+            var targetUrl = normalizedLocal.ifBlank { normalizedRemote }
+            var usedRemote = normalizedLocal.isBlank()
+            var infoResult: Result<cz.embyplayer.model.PublicSystemInfo>
+
+            if (normalizedLocal.isNotBlank()) {
+                val probeTimeout = if (normalizedRemote.isNotBlank()) 2_000L else null
+                infoResult = runCatching {
+                    apiClient.testServer(
+                        rawUrl = normalizedLocal,
+                        remoteAuthHeaderName = headerName,
+                        remoteAuthToken = if (normalizedRemote.isBlank()) token else "",
+                        timeoutMs = probeTimeout
+                    )
+                }
+                if (infoResult.isFailure && normalizedRemote.isNotBlank()) {
+                    targetUrl = normalizedRemote
+                    usedRemote = true
+                    RemoteAuthHeaderStore.update(normalizedRemote, headerName, token)
+                    infoResult = runCatching {
+                        apiClient.testServer(
+                            rawUrl = normalizedRemote,
+                            remoteAuthHeaderName = headerName,
+                            remoteAuthToken = token
+                        )
+                    }
+                } else if (normalizedRemote.isBlank()) {
+                    RemoteAuthHeaderStore.update(normalizedLocal, headerName, token)
+                } else {
+                    RemoteAuthHeaderStore.update(normalizedRemote, headerName, token)
+                }
+            } else {
+                RemoteAuthHeaderStore.update(normalizedRemote, headerName, token)
+                infoResult = runCatching {
+                    apiClient.testServer(
+                        rawUrl = normalizedRemote,
+                        remoteAuthHeaderName = headerName,
+                        remoteAuthToken = token
+                    )
+                }
             }
+
             val usersResult = runCatching {
-                apiClient.getPublicUsers(normalized, cfAccessClientId, cfAccessClientSecret)
+                apiClient.getPublicUsers(
+                    rawUrl = targetUrl,
+                    remoteAuthHeaderName = headerName,
+                    remoteAuthToken = if (usedRemote || normalizedRemote.isBlank()) token else ""
+                )
             }
 
             val info = infoResult.getOrNull()
             val users = usersResult.getOrNull()
+            val modeLabel = if (usedRemote) "vzdálená adresa" else "LAN"
 
             if (users != null || info != null) {
                 _uiState.update { state ->
                     state.copy(
                         isLoadingPublicUsers = false,
                         publicUsers = users ?: state.publicUsers,
-                        publicUsersServerUrl = normalized,
+                        publicUsersServerUrl = targetUrl,
                         hasLoadedPublicUsers = users != null,
                         serverTestInfo = info?.let {
-                            "Nalezen server: ${it.serverName} (Emby ${it.version})"
+                            "Nalezen server: ${it.serverName} (Emby ${it.version}, $modeLabel)"
                         } ?: state.serverTestInfo
                     )
                 }
@@ -612,14 +673,16 @@ class EmbyAppViewModel(
 
     fun testServer(
         url: String,
-        cfAccessClientId: String = "",
-        cfAccessClientSecret: String = ""
+        remoteServerUrl: String = "",
+        remoteAuthHeaderName: String = RemoteAuthHeaderStore.DEFAULT_HEADER_NAME,
+        remoteAuthToken: String = ""
     ) {
         loadPublicUsers(
             serverUrl = url,
             silentIfError = false,
-            cfAccessClientId = cfAccessClientId,
-            cfAccessClientSecret = cfAccessClientSecret
+            remoteServerUrl = remoteServerUrl,
+            remoteAuthHeaderName = remoteAuthHeaderName,
+            remoteAuthToken = remoteAuthToken
         )
     }
 
@@ -627,24 +690,44 @@ class EmbyAppViewModel(
         serverUrl: String,
         username: String,
         password: String,
-        cfAccessClientId: String = "",
-        cfAccessClientSecret: String = ""
+        remoteServerUrl: String = "",
+        remoteAuthHeaderName: String = RemoteAuthHeaderStore.DEFAULT_HEADER_NAME,
+        remoteAuthToken: String = ""
     ) {
-        if (serverUrl.isBlank() || username.isBlank()) {
+        val localTrimmed = serverUrl.trim()
+        val remoteTrimmed = remoteServerUrl.trim()
+        if ((localTrimmed.isBlank() && remoteTrimmed.isBlank()) || username.isBlank()) {
             _uiState.update { it.copy(loginError = "Zadej adresu serveru a vyber nebo zadej uživatele.") }
             return
         }
-        val normalized = apiClient.normalizeServerUrl(serverUrl)
-        CloudflareAccessHeaderStore.update(normalized, cfAccessClientId, cfAccessClientSecret)
+        val normalizedLocal = if (localTrimmed.isNotBlank()) apiClient.normalizeServerUrl(localTrimmed) else ""
+        val normalizedRemote = if (remoteTrimmed.isNotBlank()) apiClient.normalizeServerUrl(remoteTrimmed) else ""
+        val headerName = remoteAuthHeaderName.trim().ifBlank { RemoteAuthHeaderStore.DEFAULT_HEADER_NAME }
+        val token = remoteAuthToken.trim()
+
         scope.launch {
             _uiState.update { it.copy(isLoggingIn = true, loginError = null) }
             runCatching {
+                var targetUrl = normalizedLocal.ifBlank { normalizedRemote }
+                var useRemote = normalizedLocal.isBlank()
+                if (normalizedLocal.isNotBlank() && normalizedRemote.isNotBlank()) {
+                    val localOk = runCatching {
+                        apiClient.testServer(rawUrl = normalizedLocal, timeoutMs = 2_000L)
+                    }.isSuccess
+                    if (!localOk) {
+                        targetUrl = normalizedRemote
+                        useRemote = true
+                    }
+                }
                 val session = apiClient.authenticate(
-                    rawUrl = normalized,
+                    rawUrl = targetUrl,
                     username = username,
                     password = password,
-                    cfAccessClientId = cfAccessClientId,
-                    cfAccessClientSecret = cfAccessClientSecret
+                    localServerUrl = normalizedLocal,
+                    remoteServerUrl = normalizedRemote,
+                    remoteAuthHeaderName = headerName,
+                    remoteAuthToken = token,
+                    isUsingRemoteUrl = useRemote
                 )
                 activateSession(session)
             }.onFailure { err ->
@@ -658,17 +741,214 @@ class EmbyAppViewModel(
         }
     }
 
-    fun switchSession(session: ServerSession) {
+    private suspend fun resolveBestEndpointForSession(session: ServerSession): ServerSession {
+        val local = session.effectiveLocalUrl()
+        val remote = session.remoteServerUrl.trim().trimEnd('/')
+        if (local.isBlank() || remote.isBlank()) return session
+        val localReachable = runCatching {
+            apiClient.testServer(rawUrl = local, timeoutMs = 2_000L)
+        }.isSuccess
+        if (localReachable) {
+            return session.copy(
+                serverUrl = local,
+                localServerUrl = local,
+                remoteServerUrl = remote,
+                isUsingRemoteUrl = false
+            )
+        }
+        val remoteReachable = runCatching {
+            apiClient.testServer(
+                rawUrl = remote,
+                remoteAuthHeaderName = session.remoteAuthHeaderName,
+                remoteAuthToken = session.remoteAuthToken,
+                timeoutMs = 5_000L
+            )
+        }.isSuccess
+        return if (remoteReachable) {
+            session.copy(
+                serverUrl = remote,
+                localServerUrl = local,
+                remoteServerUrl = remote,
+                isUsingRemoteUrl = true
+            )
+        } else {
+            session
+        }
+    }
+
+    fun requestParentalPin(title: String, onUnlocked: () -> Unit) {
+        val pin = _uiState.value.playbackSettings.parentalPin
+        if (pin.isBlank()) {
+            onUnlocked()
+            return
+        }
+        pendingPinAction = onUnlocked
+        _uiState.update { it.copy(pendingPinPromptTitle = title, pinError = null) }
+    }
+
+    fun submitParentalPin(enteredPin: String) {
+        val expected = _uiState.value.playbackSettings.parentalPin
+        if (enteredPin == expected) {
+            val action = pendingPinAction
+            pendingPinAction = null
+            _uiState.update { it.copy(pendingPinPromptTitle = null, pinError = null) }
+            action?.invoke()
+        } else {
+            _uiState.update { it.copy(pinError = "Nesprávný PIN kód") }
+        }
+    }
+
+    fun dismissParentalPin() {
+        pendingPinAction = null
+        _uiState.update { it.copy(pendingPinPromptTitle = null, pinError = null) }
+    }
+
+    fun updateConnectionConfig(
+        localServerUrl: String,
+        remoteServerUrl: String,
+        remoteAuthHeaderName: String,
+        remoteAuthToken: String
+    ) {
+        val current = _uiState.value.session ?: return
+        val normalizedLocal = localServerUrl.trim().takeIf { it.isNotBlank() }?.let(apiClient::normalizeServerUrl).orEmpty()
+        val normalizedRemote = remoteServerUrl.trim().takeIf { it.isNotBlank() }?.let(apiClient::normalizeServerUrl).orEmpty()
+        val headerName = remoteAuthHeaderName.trim().ifBlank { RemoteAuthHeaderStore.DEFAULT_HEADER_NAME }
+        val token = remoteAuthToken.trim()
+        val useRemote = when {
+            normalizedLocal.isBlank() && normalizedRemote.isNotBlank() -> true
+            normalizedRemote.isBlank() -> false
+            else -> current.isUsingRemoteUrl
+        }
+        val activeUrl = if (useRemote) normalizedRemote.ifBlank { current.serverUrl } else normalizedLocal.ifBlank { current.serverUrl }
+        val updated = current.copy(
+            serverUrl = activeUrl,
+            localServerUrl = normalizedLocal,
+            remoteServerUrl = normalizedRemote,
+            remoteAuthHeaderName = headerName,
+            remoteAuthToken = token,
+            isUsingRemoteUrl = useRemote
+        )
         scope.launch {
-            _uiState.update { it.copy(isLoggingIn = true, loginError = null) }
-            runCatching {
-                activateSession(session)
+            RemoteAuthHeaderStore.updateForSession(updated)
+            storage.saveSession(updated)
+            val saved = (listOf(updated) + _uiState.value.savedSessions.filterNot { it.profileKey() == updated.profileKey() }).take(6)
+            storage.saveSavedSessions(saved)
+            _uiState.update {
+                it.copy(
+                    session = updated,
+                    savedSessions = saved,
+                    connectionTestStatus = "Nastavení připojení uloženo."
+                )
+            }
+        }
+    }
+
+    fun switchConnectionEndpoint(useRemote: Boolean) {
+        val current = _uiState.value.session ?: return
+        val targetUrl = if (useRemote) current.remoteServerUrl.trim().trimEnd('/') else current.effectiveLocalUrl()
+        if (targetUrl.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    connectionTestStatus = if (useRemote) {
+                        "Chyba: Vzdálená adresa není nastavena."
+                    } else {
+                        "Chyba: Lokální LAN adresa není nastavena."
+                    }
+                )
+            }
+            return
+        }
+        scope.launch {
+            _uiState.update { it.copy(isTestingConnection = true, connectionTestStatus = null) }
+            val probe = runCatching {
+                apiClient.testServer(
+                    rawUrl = targetUrl,
+                    remoteAuthHeaderName = current.remoteAuthHeaderName,
+                    remoteAuthToken = if (useRemote) current.remoteAuthToken else "",
+                    timeoutMs = 5_000L
+                )
+            }
+            probe.onSuccess { info ->
+                val updated = current.copy(serverUrl = targetUrl, isUsingRemoteUrl = useRemote)
+                RemoteAuthHeaderStore.updateForSession(updated)
+                storage.saveSession(updated)
+                val saved = (listOf(updated) + _uiState.value.savedSessions.filterNot { it.profileKey() == updated.profileKey() }).take(6)
+                storage.saveSavedSessions(saved)
+                val mode = if (useRemote) "Vzdálená" else "LAN"
+                _uiState.update {
+                    it.copy(
+                        isTestingConnection = false,
+                        session = updated,
+                        savedSessions = saved,
+                        connectionTestStatus = "Přepnuto na $mode (${info.serverName})"
+                    )
+                }
+                loadHome()
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
-                        isLoggingIn = false,
-                        loginError = "Obnovení profilu selhalo: ${err.message ?: err}"
+                        isTestingConnection = false,
+                        connectionTestStatus = "Chyba připojení: ${err.message ?: err}"
                     )
+                }
+            }
+        }
+    }
+
+    fun testRemoteConnection(
+        remoteServerUrl: String,
+        remoteAuthHeaderName: String,
+        remoteAuthToken: String
+    ) {
+        val trimmed = remoteServerUrl.trim()
+        if (trimmed.isBlank()) {
+            _uiState.update { it.copy(connectionTestStatus = "Chyba: Zadej vzdálenou adresu.") }
+            return
+        }
+        val normalized = apiClient.normalizeServerUrl(trimmed)
+        val headerName = remoteAuthHeaderName.trim().ifBlank { RemoteAuthHeaderStore.DEFAULT_HEADER_NAME }
+        val token = remoteAuthToken.trim()
+        scope.launch {
+            _uiState.update { it.copy(isTestingConnection = true, connectionTestStatus = null) }
+            runCatching {
+                apiClient.testServer(
+                    rawUrl = normalized,
+                    remoteAuthHeaderName = headerName,
+                    remoteAuthToken = token,
+                    timeoutMs = 6_000L
+                )
+            }.onSuccess { info ->
+                _uiState.update {
+                    it.copy(
+                        isTestingConnection = false,
+                        connectionTestStatus = "OK: ${info.serverName} (Emby ${info.version})"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isTestingConnection = false,
+                        connectionTestStatus = "Chyba: ${err.message ?: err}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun switchSession(session: ServerSession) {
+        requestParentalPin("Zadej rodičovský PIN pro přepnutí profilu") {
+            scope.launch {
+                _uiState.update { it.copy(isLoggingIn = true, loginError = null) }
+                runCatching {
+                    val resolved = resolveBestEndpointForSession(session)
+                    activateSession(resolved)
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoggingIn = false,
+                            loginError = "Obnovení profilu selhalo: ${err.message ?: err}"
+                        )
+                    }
                 }
             }
         }
@@ -677,7 +957,7 @@ class EmbyAppViewModel(
     fun removeSavedSession(session: ServerSession) {
         scope.launch {
             val updated = _uiState.value.savedSessions.filterNot {
-                it.serverUrl == session.serverUrl && it.userId == session.userId
+                it.profileKey() == session.profileKey()
             }
             storage.saveSavedSessions(updated)
             _uiState.update { it.copy(savedSessions = updated) }
@@ -685,14 +965,9 @@ class EmbyAppViewModel(
     }
 
     private suspend fun activateSession(session: ServerSession) {
-        CloudflareAccessHeaderStore.update(
-            session.serverUrl,
-            session.cfAccessClientId,
-            session.cfAccessClientSecret
-        )
+        RemoteAuthHeaderStore.updateForSession(session)
         storage.saveSession(session)
-        val updatedSaved = (listOf(session) + _uiState.value.savedSessions)
-            .distinctBy { "${it.serverUrl}|${it.userId}" }
+        val updatedSaved = (listOf(session) + _uiState.value.savedSessions.filterNot { it.profileKey() == session.profileKey() })
             .take(6)
         storage.saveSavedSessions(updatedSaved)
         _uiState.update {
@@ -708,23 +983,25 @@ class EmbyAppViewModel(
     }
 
     fun logout() {
-        scope.launch {
-            playerController.stop()
-            CloudflareAccessHeaderStore.clear()
-            storage.saveSession(null)
-            _uiState.update {
-                EmbyAppUiState(
-                    isBootstrapping = false,
-                    session = null,
-                    savedSessions = it.savedSessions,
-                    audioSettings = it.audioSettings,
-                    playbackSettings = it.playbackSettings,
-                    aiSettings = it.aiSettings,
-                    cacheStats = it.cacheStats,
-                    voiceSearchSupported = voiceSearchController.isSupported
-                )
+        requestParentalPin("Zadej rodičovský PIN pro odhlášení") {
+            scope.launch {
+                playerController.stop()
+                RemoteAuthHeaderStore.clear()
+                storage.saveSession(null)
+                _uiState.update {
+                    EmbyAppUiState(
+                        isBootstrapping = false,
+                        session = null,
+                        savedSessions = it.savedSessions,
+                        audioSettings = it.audioSettings,
+                        playbackSettings = it.playbackSettings,
+                        aiSettings = it.aiSettings,
+                        cacheStats = it.cacheStats,
+                        voiceSearchSupported = voiceSearchController.isSupported
+                    )
+                }
+                discoverServers()
             }
-            discoverServers()
         }
     }
 
@@ -2000,7 +2277,9 @@ class EmbyAppViewModel(
                     detailItem = null,
                     detailSeasons = emptyList(),
                     detailEpisodes = emptyList(),
-                    detailTracks = emptyList()
+                    detailTracks = emptyList(),
+                    remoteSubtitles = emptyList(),
+                    subtitleSearchStatus = null
                 )
             }
             runCatching {
@@ -2105,6 +2384,80 @@ class EmbyAppViewModel(
 
     fun selectDetailSubtitleStream(index: Int?) {
         _uiState.update { it.copy(selectedSubtitleStreamIndex = index) }
+    }
+
+    fun searchRemoteSubtitles(itemId: String, language: String = _uiState.value.subtitleSearchLanguage) {
+        val session = _uiState.value.session ?: return
+        scope.launch {
+            _uiState.update {
+                it.copy(
+                    isSearchingSubtitles = true,
+                    subtitleSearchLanguage = language,
+                    subtitleSearchStatus = null
+                )
+            }
+            runCatching {
+                apiClient.searchRemoteSubtitles(session, itemId, language)
+            }.onSuccess { results ->
+                _uiState.update {
+                    it.copy(
+                        isSearchingSubtitles = false,
+                        remoteSubtitles = results,
+                        subtitleSearchStatus = if (results.isEmpty()) {
+                            "Pro zvolený jazyk nebyly nalezeny žádné titulky."
+                        } else {
+                            "Nalezeno ${results.size} titulků."
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSearchingSubtitles = false,
+                        subtitleSearchStatus = "Chyba hledání titulků: ${err.message ?: err}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadRemoteSubtitle(itemId: String, subtitleId: String) {
+        val session = _uiState.value.session ?: return
+        scope.launch {
+            _uiState.update {
+                it.copy(isDownloadingSubtitleId = subtitleId, subtitleSearchStatus = null)
+            }
+            runCatching {
+                apiClient.downloadRemoteSubtitle(session, itemId, subtitleId)
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isDownloadingSubtitleId = null,
+                        subtitleSearchStatus = "Titulky staženy – obnovuji detail…"
+                    )
+                }
+                delay(800)
+                runCatching { apiClient.getItemDetails(session, itemId) }.onSuccess { updated ->
+                    _uiState.update { state ->
+                        if (state.detailItem?.id == itemId) {
+                            state.copy(
+                                detailItem = updated,
+                                subtitleSearchStatus = "Titulky úspěšně staženy a přidány."
+                            )
+                        } else {
+                            state.copy(subtitleSearchStatus = "Titulky úspěšně staženy.")
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isDownloadingSubtitleId = null,
+                        subtitleSearchStatus = "Chyba stahování titulků: ${err.message ?: err}"
+                    )
+                }
+            }
+        }
     }
 
     fun toggleWatched(item: EmbyItem) {
@@ -3289,7 +3642,7 @@ class EmbyAppViewModel(
                     0L
                 }
                 val isSameAsDetail = state.detailItem?.id == itemToPlay.id
-                val itemWithResume = if (startTicks > 0L && (itemToPlay.userData?.playbackPositionTicks ?: 0L) == 0L) {
+                val itemWithResume = if (itemToPlay.userData?.playbackPositionTicks != startTicks) {
                     itemToPlay.copy(userData = (itemToPlay.userData ?: EmbyUserData()).copy(playbackPositionTicks = startTicks))
                 } else {
                     itemToPlay

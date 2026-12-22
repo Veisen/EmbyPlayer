@@ -16,13 +16,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -36,21 +38,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import cz.embyplayer.emby.generateSecureRemoteToken
 import cz.embyplayer.model.AiAssistantSettings
 import cz.embyplayer.model.AiProviderPreset
 import cz.embyplayer.model.AudioCodec
@@ -94,6 +91,17 @@ private val SUBTITLE_LANGUAGE_OPTIONS = listOf(
     LanguageOption("auto", "Ze souboru (Auto)")
 )
 
+private data class ResolutionOption(val height: Int, val label: String)
+
+private val DIRECT_PLAY_RESOLUTION_OPTIONS = listOf(
+    ResolutionOption(0, "Neomezeno"),
+    ResolutionOption(2160, "4K (2160p)"),
+    ResolutionOption(1080, "Full HD (1080p)"),
+    ResolutionOption(720, "HD (720p)"),
+    ResolutionOption(480, "SD (480p)")
+)
+
+@Suppress("DEPRECATION")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -104,6 +112,8 @@ fun SettingsScreen(
     aiSettings: AiAssistantSettings = AiAssistantSettings(),
     aiTestStatus: String? = null,
     isTestingAi: Boolean = false,
+    connectionTestStatus: String? = null,
+    isTestingConnection: Boolean = false,
     detectedCapabilities: DetectedAudioCapabilities,
     cacheStats: CacheStats,
     onTogglePassthrough: (Boolean) -> Unit,
@@ -112,12 +122,16 @@ fun SettingsScreen(
     onUpdatePlaybackSettings: (PlaybackSettings) -> Unit,
     onUpdateAiSettings: (AiAssistantSettings) -> Unit = {},
     onTestAiConnection: () -> Unit = {},
+    onUpdateConnectionConfig: (localUrl: String, remoteUrl: String, headerName: String, token: String) -> Unit = { _, _, _, _ -> },
+    onSwitchConnectionEndpoint: (useRemote: Boolean) -> Unit = {},
+    onTestRemoteConnection: (remoteUrl: String, headerName: String, token: String) -> Unit = { _, _, _ -> },
+    onRequestParentalPin: (title: String, onUnlocked: () -> Unit) -> Unit = { _, action -> action() },
     onRefreshCapabilities: () -> Unit,
     onClearCache: () -> Unit,
     onLogout: () -> Unit,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
-    val focusManager = LocalFocusManager.current
+    val clipboard = LocalClipboardManager.current
     val firstFocusRequester = remember { FocusRequester() }
     DisposableEffect(Unit) {
         onRegisterRecoverFocus { runCatching { firstFocusRequester.requestFocus() }.isSuccess }
@@ -239,6 +253,34 @@ fun SettingsScreen(
                             selected = selected,
                             onClick = {
                                 onUpdatePlaybackSettings(playbackSettings.copy(maxBitrateMbps = option.mbps))
+                            },
+                            label = option.label
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = EstuaryColors.BorderSubtle)
+
+                Text(
+                    text = "Maximální rozlišení pro Direct Play",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EstuaryColors.TextPrimary
+                )
+                Text(
+                    text = "Videa s vyšším rozlišením, než je zde nastaveno, se automaticky přetranskódují na serveru na zvolené rozlišení.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EstuaryColors.TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DIRECT_PLAY_RESOLUTION_OPTIONS.forEach { option ->
+                        EstuaryFilterChip(
+                            selected = playbackSettings.maxDirectPlayHeight == option.height,
+                            onClick = {
+                                onUpdatePlaybackSettings(playbackSettings.copy(maxDirectPlayHeight = option.height))
                             },
                             label = option.label
                         )
@@ -608,25 +650,268 @@ fun SettingsScreen(
                 )
         }
 
-        // Server & Account section
-        SettingsCard(title = "Připojený Emby server") {
+        // Parental PIN section
+        SettingsCard(title = "Rodičovský zámek (PIN)") {
+            var pinInput by remember { mutableStateOf("") }
+            var pinStatus by remember { mutableStateOf<String?>(null) }
+            val hasPin = playbackSettings.parentalPin.isNotBlank()
+            Text(
+                text = if (hasPin) {
+                    "PIN je aktivní. Vyžaduje se při přepnutí profilu, odhlášení a změně PINu."
+                } else {
+                    "Nepovinný 4místný PIN kód pro ochranu přepínání profilů a odhlášení."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (hasPin) EstuaryColors.Success else EstuaryColors.TextSecondary
+            )
+            val pinColors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = EstuaryColors.AccentBright,
+                unfocusedBorderColor = EstuaryColors.BorderSubtle,
+                focusedTextColor = EstuaryColors.TextPrimary,
+                unfocusedTextColor = EstuaryColors.TextPrimary,
+                focusedLabelColor = EstuaryColors.AccentBright,
+                unfocusedLabelColor = EstuaryColors.TextSecondary
+            )
+            EstuaryTextInput(
+                value = pinInput,
+                onValueChange = { next ->
+                    pinInput = next.filter { it.isDigit() }.take(4)
+                    pinStatus = null
+                },
+                label = "Nový 4místný PIN",
+                placeholder = "např. 1234",
+                isPassword = true,
+                colors = pinColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EstuaryActionButton(
+                    text = if (hasPin) "Změnit PIN" else "Nastavit PIN",
+                    isPrimary = false,
+                    onClick = {
+                        if (pinInput.length != 4) {
+                            pinStatus = "Chyba: PIN musí mít přesně 4 číslice."
+                        } else {
+                            onRequestParentalPin("Zadej aktuální PIN pro změnu") {
+                                onUpdatePlaybackSettings(playbackSettings.copy(parentalPin = pinInput))
+                                pinInput = ""
+                                pinStatus = "Rodičovský PIN byl uložen."
+                            }
+                        }
+                    },
+                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.padding(0.dp)) }
+                )
+                if (hasPin) {
+                    EstuaryActionButton(
+                        text = "Zrušit PIN",
+                        isPrimary = false,
+                        onClick = {
+                            onRequestParentalPin("Zadej aktuální PIN pro vypnutí zámku") {
+                                onUpdatePlaybackSettings(playbackSettings.copy(parentalPin = ""))
+                                pinInput = ""
+                                pinStatus = "Rodičovský PIN byl vypnut."
+                            }
+                        }
+                    )
+                }
+            }
+            if (!pinStatus.isNullOrBlank()) {
+                Text(
+                    text = pinStatus!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (pinStatus!!.startsWith("Chyba")) EstuaryColors.Error else EstuaryColors.Success
+                )
+            }
+        }
+
+        // Server & Account section (LAN + Remote + Generated Token)
+        SettingsCard(title = "Připojený Emby server a vzdálený přístup") {
+            var localUrl by remember(session.profileKey(), session.localServerUrl) {
+                mutableStateOf(session.effectiveLocalUrl())
+            }
+            var remoteUrl by remember(session.profileKey(), session.remoteServerUrl) {
+                mutableStateOf(session.remoteServerUrl)
+            }
+            var headerName by remember(session.profileKey(), session.remoteAuthHeaderName) {
+                mutableStateOf(session.remoteAuthHeaderName.ifBlank { ServerSession.DEFAULT_REMOTE_AUTH_HEADER })
+            }
+            var token by remember(session.profileKey(), session.remoteAuthToken) {
+                mutableStateOf(session.remoteAuthToken)
+            }
+            var showToken by remember { mutableStateOf(false) }
+            var copiedNotice by remember { mutableStateOf<String?>(null) }
+
+            val activeBadge = if (session.isUsingRemoteUrl) "Vzdálená" else "LAN"
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "${session.serverName} (${session.serverUrl})",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = EstuaryColors.TextPrimary
+                    color = EstuaryColors.TextPrimary,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = "Uživatel: ${session.username} • Platforma: ${platformKind.name}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = EstuaryColors.TextSecondary
+                EstuaryBadge(
+                    text = activeBadge,
+                    containerColor = if (session.isUsingRemoteUrl) EstuaryColors.Gold.copy(alpha = 0.25f) else EstuaryColors.Success.copy(alpha = 0.25f),
+                    contentColor = if (session.isUsingRemoteUrl) EstuaryColors.Gold else EstuaryColors.Success
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+            }
+            Text(
+                text = "Uživatel: ${session.username} • Platforma: ${platformKind.name}",
+                style = MaterialTheme.typography.bodySmall,
+                color = EstuaryColors.TextSecondary
+            )
+
+            HorizontalDivider(color = EstuaryColors.BorderSubtle)
+
+            val connFieldColors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = EstuaryColors.AccentBright,
+                unfocusedBorderColor = EstuaryColors.BorderSubtle,
+                focusedTextColor = EstuaryColors.TextPrimary,
+                unfocusedTextColor = EstuaryColors.TextPrimary,
+                focusedLabelColor = EstuaryColors.AccentBright,
+                unfocusedLabelColor = EstuaryColors.TextSecondary
+            )
+
+            EstuaryTextInput(
+                value = localUrl,
+                onValueChange = { localUrl = it },
+                label = "Lokální (LAN) adresa",
+                placeholder = "http://192.168.1.100:8096",
+                colors = connFieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+            EstuaryTextInput(
+                value = remoteUrl,
+                onValueChange = { remoteUrl = it },
+                label = "Vzdálená adresa (Cloudflare)",
+                placeholder = "https://emby.domena.cz",
+                colors = connFieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+            EstuaryTextInput(
+                value = headerName,
+                onValueChange = { headerName = it },
+                label = "Název HTTP hlavičky",
+                placeholder = ServerSession.DEFAULT_REMOTE_AUTH_HEADER,
+                colors = connFieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+            EstuaryTextInput(
+                value = token,
+                onValueChange = { token = it },
+                label = "Vygenerovaný tajný token",
+                placeholder = "Klikni na Vygenerovat...",
+                isPassword = !showToken,
+                trailingIcon = {
+                    IconButton(onClick = { showToken = !showToken }) {
+                        Icon(
+                            imageVector = if (showToken) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (showToken) "Skrýt token" else "Zobrazit token",
+                            tint = EstuaryColors.TextSecondary
+                        )
+                    }
+                },
+                colors = connFieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            val wafExpr = ServerSession.buildCloudflareWafExpression(headerName, token)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 EstuaryActionButton(
-                    text = "Odhlásit se ze serveru",
+                    text = "Vygenerovat token",
                     isPrimary = false,
-                    onClick = onLogout
+                    onClick = {
+                        token = generateSecureRemoteToken()
+                        showToken = true
+                        copiedNotice = "Nový token vygenerován (nezapomeň uložit a vložit do Cloudflare)."
+                    },
+                    leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) }
                 )
+                EstuaryActionButton(
+                    text = "Kopírovat token",
+                    isPrimary = false,
+                    onClick = {
+                        if (token.isNotBlank()) {
+                            clipboard.setText(AnnotatedString(token.trim()))
+                            copiedNotice = "Token zkopírován do schránky."
+                        }
+                    },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
+                )
+                EstuaryActionButton(
+                    text = "Kopírovat CF WAF pravidlo",
+                    isPrimary = false,
+                    onClick = {
+                        clipboard.setText(AnnotatedString(wafExpr))
+                        copiedNotice = "CF WAF pravidlo zkopírováno do schránky."
+                    },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
+                )
+            }
+            if (token.isNotBlank()) {
+                Text(
+                    text = wafExpr,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = EstuaryColors.AccentBright
+                )
+            }
+            if (!copiedNotice.isNullOrBlank()) {
+                Text(
+                    text = copiedNotice!!,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EstuaryColors.Success
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EstuaryActionButton(
+                    text = "Uložit připojení",
+                    isPrimary = true,
+                    onClick = { onUpdateConnectionConfig(localUrl, remoteUrl, headerName, token) }
+                )
+                EstuaryActionButton(
+                    text = if (isTestingConnection) "Testuji..." else "Otestovat vzdálenou",
+                    isPrimary = false,
+                    onClick = {
+                        if (!isTestingConnection) onTestRemoteConnection(remoteUrl, headerName, token)
+                    }
+                )
+                if (session.hasRemoteServer()) {
+                    EstuaryActionButton(
+                        text = if (session.isUsingRemoteUrl) "Přepnout na LAN" else "Přepnout na vzdálenou",
+                        isPrimary = false,
+                        onClick = { onSwitchConnectionEndpoint(!session.isUsingRemoteUrl) }
+                    )
+                }
+            }
+            if (!connectionTestStatus.isNullOrBlank()) {
+                Text(
+                    text = connectionTestStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (connectionTestStatus.startsWith("Chyba")) EstuaryColors.Error else EstuaryColors.Success
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+            EstuaryActionButton(
+                text = "Odhlásit se ze serveru",
+                isPrimary = false,
+                onClick = onLogout
+            )
         }
     }
 }
