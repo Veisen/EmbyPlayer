@@ -8,15 +8,21 @@ import cz.embyplayer.model.EmbyMediaSource
 import cz.embyplayer.model.PlaybackMethod
 import cz.embyplayer.storage.PreferencesStorage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 
 enum class YouTubeTab(val label: String) {
     TRENDING("Trendy"),
     SUBSCRIPTIONS("Odběry"),
+    LIBRARY("Knihovna"),
     HISTORY("Historie"),
     SEARCH("Hledat")
 }
@@ -33,6 +39,8 @@ data class YouTubeUiState(
     val searchResults: List<YouTubeVideoItem> = emptyList(),
     val selectedChannel: YouTubeChannelItem? = null,
     val channelVideos: List<YouTubeVideoItem> = emptyList(),
+    val selectedPlaylist: YouTubePlaylistItem? = null,
+    val playlistVideos: List<YouTubeVideoItem> = emptyList(),
     val selectedVideoDetail: YouTubeStreamInfo? = null,
     val detailDislikes: YouTubeDislikeInfo? = null,
     val detailSponsorSegments: List<YouTubeSponsorSegment> = emptyList(),
@@ -40,6 +48,14 @@ data class YouTubeUiState(
     val isLoadingComments: Boolean = false,
     val commentsLoadedForVideoId: String? = null,
     val commentsError: String? = null,
+    val showAuthDialog: Boolean = false,
+    val deviceCodeInfo: YouTubeDeviceCodeInfo? = null,
+    val isAuthLoading: Boolean = false,
+    val authStatusMessage: String? = null,
+    val isSyncingAccount: Boolean = false,
+    val googleSubscriptions: List<YouTubeChannelItem> = emptyList(),
+    val googlePlaylists: List<YouTubePlaylistItem> = emptyList(),
+    val googleLikedVideos: List<YouTubeVideoItem> = emptyList(),
     val localState: YouTubeLocalState = YouTubeLocalState()
 )
 
@@ -50,6 +66,7 @@ class YouTubeController(
     private val onPlayResolved: (ResolvedPlayback) -> Unit
 ) {
     private val extrasClient = YouTubeExtrasClient()
+    private val oauthClient = YouTubeOAuthClient()
     private val _state = MutableStateFlow(YouTubeUiState())
     val state: StateFlow<YouTubeUiState> = _state.asStateFlow()
 
@@ -57,6 +74,7 @@ class YouTubeController(
     private var activeVideoId: String? = null
     private var activeSponsorSegments: List<YouTubeSponsorSegment> = emptyList()
     private val skippedSegmentUuids = mutableSetOf<String>()
+    private var authPollJob: Job? = null
 
     fun ensureLoaded() {
         if (hasInitialized) return
@@ -65,6 +83,9 @@ class YouTubeController(
             val saved = storage.loadYouTubeState()
             _state.update { it.copy(localState = saved) }
             loadTrending(force = true)
+            if (saved.auth.isSignedIn) {
+                syncGoogleAccount()
+            }
         }
     }
 
@@ -74,11 +95,21 @@ class YouTubeController(
                 activeTab = tab,
                 selectedChannel = null,
                 channelVideos = emptyList(),
+                selectedPlaylist = null,
+                playlistVideos = emptyList(),
                 errorMessage = null
             )
         }
         if (tab == YouTubeTab.TRENDING && _state.value.trendingVideos.isEmpty()) {
             loadTrending(force = true)
+        }
+        if ((tab == YouTubeTab.SUBSCRIPTIONS || tab == YouTubeTab.LIBRARY) &&
+            _state.value.localState.auth.isSignedIn &&
+            _state.value.googleSubscriptions.isEmpty() &&
+            _state.value.googlePlaylists.isEmpty() &&
+            !_state.value.isSyncingAccount
+        ) {
+            syncGoogleAccount()
         }
     }
 
@@ -126,6 +157,8 @@ class YouTubeController(
                 searchQuery = trimmed,
                 selectedChannel = null,
                 channelVideos = emptyList(),
+                selectedPlaylist = null,
+                playlistVideos = emptyList(),
                 isLoading = true,
                 errorMessage = null
             )
@@ -151,7 +184,7 @@ class YouTubeController(
     fun openChannel(channelUrl: String) {
         if (channelUrl.isBlank()) return
         clearDetailState()
-        _state.update { it.copy(isLoading = true, errorMessage = null) }
+        _state.update { it.copy(selectedPlaylist = null, playlistVideos = emptyList(), isLoading = true, errorMessage = null) }
         scope.launch {
             val result = service.getChannelVideos(channelUrl)
             _state.update { prev ->
@@ -176,6 +209,229 @@ class YouTubeController(
 
     fun closeChannel() {
         _state.update { it.copy(selectedChannel = null, channelVideos = emptyList()) }
+    }
+
+    fun openPlaylist(playlist: YouTubePlaylistItem) {
+        _state.update { it.copy(selectedChannel = null, channelVideos = emptyList(), isLoading = true, errorMessage = null) }
+        scope.launch {
+            val token = ensureValidAccessToken()
+            if (token == null) {
+                _state.update { it.copy(isLoading = false, errorMessage = "Přihlášení k Google účtu vypršelo.") }
+                return@launch
+            }
+            val result = oauthClient.fetchPlaylistVideos(token, playlist.id)
+            _state.update { prev ->
+                result.fold(
+                    onSuccess = { list ->
+                        prev.copy(
+                            isLoading = false,
+                            selectedPlaylist = playlist,
+                            playlistVideos = list
+                        )
+                    },
+                    onFailure = { err ->
+                        prev.copy(
+                            isLoading = false,
+                            errorMessage = "Nepodařilo se načíst playlist: ${err.message ?: err}"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    fun closePlaylist() {
+        _state.update { it.copy(selectedPlaylist = null, playlistVideos = emptyList()) }
+    }
+
+    fun openAuthDialog() {
+        _state.update {
+            it.copy(
+                showAuthDialog = true,
+                authStatusMessage = null
+            )
+        }
+    }
+
+    fun dismissAuthDialog() {
+        authPollJob?.cancel()
+        authPollJob = null
+        _state.update {
+            it.copy(
+                showAuthDialog = false,
+                deviceCodeInfo = null,
+                isAuthLoading = false,
+                authStatusMessage = null
+            )
+        }
+    }
+
+    fun startGoogleDeviceLogin(clientId: String, clientSecret: String) {
+        val cleanId = clientId.trim()
+        val cleanSecret = clientSecret.trim()
+        if (cleanId.isBlank()) {
+            _state.update { it.copy(authStatusMessage = "Zadejte Google OAuth Client ID.") }
+            return
+        }
+        authPollJob?.cancel()
+        _state.update {
+            it.copy(
+                isAuthLoading = true,
+                deviceCodeInfo = null,
+                authStatusMessage = "Žádám Google o přihlašovací kód…"
+            )
+        }
+        updateLocalState {
+            it.copy(auth = it.auth.copy(clientId = cleanId, clientSecret = cleanSecret))
+        }
+
+        authPollJob = scope.launch {
+            val codeResult = oauthClient.requestDeviceCode(cleanId)
+            val info = codeResult.getOrElse { err ->
+                _state.update {
+                    it.copy(
+                        isAuthLoading = false,
+                        authStatusMessage = err.message ?: "Nepodařilo se získat kód."
+                    )
+                }
+                return@launch
+            }
+
+            _state.update {
+                it.copy(
+                    isAuthLoading = false,
+                    deviceCodeInfo = info,
+                    authStatusMessage = "Čekám na potvrzení v prohlížeči…"
+                )
+            }
+
+            var intervalSec = info.intervalSeconds.coerceAtLeast(3)
+            val deadlineMs = Clock.System.now().toEpochMilliseconds() + (info.expiresInSeconds * 1000L)
+
+            while (isActive && Clock.System.now().toEpochMilliseconds() < deadlineMs) {
+                delay(intervalSec * 1000L)
+                when (val poll = oauthClient.pollForToken(cleanId, cleanSecret, info.deviceCode)) {
+                    is YouTubeTokenPollResult.Pending -> Unit
+                    is YouTubeTokenPollResult.SlowDown -> intervalSec += 2
+                    is YouTubeTokenPollResult.Error -> {
+                        _state.update {
+                            it.copy(
+                                deviceCodeInfo = null,
+                                authStatusMessage = poll.message
+                            )
+                        }
+                        return@launch
+                    }
+                    is YouTubeTokenPollResult.Authorized -> {
+                        val profile = oauthClient.fetchMyProfile(poll.accessToken).getOrNull()
+                        updateLocalState { prev ->
+                            prev.copy(
+                                auth = prev.auth.copy(
+                                    clientId = cleanId,
+                                    clientSecret = cleanSecret,
+                                    accessToken = poll.accessToken,
+                                    refreshToken = poll.refreshToken.ifBlank { prev.auth.refreshToken },
+                                    expiresAtMs = poll.expiresAtMs,
+                                    accountName = profile?.first ?: "Google účet",
+                                    accountAvatarUrl = profile?.second.orEmpty()
+                                )
+                            )
+                        }
+                        _state.update {
+                            it.copy(
+                                deviceCodeInfo = null,
+                                authStatusMessage = "Přihlášeno jako ${profile?.first ?: "Google účet"}."
+                            )
+                        }
+                        syncGoogleAccount()
+                        return@launch
+                    }
+                }
+            }
+            if (isActive) {
+                _state.update {
+                    it.copy(
+                        deviceCodeInfo = null,
+                        authStatusMessage = "Platnost kódu vypršela. Zkuste to znovu."
+                    )
+                }
+            }
+        }
+    }
+
+    fun signOutGoogle() {
+        authPollJob?.cancel()
+        authPollJob = null
+        updateLocalState { prev ->
+            prev.copy(
+                auth = YouTubeAuthState(
+                    clientId = prev.auth.clientId,
+                    clientSecret = prev.auth.clientSecret
+                )
+            )
+        }
+        _state.update {
+            it.copy(
+                deviceCodeInfo = null,
+                googleSubscriptions = emptyList(),
+                googlePlaylists = emptyList(),
+                googleLikedVideos = emptyList(),
+                selectedPlaylist = null,
+                playlistVideos = emptyList(),
+                authStatusMessage = "Účet odhlášen."
+            )
+        }
+    }
+
+    fun syncGoogleAccount() {
+        if (!_state.value.localState.auth.isSignedIn || _state.value.isSyncingAccount) return
+        scope.launch {
+            _state.update { it.copy(isSyncingAccount = true, errorMessage = null) }
+            val token = ensureValidAccessToken()
+            if (token == null) {
+                _state.update {
+                    it.copy(
+                        isSyncingAccount = false,
+                        errorMessage = "Google relace vypršela. Přihlaste se prosím znovu."
+                    )
+                }
+                return@launch
+            }
+
+            val subsDef = async { oauthClient.fetchMySubscriptions(token) }
+            val playlistsDef = async { oauthClient.fetchMyPlaylists(token) }
+            val likedDef = async { oauthClient.fetchLikedVideos(token) }
+
+            val subsRes = subsDef.await()
+            val playlistsRes = playlistsDef.await()
+            val likedRes = likedDef.await()
+
+            val firstError = subsRes.exceptionOrNull() ?: playlistsRes.exceptionOrNull() ?: likedRes.exceptionOrNull()
+            _state.update { prev ->
+                prev.copy(
+                    isSyncingAccount = false,
+                    googleSubscriptions = subsRes.getOrDefault(prev.googleSubscriptions),
+                    googlePlaylists = playlistsRes.getOrDefault(prev.googlePlaylists),
+                    googleLikedVideos = likedRes.getOrDefault(prev.googleLikedVideos),
+                    errorMessage = if (firstError != null && subsRes.isFailure && playlistsRes.isFailure) {
+                        "Synchronizace Google účtu selhala: ${firstError.message ?: firstError}"
+                    } else prev.errorMessage
+                )
+            }
+        }
+    }
+
+    private suspend fun ensureValidAccessToken(): String? {
+        val auth = _state.value.localState.auth
+        if (!auth.isSignedIn) return null
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        if (auth.accessToken.isNotBlank() && auth.expiresAtMs > nowMs + 60_000L) {
+            return auth.accessToken
+        }
+        if (auth.refreshToken.isBlank()) return auth.accessToken.ifBlank { null }
+        val refreshed = oauthClient.refreshAccessToken(auth).getOrNull() ?: return null
+        updateLocalState { it.copy(auth = refreshed) }
+        return refreshed.accessToken
     }
 
     fun toggleSubscribe(channel: YouTubeChannelItem) {
@@ -228,7 +484,6 @@ class YouTubeController(
                     _state.update {
                         it.copy(isResolvingVideo = false, selectedVideoDetail = info)
                     }
-                    // Načíst Return YouTube Dislike a SponsorBlock paralelně na pozadí
                     val targetId = info.video.id
                     scope.launch {
                         val dislikeInfo = extrasClient.fetchReturnYouTubeDislike(targetId)
@@ -261,12 +516,7 @@ class YouTubeController(
 
     fun loadCommentsForDetail(videoId: String, videoUrl: String) {
         if (_state.value.isLoadingComments) return
-        _state.update {
-            it.copy(
-                isLoadingComments = true,
-                commentsError = null
-            )
-        }
+        _state.update { it.copy(isLoadingComments = true, commentsError = null) }
         scope.launch {
             val result = service.getComments(videoUrl)
             _state.update { prev ->
@@ -332,7 +582,6 @@ class YouTubeController(
         val historyUpdated = (listOf(info.video) + _state.value.localState.watchHistory.filterNot { it.id == info.video.id }).take(100)
         updateLocalState { it.copy(watchHistory = historyUpdated) }
 
-        // Připravit SponsorBlock segmenty pro aktivní přehrávání
         val videoId = info.video.id
         activeVideoId = videoId
         skippedSegmentUuids.clear()
@@ -398,10 +647,6 @@ class YouTubeController(
         onPlayResolved(resolved)
     }
 
-    /**
-     * Vrací `(targetEndMs, labelCs)`, pokud přehrávání právě vstoupilo do SponsorBlock segmentu,
-     * který ještě nebyl přeskočen.
-     */
     fun checkSponsorBlockSkip(videoId: String, positionMs: Long): Pair<Long, String>? {
         if (!_state.value.localState.sponsorBlockEnabled) return null
         if (activeVideoId != videoId) return null
@@ -419,8 +664,16 @@ class YouTubeController(
 
     fun handleBack(): Boolean {
         val cur = _state.value
+        if (cur.showAuthDialog) {
+            dismissAuthDialog()
+            return true
+        }
         if (cur.selectedVideoDetail != null) {
             closeVideoDetail()
+            return true
+        }
+        if (cur.selectedPlaylist != null) {
+            closePlaylist()
             return true
         }
         if (cur.selectedChannel != null) {

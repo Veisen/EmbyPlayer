@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -28,13 +30,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,16 +70,18 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import androidx.compose.material.icons.filled.ThumbDown
-import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material3.CircularProgressIndicator
+import cz.embyplayer.youtube.YouTubeAuthState
 import cz.embyplayer.youtube.YouTubeChannelItem
 import cz.embyplayer.youtube.YouTubeComment
 import cz.embyplayer.youtube.YouTubeController
+import cz.embyplayer.youtube.YouTubeDeviceCodeInfo
 import cz.embyplayer.youtube.YouTubeDislikeInfo
+import cz.embyplayer.youtube.YouTubePlaylistItem
 import cz.embyplayer.youtube.YouTubeQualityOption
 import cz.embyplayer.youtube.YouTubeSponsorSegment
 import cz.embyplayer.youtube.YouTubeStreamInfo
@@ -114,20 +124,25 @@ fun YouTubeScreen(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header + tabs
+        val inSubView = state.selectedChannel != null || state.selectedPlaylist != null
+
+        // Header + actions
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                if (state.selectedChannel != null) {
+                if (state.selectedChannel != null || state.selectedPlaylist != null) {
                     IconButton(
-                        onClick = { controller.closeChannel() },
+                        onClick = {
+                            if (state.selectedPlaylist != null) controller.closePlaylist()
+                            else controller.closeChannel()
+                        },
                         modifier = Modifier
                             .size(36.dp)
                             .estuaryFocusBorder(shape = EstuaryShapes.Button)
@@ -135,12 +150,12 @@ fun YouTubeScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Zpět z kanálu",
+                            contentDescription = if (state.selectedPlaylist != null) "Zpět z playlistu" else "Zpět z kanálu",
                             tint = EstuaryColors.TextPrimary
                         )
                     }
                     Text(
-                        text = state.selectedChannel.name,
+                        text = state.selectedChannel?.name ?: state.selectedPlaylist?.title.orEmpty(),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = EstuaryColors.TextPrimary,
@@ -165,21 +180,55 @@ fun YouTubeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                EstuaryFilterChip(
-                    selected = state.localState.sponsorBlockEnabled,
-                    onClick = { controller.toggleSponsorBlock() },
-                    label = if (state.localState.sponsorBlockEnabled) "SponsorBlock ✓" else "SponsorBlock"
-                )
-                EstuaryFilterChip(
-                    selected = state.localState.hideShorts,
-                    onClick = { controller.toggleHideShorts() },
-                    label = if (state.localState.hideShorts) "Shorts skryté" else "Zobrazit Shorts"
-                )
+                val auth = state.localState.auth
+                val pillShape = RoundedCornerShape(8.dp)
+                Row(
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(
+                            if (auth.isSignedIn) EstuaryColors.Accent.copy(alpha = 0.22f) else EstuaryColors.SurfaceElevated,
+                            pillShape
+                        )
+                        .estuaryFocusBorder(shape = pillShape, scaleOnFocus = 1.03f)
+                        .clickable { controller.openAuthDialog() }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (auth.isSignedIn && auth.accountAvatarUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = auth.accountAvatarUrl,
+                            contentDescription = auth.accountName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(20.dp).clip(CircleShape)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.AccountCircle,
+                            contentDescription = null,
+                            tint = if (auth.isSignedIn) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Text(
+                        text = if (auth.isSignedIn) auth.accountName.ifBlank { "Google účet" } else "Přihlásit Google",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (auth.isSignedIn) EstuaryColors.AccentBright else EstuaryColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 IconButton(
                     onClick = {
                         when {
+                            state.selectedPlaylist != null -> controller.openPlaylist(state.selectedPlaylist)
                             state.selectedChannel != null -> controller.openChannel(state.selectedChannel.url)
                             state.activeTab == YouTubeTab.SEARCH && state.searchQuery.isNotBlank() -> controller.search(state.searchQuery)
+                            state.activeTab == YouTubeTab.SUBSCRIPTIONS || state.activeTab == YouTubeTab.LIBRARY -> {
+                                if (state.localState.auth.isSignedIn) controller.syncGoogleAccount()
+                                else controller.openAuthDialog()
+                            }
                             else -> controller.loadTrending(force = true)
                         }
                     },
@@ -197,14 +246,13 @@ fun YouTubeScreen(
             }
         }
 
-        // Tabs + quality picker when not inside channel
-        if (state.selectedChannel == null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+        // Tabs + quality picker + filters when not inside channel/playlist
+        if (!inSubView) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 YouTubeTab.entries.forEachIndexed { idx, tab ->
                     val selected = state.activeTab == tab
@@ -232,7 +280,7 @@ fun YouTubeScreen(
                         )
                     }
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(6.dp))
                 listOf(720, 1080, 1440, 2160).forEach { q ->
                     EstuaryFilterChip(
                         selected = state.localState.maxQualityHeight == q,
@@ -240,6 +288,17 @@ fun YouTubeScreen(
                         label = "${q}p"
                     )
                 }
+                Spacer(Modifier.width(6.dp))
+                EstuaryFilterChip(
+                    selected = state.localState.sponsorBlockEnabled,
+                    onClick = { controller.toggleSponsorBlock() },
+                    label = if (state.localState.sponsorBlockEnabled) "SponsorBlock ✓" else "SponsorBlock"
+                )
+                EstuaryFilterChip(
+                    selected = state.localState.hideShorts,
+                    onClick = { controller.toggleHideShorts() },
+                    label = if (state.localState.hideShorts) "Shorts skryté" else "Zobrazit Shorts"
+                )
             }
             if (state.activeTab == YouTubeTab.TRENDING) {
                 Row(
@@ -261,7 +320,7 @@ fun YouTubeScreen(
         }
 
         // Search input row
-        if (state.selectedChannel == null && state.activeTab == YouTubeTab.SEARCH) {
+        if (!inSubView && state.activeTab == YouTubeTab.SEARCH) {
             val fieldColors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = EstuaryColors.AccentBright,
                 unfocusedBorderColor = EstuaryColors.BorderSubtle,
@@ -303,7 +362,7 @@ fun YouTubeScreen(
             }
         }
 
-        if (state.isLoading || state.isResolvingVideo) {
+        if (state.isLoading || state.isResolvingVideo || state.isSyncingAccount) {
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth(),
                 color = EstuaryColors.AccentBright,
@@ -377,15 +436,118 @@ fun YouTubeScreen(
             }
         }
 
-        // Subscriptions tab (local channels)
-        if (state.selectedChannel == null && state.activeTab == YouTubeTab.SUBSCRIPTIONS) {
-            if (state.localState.subscribedChannels.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // Playlist header card
+        state.selectedPlaylist?.let { playlist ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(EstuaryColors.Surface, RoundedCornerShape(12.dp))
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(96.dp)
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(EstuaryColors.SurfaceElevated),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (playlist.thumbnailUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = playlist.thumbnailUrl,
+                            contentDescription = playlist.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null, tint = EstuaryColors.AccentBright, modifier = Modifier.size(32.dp))
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Zatím neodebíráš žádné kanály. Otevři jakékoli video nebo kanál a klepni na „Odebírat“ (ukládá se lokálně bez Google účtu).",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = playlist.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = EstuaryColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (playlist.itemCount > 0) "${playlist.itemCount} videí v playlistu" else "${state.playlistVideos.size} načtených videí",
+                        style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
+                }
+            }
+        }
+
+        // Subscriptions tab (Google account + local channels)
+        if (!inSubView && state.activeTab == YouTubeTab.SUBSCRIPTIONS) {
+            val googleUrls = remember(state.googleSubscriptions) {
+                state.googleSubscriptions.map { it.url.lowercase() }.toSet()
+            }
+            val localOnly = remember(state.localState.subscribedChannels, googleUrls) {
+                state.localState.subscribedChannels.filterNot { it.url.lowercase() in googleUrls }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (state.localState.auth.isSignedIn) {
+                        "Google odběry: ${state.googleSubscriptions.size} • Lokální: ${localOnly.size}"
+                    } else {
+                        "Lokální odběry: ${state.localState.subscribedChannels.size}"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = EstuaryColors.TextSecondary
+                )
+                if (state.localState.auth.isSignedIn) {
+                    EstuaryActionButton(
+                        text = if (state.isSyncingAccount) "Synchronizuji…" else "Synchronizovat",
+                        isPrimary = false,
+                        onClick = { controller.syncGoogleAccount() },
+                        leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null) }
+                    )
+                } else {
+                    EstuaryActionButton(
+                        text = "Přihlásit Google",
+                        isPrimary = true,
+                        onClick = { controller.openAuthDialog() },
+                        leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null) }
+                    )
+                }
+            }
+
+            if (state.googleSubscriptions.isEmpty() && localOnly.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        Text(
+                            text = if (state.isSyncingAccount) {
+                                "Synchronizuji odběry z Google účtu…"
+                            } else {
+                                "Zatím nemáš žádné odběry. Přihlas se přes Google kód (QR) pro synchronizaci svých odběrů, nebo otevři libovolný kanál a klepni na „Odebírat“."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = EstuaryColors.TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        if (!state.localState.auth.isSignedIn && !state.isSyncingAccount) {
+                            EstuaryActionButton(
+                                text = "Přihlásit přes Google kód (QR)",
+                                isPrimary = true,
+                                onClick = { controller.openAuthDialog() },
+                                leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null) }
+                            )
+                        }
+                    }
                 }
             } else {
                 LazyVerticalGrid(
@@ -395,50 +557,182 @@ fun YouTubeScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(state.localState.subscribedChannels, key = { it.url }) { ch ->
-                        val shape = RoundedCornerShape(10.dp)
+                    if (state.googleSubscriptions.isNotEmpty()) {
+                        item(key = "header_google_subs", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                text = "Google účet (${state.googleSubscriptions.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = EstuaryColors.AccentBright,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        items(state.googleSubscriptions, key = { "g_${it.url}" }) { ch ->
+                            YouTubeChannelCard(channel = ch, onClick = { controller.openChannel(ch.url) })
+                        }
+                    }
+                    if (localOnly.isNotEmpty()) {
+                        item(key = "header_local_subs", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                text = "Lokální odběry (${localOnly.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = EstuaryColors.TextPrimary,
+                                modifier = Modifier.padding(top = if (state.googleSubscriptions.isNotEmpty()) 8.dp else 4.dp)
+                            )
+                        }
+                        items(localOnly, key = { "l_${it.url}" }) { ch ->
+                            YouTubeChannelCard(channel = ch, onClick = { controller.openChannel(ch.url) })
+                        }
+                    }
+                }
+            }
+        } else if (!inSubView && state.activeTab == YouTubeTab.LIBRARY) {
+            // Library tab (Google playlists + liked videos)
+            if (!state.localState.auth.isSignedIn) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        modifier = Modifier
+                            .width(560.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(EstuaryColors.Surface)
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountCircle,
+                            contentDescription = null,
+                            tint = EstuaryColors.AccentBright,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Text(
+                            text = "Propojit Google účet",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = EstuaryColors.TextPrimary
+                        )
+                        Text(
+                            text = "Po přihlášení přes Google OAuth 2.0 Device Flow (QR kód) získáš přístup ke svým odběrům, playlistům a oblíbeným videím. Přehrávání nadále běží bez reklam.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = EstuaryColors.TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "Poznámka: Google již přes Data API v3 nezpřístupňuje historii sledování účtu. Lokální historie sledování zůstává dostupná na záložce „Historie“.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EstuaryColors.TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        EstuaryActionButton(
+                            text = "Přihlásit přes Google kód (QR)",
+                            isPrimary = true,
+                            onClick = { controller.openAuthDialog() },
+                            leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null) }
+                        )
+                    }
+                }
+            } else {
+                val liked = remember(state.googleLikedVideos, state.localState.hideShorts) {
+                    filterShorts(state.googleLikedVideos)
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    item(key = "lib_toolbar", span = { GridItemSpan(maxLineSpan) }) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shape)
-                                .background(EstuaryColors.Surface, shape)
-                                .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.02f)
-                                .clickable { controller.openChannel(ch.url) }
-                                .padding(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            if (ch.avatarUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = ch.avatarUrl,
-                                    contentDescription = ch.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(48.dp).clip(CircleShape)
+                            Text(
+                                text = "Účet: ${state.localState.auth.accountName.ifBlank { "Google účet" }} • ${state.googlePlaylists.size} playlistů • ${liked.size} oblíbených",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = EstuaryColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EstuaryActionButton(
+                                text = if (state.isSyncingAccount) "Synchronizuji…" else "Synchronizovat",
+                                isPrimary = false,
+                                onClick = { controller.syncGoogleAccount() },
+                                leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null) }
+                            )
+                        }
+                    }
+
+                    if (state.isSyncingAccount && state.googlePlaylists.isEmpty() && liked.isEmpty()) {
+                        item(key = "lib_loading", span = { GridItemSpan(maxLineSpan) }) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.dp,
+                                    color = EstuaryColors.AccentBright
                                 )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(EstuaryColors.Accent.copy(alpha = 0.25f)),
-                                    contentAlignment = Alignment.Center
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "Načítám playlisty a oblíbená videa…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = EstuaryColors.TextSecondary
+                                )
+                            }
+                        }
+                    } else {
+                        if (state.googlePlaylists.isNotEmpty()) {
+                            item(key = "lib_playlists_header", span = { GridItemSpan(maxLineSpan) }) {
+                                Text(
+                                    text = "Moje playlisty (${state.googlePlaylists.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EstuaryColors.TextPrimary
+                                )
+                            }
+                            item(key = "lib_playlists_row", span = { GridItemSpan(maxLineSpan) }) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Icon(Icons.Default.Subscriptions, contentDescription = null, tint = EstuaryColors.AccentBright)
+                                    items(state.googlePlaylists, key = { it.id }) { pl ->
+                                        YouTubePlaylistCard(
+                                            playlist = pl,
+                                            onClick = { controller.openPlaylist(pl) }
+                                        )
+                                    }
                                 }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
+                        }
+                        item(key = "lib_liked_header", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                text = "Oblíbená videa (${liked.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = EstuaryColors.TextPrimary,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        if (liked.isEmpty()) {
+                            item(key = "lib_liked_empty", span = { GridItemSpan(maxLineSpan) }) {
                                 Text(
-                                    text = ch.name,
+                                    text = "Zatím nebyla nalezena žádná oblíbená videa.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = EstuaryColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = EstuaryColors.TextSecondary,
+                                    modifier = Modifier.padding(vertical = 12.dp)
                                 )
-                                Text(
-                                    text = "Otevřít videa kanálu",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EstuaryColors.TextSecondary
+                            }
+                        } else {
+                            items(liked, key = { "liked_${it.id}_${it.url}" }) { video ->
+                                YouTubeVideoCard(
+                                    video = video,
+                                    onClick = { controller.openVideoDetail(video) }
                                 )
                             }
                         }
@@ -446,9 +740,20 @@ fun YouTubeScreen(
                 }
             }
         } else {
-            // Video grid for Trending / Search / History / Channel
-            val videos = remember(state.selectedChannel, state.activeTab, state.trendingVideos, state.searchResults, state.channelVideos, state.localState.watchHistory, state.localState.hideShorts) {
+            // Video grid for Trending / Search / History / Channel / Playlist
+            val videos = remember(
+                state.selectedChannel,
+                state.selectedPlaylist,
+                state.activeTab,
+                state.trendingVideos,
+                state.searchResults,
+                state.channelVideos,
+                state.playlistVideos,
+                state.localState.watchHistory,
+                state.localState.hideShorts
+            ) {
                 val raw = when {
+                    state.selectedPlaylist != null -> state.playlistVideos
                     state.selectedChannel != null -> state.channelVideos
                     state.activeTab == YouTubeTab.TRENDING -> state.trendingVideos
                     state.activeTab == YouTubeTab.SEARCH -> state.searchResults
@@ -458,7 +763,7 @@ fun YouTubeScreen(
                 filterShorts(raw)
             }
 
-            if (state.selectedChannel == null && state.activeTab == YouTubeTab.HISTORY && state.localState.watchHistory.isNotEmpty()) {
+            if (!inSubView && state.activeTab == YouTubeTab.HISTORY && state.localState.watchHistory.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
@@ -476,6 +781,7 @@ fun YouTubeScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = when {
+                            state.selectedPlaylist != null -> "Tento playlist neobsahuje žádná videa."
                             state.activeTab == YouTubeTab.SEARCH && state.searchQuery.isBlank() ->
                                 "Zadej dotaz výše a klepni na „Hledat“."
                             state.activeTab == YouTubeTab.HISTORY ->
@@ -503,6 +809,24 @@ fun YouTubeScreen(
                 }
             }
         }
+    }
+
+    // Google OAuth 2.0 TV Device Flow Dialog
+    if (state.showAuthDialog) {
+        YouTubeGoogleAuthDialog(
+            auth = state.localState.auth,
+            deviceCodeInfo = state.deviceCodeInfo,
+            isLoading = state.isAuthLoading,
+            isSyncing = state.isSyncingAccount,
+            statusMessage = state.authStatusMessage,
+            subscriptionsCount = state.googleSubscriptions.size,
+            playlistsCount = state.googlePlaylists.size,
+            likedCount = state.googleLikedVideos.size,
+            onStartLogin = { clientId, clientSecret -> controller.startGoogleDeviceLogin(clientId, clientSecret) },
+            onSync = { controller.syncGoogleAccount() },
+            onSignOut = { controller.signOutGoogle() },
+            onDismiss = { controller.dismissAuthDialog() }
+        )
     }
 
     // Video Detail Dialog
@@ -543,6 +867,424 @@ fun YouTubeScreen(
             onDismiss = { controller.closeVideoDetail() }
         )
     }
+}
+
+@Composable
+private fun YouTubeChannelCard(
+    channel: YouTubeChannelItem,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(EstuaryColors.Surface, shape)
+            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.02f)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (channel.avatarUrl.isNotBlank()) {
+            AsyncImage(
+                model = channel.avatarUrl,
+                contentDescription = channel.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(48.dp).clip(CircleShape)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(EstuaryColors.Accent.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Subscriptions, contentDescription = null, tint = EstuaryColors.AccentBright)
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = channel.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = EstuaryColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Otevřít videa kanálu",
+                style = MaterialTheme.typography.labelSmall,
+                color = EstuaryColors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun YouTubePlaylistCard(
+    playlist: YouTubePlaylistItem,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier = Modifier
+            .width(210.dp)
+            .clip(shape)
+            .background(EstuaryColors.Surface, shape)
+            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.03f)
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            if (playlist.thumbnailUrl.isNotBlank()) {
+                AsyncImage(
+                    model = playlist.thumbnailUrl,
+                    contentDescription = playlist.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null, tint = EstuaryColors.AccentBright, modifier = Modifier.size(40.dp))
+            }
+            if (playlist.itemCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .background(Color(0xCC000000), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = playlist.itemCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+        Text(
+            text = playlist.title,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = EstuaryColors.TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(10.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun YouTubeGoogleAuthDialog(
+    auth: YouTubeAuthState,
+    deviceCodeInfo: YouTubeDeviceCodeInfo?,
+    isLoading: Boolean,
+    isSyncing: Boolean,
+    statusMessage: String?,
+    subscriptionsCount: Int,
+    playlistsCount: Int,
+    likedCount: Int,
+    onStartLogin: (String, String) -> Unit,
+    onSync: () -> Unit,
+    onSignOut: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var clientId by remember(auth.clientId) { mutableStateOf(auth.clientId) }
+    var clientSecret by remember(auth.clientSecret) { mutableStateOf(auth.clientSecret) }
+    var showSecret by remember { mutableStateOf(false) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = EstuaryColors.AccentBright,
+        unfocusedBorderColor = EstuaryColors.BorderSubtle,
+        focusedTextColor = EstuaryColors.TextPrimary,
+        unfocusedTextColor = EstuaryColors.TextPrimary,
+        focusedLabelColor = EstuaryColors.AccentBright,
+        unfocusedLabelColor = EstuaryColors.TextSecondary
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = EstuaryColors.SurfaceSolid,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.AccountCircle, contentDescription = null, tint = EstuaryColors.AccentBright)
+                Text(
+                    text = when {
+                        deviceCodeInfo != null -> "Potvrď přihlášení u Google"
+                        auth.isSignedIn -> "Google účet"
+                        else -> "Přihlášení k Google účtu"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = EstuaryColors.TextPrimary
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = if (deviceCodeInfo != null) Alignment.CenterHorizontally else Alignment.Start
+            ) {
+                when {
+                    deviceCodeInfo != null -> {
+                        Text(
+                            text = "Naskenuj QR kód telefonem nebo otevři adresu níže a zadej kód:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EstuaryColors.TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = deviceCodeInfo.verificationUrl,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EstuaryColors.AccentBright,
+                            textAlign = TextAlign.Center
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(EstuaryColors.SurfaceElevated)
+                                .padding(horizontal = 20.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = deviceCodeInfo.userCode,
+                                fontSize = 28.sp,
+                                letterSpacing = 4.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EstuaryColors.TextPrimary
+                            )
+                        }
+                        QrCodeImage(
+                            content = deviceCodeInfo.verificationUrl,
+                            size = 180.dp
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = EstuaryColors.AccentBright
+                            )
+                            Text(
+                                text = statusMessage ?: "Čekám na potvrzení v prohlížeči…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EstuaryColors.TextSecondary
+                            )
+                        }
+                    }
+                    auth.isSignedIn -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(EstuaryColors.SurfaceElevated)
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (auth.accountAvatarUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = auth.accountAvatarUrl,
+                                    contentDescription = auth.accountName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(44.dp).clip(CircleShape)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.AccountCircle,
+                                    contentDescription = null,
+                                    tint = EstuaryColors.AccentBright,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = auth.accountName.ifBlank { "Google účet" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EstuaryColors.TextPrimary
+                                )
+                                Text(
+                                    text = "Přihlášeno (YouTube Data API v3 – pouze pro čtení)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EstuaryColors.Success
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            EstuaryBadge(
+                                text = "Odběry: $subscriptionsCount",
+                                containerColor = EstuaryColors.SurfaceElevated,
+                                contentColor = EstuaryColors.TextPrimary
+                            )
+                            EstuaryBadge(
+                                text = "Playlisty: $playlistsCount",
+                                containerColor = EstuaryColors.SurfaceElevated,
+                                contentColor = EstuaryColors.TextPrimary
+                            )
+                            EstuaryBadge(
+                                text = "Oblíbená: $likedCount",
+                                containerColor = EstuaryColors.SurfaceElevated,
+                                contentColor = EstuaryColors.TextPrimary
+                            )
+                        }
+                        if (!statusMessage.isNullOrBlank()) {
+                            Text(
+                                text = statusMessage,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EstuaryColors.AccentBright
+                            )
+                        }
+                    }
+                    else -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(EstuaryColors.SurfaceElevated)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Nastavení vlastního OAuth klienta (zdarma, 1×):",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = EstuaryColors.TextPrimary
+                            )
+                            Text(
+                                text = "1. Na console.cloud.google.com zapni „YouTube Data API v3“.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EstuaryColors.TextSecondary
+                            )
+                            Text(
+                                text = "2. Vytvoř OAuth 2.0 Client ID typu „TVs and Limited Input devices“.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EstuaryColors.TextSecondary
+                            )
+                            Text(
+                                text = "3. Údaje vlož níže (ukládají se pouze lokálně do tohoto zařízení).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EstuaryColors.TextSecondary
+                            )
+                        }
+                        EstuaryTextInput(
+                            value = clientId,
+                            onValueChange = { clientId = it },
+                            label = "OAuth Client ID",
+                            placeholder = "123456-xxx.apps.googleusercontent.com",
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EstuaryTextInput(
+                                value = clientSecret,
+                                onValueChange = { clientSecret = it },
+                                label = "OAuth Client Secret",
+                                placeholder = "GOCSPX-...",
+                                isPassword = !showSecret,
+                                colors = fieldColors,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EstuaryFilterChip(
+                                selected = showSecret,
+                                onClick = { showSecret = !showSecret },
+                                label = if (showSecret) "Skrýt" else "Zobrazit"
+                            )
+                        }
+                        Text(
+                            text = "Tip: Pokud je projekt v testovacím režimu, přidej svůj e-mail do „Test users“ na OAuth consent screen.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EstuaryColors.TextSecondary
+                        )
+                        if (isLoading) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = EstuaryColors.AccentBright
+                                )
+                                Text(
+                                    text = statusMessage ?: "Žádám o kód…",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EstuaryColors.TextSecondary
+                                )
+                            }
+                        } else if (!statusMessage.isNullOrBlank()) {
+                            Text(
+                                text = statusMessage,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EstuaryColors.Error
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                deviceCodeInfo != null -> Unit
+                auth.isSignedIn -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EstuaryActionButton(
+                            text = "Odhlásit se",
+                            isPrimary = false,
+                            onClick = onSignOut
+                        )
+                        EstuaryActionButton(
+                            text = if (isSyncing) "Synchronizuji…" else "Synchronizovat nyní",
+                            isPrimary = true,
+                            onClick = onSync,
+                            leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null) }
+                        )
+                    }
+                }
+                else -> {
+                    EstuaryActionButton(
+                        text = if (isLoading) "Čekej…" else "Vygenerovat kód",
+                        isPrimary = true,
+                        onClick = { if (!isLoading) onStartLogin(clientId, clientSecret) }
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            EstuaryActionButton(
+                text = if (deviceCodeInfo != null) "Zrušit" else "Zavřít",
+                isPrimary = false,
+                onClick = onDismiss
+            )
+        }
+    )
 }
 
 @Composable

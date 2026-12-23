@@ -79,12 +79,45 @@ data class YouTubeStreamInfo(
 
 @Immutable
 @Serializable
+data class YouTubeAuthState(
+    val clientId: String = "",
+    val clientSecret: String = "",
+    val accessToken: String = "",
+    val refreshToken: String = "",
+    val expiresAtMs: Long = 0L,
+    val accountName: String = "",
+    val accountAvatarUrl: String = ""
+) {
+    val isSignedIn: Boolean
+        get() = refreshToken.isNotBlank() || accessToken.isNotBlank()
+}
+
+@Immutable
+@Serializable
 data class YouTubeLocalState(
     val subscribedChannels: List<YouTubeChannelItem> = emptyList(),
     val watchHistory: List<YouTubeVideoItem> = emptyList(),
     val hideShorts: Boolean = true,
     val maxQualityHeight: Int = 1080,
-    val sponsorBlockEnabled: Boolean = true
+    val sponsorBlockEnabled: Boolean = true,
+    val auth: YouTubeAuthState = YouTubeAuthState()
+)
+
+@Immutable
+data class YouTubeDeviceCodeInfo(
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUrl: String,
+    val expiresInSeconds: Int,
+    val intervalSeconds: Int
+)
+
+@Immutable
+data class YouTubePlaylistItem(
+    val id: String,
+    val title: String,
+    val thumbnailUrl: String = "",
+    val itemCount: Int = 0
 )
 
 enum class YouTubeTrendingCategory(val kioskId: String?, val label: String) {
