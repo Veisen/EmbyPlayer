@@ -466,6 +466,7 @@ class EmbyAppViewModel(
                             )
                         )
                         if (!shouldAutoPlayNext) {
+                            previewLoadedAtMs.clear()
                             loadHome()
                         }
                     }
@@ -1278,7 +1279,8 @@ class EmbyAppViewModel(
                 .orEmpty()
                 .take(12)
 
-            val (latest, topRated) = coroutineScope {
+            val cTypeLower = collectionType?.lowercase()
+            val (latest, topRated, resumeItems) = coroutineScope {
                 val latestDeferred = async {
                     if (!forceRefresh && cachedLatestFromHome.isNotEmpty()) {
                         cachedLatestFromHome
@@ -1287,7 +1289,7 @@ class EmbyAppViewModel(
                     }
                 }
                 val topRatedDeferred = async {
-                    if (collectionType?.lowercase() in setOf("movies", "tvshows", "music")) {
+                    if (cTypeLower in setOf("movies", "tvshows", "music")) {
                         runCatching {
                             apiClient.getItems(
                                 session = session,
@@ -1302,10 +1304,17 @@ class EmbyAppViewModel(
                         emptyList()
                     }
                 }
-                latestDeferred.await() to topRatedDeferred.await()
+                val resumeDeferred = async {
+                    if (cTypeLower in setOf("music", "boxsets", "playlists")) {
+                        emptyList()
+                    } else {
+                        runCatching { apiClient.getResumeItems(session, limit = 14, parentId = libraryId) }.getOrDefault(emptyList())
+                    }
+                }
+                Triple(latestDeferred.await(), topRatedDeferred.await(), resumeDeferred.await())
             }
 
-            val alphaOrDefault = if (latest.isEmpty() && topRated.isEmpty()) {
+            val alphaOrDefault = if (latest.isEmpty() && topRated.isEmpty() && resumeItems.isEmpty()) {
                 runCatching {
                     apiClient.getItems(
                         session = session,
@@ -1314,7 +1323,7 @@ class EmbyAppViewModel(
                         sortBy = "SortName",
                         sortOrder = "Ascending",
                         limit = 14,
-                        recursive = collectionType?.lowercase() != "boxsets"
+                        recursive = cTypeLower != "boxsets"
                     ).items
                 }.getOrDefault(emptyList())
             } else {
@@ -1326,6 +1335,7 @@ class EmbyAppViewModel(
                     libraryId = libraryId,
                     title = title,
                     collectionType = collectionType,
+                    resumeItems = resumeItems,
                     latest = latest,
                     topRated = topRated,
                     fallbackItems = alphaOrDefault,
@@ -1561,6 +1571,7 @@ class EmbyAppViewModel(
         libraryId: String,
         title: String,
         collectionType: String?,
+        resumeItems: List<EmbyItem>,
         latest: List<EmbyItem>,
         topRated: List<EmbyItem>,
         fallbackItems: List<EmbyItem>,
@@ -1573,6 +1584,9 @@ class EmbyAppViewModel(
             emptyList()
         }
         return buildList {
+            if (resumeItems.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-resume", "Rozkoukané: $title", resumeItems, true))
+            }
             if (homeNextUp.isNotEmpty()) {
                 add(HomeSection("prev-$libraryId-nextup", "Další epizody (Next Up)", homeNextUp, true))
             }

@@ -292,10 +292,17 @@ class EmbyApiClient {
         return response.items
     }
 
-    suspend fun getResumeItems(session: ServerSession, limit: Int = 16): List<EmbyItem> {
+    suspend fun getResumeItems(
+        session: ServerSession,
+        limit: Int = 16,
+        parentId: String? = null
+    ): List<EmbyItem> {
         val response: EmbyItemsResponse = client.get("${session.serverUrl}/Users/${session.userId}/Items/Resume") {
             applySessionHeaders(session)
             parameter("Recursive", true)
+            if (!parentId.isNullOrBlank()) {
+                parameter("ParentId", parentId)
+            }
             parameter("Fields", LIST_ITEM_FIELDS)
             parameter("MediaTypes", "Video")
             parameter("Limit", limit)
