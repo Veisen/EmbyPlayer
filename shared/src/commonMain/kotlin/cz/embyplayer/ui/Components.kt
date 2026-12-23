@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -87,6 +89,7 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlin.math.abs
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -1045,6 +1048,7 @@ fun AutoScrollingVerticalBox(
                     }
                 }
             }
+            .mouseVerticalScroll(scrollState)
             .verticalScroll(scrollState),
         verticalArrangement = verticalArrangement,
         content = content
@@ -1162,30 +1166,21 @@ fun Modifier.revealTopOnFocus(
 }
 
 /**
- * Enables horizontal scrolling of a [LazyListState] using a mouse:
- * - Left-button click & drag horizontally (cancels tile click/long-press once dragged past touchSlop)
- * - Shift + vertical mouse wheel (native horizontal wheel / trackpad is already handled by LazyRow)
+ * Enables primary-button drag scrolling with native fling physics on any [ScrollableState]
+ * ([ScrollState], [LazyListState], [androidx.compose.foundation.lazy.grid.LazyGridState]).
  *
- * Touch pointers are intentionally ignored so native touch scrolling stays untouched.
+ * Needed on Compose Desktop (Linux/XWayland/RPi/Windows) where single-finger touchscreens
+ * are delivered as [PointerType.Mouse] events and Compose Foundation disables mouse drag-scrolling
+ * by default. Real [PointerType.Touch] pointers are ignored so native touch scrolling stays untouched.
  */
-fun Modifier.mouseHorizontalScroll(listState: LazyListState): Modifier = this
-    .pointerInput(listState) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                if (event.type == PointerEventType.Scroll && event.keyboardModifiers.isShiftPressed) {
-                    val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                    if (abs(deltaY) > 0.01f) {
-                        val consumed = listState.dispatchRawDelta(deltaY * 80f)
-                        if (abs(consumed) > 0.01f) {
-                            event.changes.forEach { it.consume() }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    .pointerInput(listState) {
+private fun Modifier.mouseDragScroll(
+    scrollState: ScrollableState,
+    horizontal: Boolean
+): Modifier = composed {
+    val flingBehavior = ScrollableDefaults.flingBehavior()
+    val scope = rememberCoroutineScope()
+    val flingJob = remember(scrollState) { arrayOfNulls<Job>(1) }
+    this.pointerInput(scrollState, horizontal) {
         val touchSlop = viewConfiguration.touchSlop.coerceAtLeast(8f)
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1195,41 +1190,96 @@ fun Modifier.mouseHorizontalScroll(listState: LazyListState): Modifier = this
             ) {
                 return@awaitEachGesture
             }
+            if (!scrollState.canScrollForward && !scrollState.canScrollBackward) {
+                return@awaitEachGesture
+            }
+            flingJob[0]?.cancel()
             val pointerId = down.id
             val startPos = down.position
-            var lastX = startPos.x
+            var lastAxis = if (horizontal) startPos.x else startPos.y
             var dragging = false
+            val velocityTracker = VelocityTracker()
+            velocityTracker.addPosition(down.uptimeMillis, down.position)
             while (true) {
                 val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                velocityTracker.addPosition(change.uptimeMillis, change.position)
                 if (!change.pressed) {
                     if (dragging) {
                         change.consume()
+                        val v = velocityTracker.calculateVelocity()
+                        val axisVel = if (horizontal) v.x else v.y
+                        if (abs(axisVel) > 120f) {
+                            flingJob[0] = scope.launch {
+                                runCatching {
+                                    scrollState.scroll {
+                                        with(flingBehavior) { performFling(-axisVel) }
+                                    }
+                                }
+                            }
+                        }
                     }
                     break
                 }
+                val dx = change.position.x - startPos.x
+                val dy = change.position.y - startPos.y
+                val primaryDelta = if (horizontal) abs(dx) else abs(dy)
+                val secondaryDelta = if (horizontal) abs(dy) else abs(dx)
                 if (!dragging) {
-                    val dx = change.position.x - startPos.x
-                    val dy = change.position.y - startPos.y
-                    if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                    if (secondaryDelta > touchSlop && secondaryDelta > primaryDelta) {
                         break
                     }
-                    if (abs(dx) > touchSlop && abs(dx) >= abs(dy)) {
+                    if (primaryDelta > touchSlop && primaryDelta >= secondaryDelta) {
                         dragging = true
-                        val stepDx = change.position.x - lastX
-                        lastX = change.position.x
-                        listState.dispatchRawDelta(-stepDx)
+                        val cur = if (horizontal) change.position.x else change.position.y
+                        val step = cur - lastAxis
+                        lastAxis = cur
+                        scrollState.dispatchRawDelta(-step)
                         change.consume()
                     }
                 } else {
-                    val stepDx = change.position.x - lastX
-                    lastX = change.position.x
-                    listState.dispatchRawDelta(-stepDx)
+                    val cur = if (horizontal) change.position.x else change.position.y
+                    val step = cur - lastAxis
+                    lastAxis = cur
+                    scrollState.dispatchRawDelta(-step)
                     change.consume()
                 }
             }
         }
     }
+}
+
+/**
+ * Enables vertical mouse/touch-as-mouse drag scrolling with fling on any [ScrollableState].
+ */
+fun Modifier.mouseVerticalScroll(scrollState: ScrollableState): Modifier =
+    mouseDragScroll(scrollState, horizontal = false)
+
+/**
+ * Enables horizontal scrolling of a [ScrollableState] using a mouse or touch-as-mouse pointer:
+ * - Left-button click & drag horizontally (cancels tile click/long-press once dragged past touchSlop)
+ * - Shift + vertical mouse wheel (native horizontal wheel / trackpad is already handled natively)
+ *
+ * Touch pointers are intentionally ignored so native touch scrolling stays untouched.
+ */
+fun Modifier.mouseHorizontalScroll(scrollState: ScrollableState): Modifier = this
+    .pointerInput(scrollState) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                if (event.type == PointerEventType.Scroll && event.keyboardModifiers.isShiftPressed) {
+                    val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                    if (abs(deltaY) > 0.01f) {
+                        val consumed = scrollState.dispatchRawDelta(deltaY * 80f)
+                        if (abs(consumed) > 0.01f) {
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    .mouseDragScroll(scrollState, horizontal = true)
 
 /**
  * Wraps a horizontal [androidx.compose.foundation.lazy.LazyRow] to add:

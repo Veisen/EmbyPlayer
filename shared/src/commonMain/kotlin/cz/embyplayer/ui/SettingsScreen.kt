@@ -1644,10 +1644,12 @@ fun SettingsScreen(
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
 
+                    val navScrollState = rememberScrollState()
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .verticalScroll(rememberScrollState()),
+                            .mouseVerticalScroll(navScrollState)
+                            .verticalScroll(navScrollState),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         categories.forEachIndexed { index, category ->
@@ -1723,6 +1725,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
+                            .mouseVerticalScroll(contentScrollState)
                             .verticalScroll(contentScrollState)
                             .padding(horizontal = 24.dp, vertical = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1772,10 +1775,12 @@ fun SettingsScreen(
                     }
                 }
 
+                val compactTabScrollState = rememberScrollState()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
+                        .mouseHorizontalScroll(compactTabScrollState)
+                        .horizontalScroll(compactTabScrollState)
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -1813,6 +1818,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .mouseVerticalScroll(contentScrollState)
                         .verticalScroll(contentScrollState)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)

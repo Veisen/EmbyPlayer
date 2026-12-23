@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -176,8 +177,10 @@ fun KodiStreamSelectionDialog(
                     }
                 }
 
+                val streamListState = rememberLazyListState()
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    state = streamListState,
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).mouseVerticalScroll(streamListState),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     itemsIndexed(item.mediaSources, key = { idx, src -> "${src.id}-$idx" }) { idx, src ->
@@ -737,6 +740,7 @@ fun KodiDetailedInfoDialog(
                 val infoContent: @Composable (Modifier) -> Unit = { bodyMod ->
                     Column(
                         modifier = bodyMod
+                            .mouseVerticalScroll(infoScrollState)
                             .verticalScroll(infoScrollState)
                             .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1166,6 +1170,7 @@ fun KodiAiAssistantDialog(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .mouseVerticalScroll(chatScrollState)
                         .verticalScroll(chatScrollState)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)

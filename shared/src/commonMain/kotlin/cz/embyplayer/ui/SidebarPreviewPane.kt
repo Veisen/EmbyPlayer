@@ -415,7 +415,7 @@ fun SidebarCategoryPreviewPane(
             state = previewListState,
             contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (isCompactWidth || isCompactHeight) 14.dp else 22.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().mouseVerticalScroll(previewListState)
         ) {
             item(key = "preview-actions-${target}") {
                 Column(

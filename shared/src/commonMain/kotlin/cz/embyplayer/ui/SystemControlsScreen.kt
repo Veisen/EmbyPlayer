@@ -95,6 +95,7 @@ fun SystemControlsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .mouseVerticalScroll(scrollState)
             .verticalScroll(scrollState)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -143,6 +144,7 @@ fun SystemControlsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .mouseHorizontalScroll(tabScrollState)
                 .horizontalScroll(tabScrollState),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {

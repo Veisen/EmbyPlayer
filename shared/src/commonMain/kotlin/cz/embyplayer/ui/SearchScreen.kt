@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -163,12 +164,14 @@ fun SearchScreen(
                 Text("Nic nenalezeno pro „$query“.", color = EstuaryColors.TextSecondary)
             }
         } else {
+            val resultsGridState = rememberLazyGridState()
             LazyVerticalGrid(
+                state = resultsGridState,
                 columns = GridCells.Adaptive(minSize = 210.dp),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().mouseVerticalScroll(resultsGridState)
             ) {
                 itemsIndexed(results, key = { _, it -> it.id }) { _, item ->
                     KodiHomeTile(

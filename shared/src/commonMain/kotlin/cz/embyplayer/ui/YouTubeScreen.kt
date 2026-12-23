@@ -25,7 +25,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -208,10 +210,12 @@ fun YouTubeScreen(
                     fontWeight = FontWeight.Bold,
                     color = EstuaryColors.TextPrimary
                 )
+                val topTabsScrollState = rememberScrollState()
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
+                        .mouseHorizontalScroll(topTabsScrollState)
+                        .horizontalScroll(topTabsScrollState),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -418,10 +422,12 @@ fun YouTubeScreen(
 
         // Contextual sub-bar (only for active tab)
         if (!inSubView && state.activeTab == YouTubeTab.TRENDING) {
+            val chipsScrollState = rememberScrollState()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .mouseHorizontalScroll(chipsScrollState)
+                    .horizontalScroll(chipsScrollState),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -712,12 +718,14 @@ fun YouTubeScreen(
                     }
                 }
             } else {
+                val subsGridState = rememberLazyGridState()
                 LazyVerticalGrid(
+                    state = subsGridState,
                     columns = GridCells.Adaptive(minSize = 210.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 24.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).mouseVerticalScroll(subsGridState)
                 ) {
                     if (state.googleSubscriptions.isNotEmpty()) {
                         item(key = "header_google_subs", span = { GridItemSpan(maxLineSpan) }) {
@@ -798,12 +806,14 @@ fun YouTubeScreen(
                 val liked = remember(state.googleLikedVideos, state.localState.hideShorts) {
                     filterShorts(state.googleLikedVideos)
                 }
+                val libraryGridState = rememberLazyGridState()
                 LazyVerticalGrid(
+                    state = libraryGridState,
                     columns = GridCells.Adaptive(minSize = 200.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 24.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).mouseVerticalScroll(libraryGridState)
                 ) {
                     item(key = "lib_toolbar", span = { GridItemSpan(maxLineSpan) }) {
                         Row(
@@ -859,10 +869,12 @@ fun YouTubeScreen(
                                 )
                             }
                             item(key = "lib_playlists_row", span = { GridItemSpan(maxLineSpan) }) {
+                                val playlistsRowState = rememberLazyListState()
                                 LazyRow(
+                                    state = playlistsRowState,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth().mouseHorizontalScroll(playlistsRowState)
                                 ) {
                                     items(state.googlePlaylists, key = { it.id }) { pl ->
                                         YouTubePlaylistCard(
@@ -956,12 +968,14 @@ fun YouTubeScreen(
                     )
                 }
             } else {
+                val videosGridState = rememberLazyGridState()
                 LazyVerticalGrid(
+                    state = videosGridState,
                     columns = GridCells.Adaptive(minSize = 200.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 24.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).mouseVerticalScroll(videosGridState)
                 ) {
                     items(videos, key = { "${it.id}_${it.url}" }) { video ->
                         YouTubeVideoCard(
@@ -1355,10 +1369,12 @@ private fun YouTubeGoogleAuthDialog(
             }
         },
         text = {
+            val authScrollState = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .mouseVerticalScroll(authScrollState)
+                    .verticalScroll(authScrollState),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = if (deviceCodeInfo != null) Alignment.CenterHorizontally else Alignment.Start
             ) {
@@ -1905,10 +1921,12 @@ private fun YouTubeVideoDetailDialog(
             )
         },
         text = {
+            val detailScrollState = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .mouseVerticalScroll(detailScrollState)
+                    .verticalScroll(detailScrollState),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(

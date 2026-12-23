@@ -1055,6 +1055,7 @@ fun KodiMediaListScreen(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .mouseVerticalScroll(listState)
                                 .padding(end = 12.dp)
                                 .onPreviewKeyEvent { ev -> handleListVerticalKey(ev) }
                         ) {
@@ -1455,6 +1456,7 @@ fun KodiMediaListScreen(
                                     contentPadding = PaddingValues(vertical = 8.dp),
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .mouseVerticalScroll(listState)
                                         .padding(end = 16.dp)
                                         .onPreviewKeyEvent { ev ->
                                             if (ev.key == Key.DirectionDown || ev.key == Key.DirectionUp) {
@@ -1724,6 +1726,7 @@ fun KodiMediaListScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
+                                .mouseVerticalScroll(optionsScrollState)
                                 .verticalScroll(optionsScrollState)
                                 .padding(horizontal = 20.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2308,7 +2311,8 @@ private fun KodiJumpIndexStrip(
                 state = stripState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .mouseVerticalScroll(stripState),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {

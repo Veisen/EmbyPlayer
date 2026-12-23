@@ -2044,11 +2044,13 @@ private fun EstuarySidebar(
             )
 
             // Scrollable menu items below pinned header
+            val sidebarScrollState = rememberScrollState()
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .mouseVerticalScroll(sidebarScrollState)
+                    .verticalScroll(sidebarScrollState)
                     .padding(top = 8.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {

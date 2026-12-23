@@ -177,6 +177,7 @@ fun LoginScreen(
             val scrollState = rememberScrollState()
             Column(
                 modifier = Modifier
+                    .mouseVerticalScroll(scrollState)
                     .verticalScroll(scrollState)
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)

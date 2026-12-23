@@ -597,7 +597,7 @@ fun HomeScreen(
                     state = verticalListState,
                     contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(sectionSpacing),
-                    modifier = Modifier.weight(1f).fillMaxWidth()
+                    modifier = Modifier.weight(1f).fillMaxWidth().mouseVerticalScroll(verticalListState)
                 ) {
                 itemsIndexed(sections, key = { _, sec -> sec.id }) { secIndex, section ->
                     val rowListState = rowStateFor(section.id)

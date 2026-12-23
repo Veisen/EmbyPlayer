@@ -164,8 +164,11 @@ internal fun UsersTabContent(
             titleContentColor = EstuaryColors.TextPrimary,
             title = { Text("Oprávnění: ${user.name}") },
             text = {
+                val policyScrollState = rememberScrollState()
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .mouseVerticalScroll(policyScrollState)
+                        .verticalScroll(policyScrollState),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     SettingsToggleRow("Správce (Administrator)", "Plný přístup k nastavení serveru", isAdmin) { isAdmin = it }

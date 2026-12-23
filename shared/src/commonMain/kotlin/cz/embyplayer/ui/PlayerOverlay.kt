@@ -1726,7 +1726,7 @@ private fun ChaptersOverlay(
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.height(340.dp)
+                    modifier = Modifier.height(340.dp).mouseVerticalScroll(listState)
                 ) {
                     itemsIndexed(chapters) { idx, chap ->
                         val isCurrent = idx == currentChapterIndex
@@ -2097,9 +2097,11 @@ private fun TrackSelectorOverlay(
                     }
                 }
 
+                val trackListState = rememberLazyListState()
                 LazyColumn(
+                    state = trackListState,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.height(260.dp)
+                    modifier = Modifier.height(260.dp).mouseVerticalScroll(trackListState)
                 ) {
                     if (allowDisable) {
                         item {
