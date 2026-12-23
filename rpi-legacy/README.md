@@ -6,7 +6,7 @@ Tato složka obsahuje proto **lehkou funkční kostru mini-klienta** [emby_lite.
 - **Nulové externí Python závislosti** (jen stdlib + `mpv`).
 - **Bez X11, bez Waylandu, bez JVM** — běží přímo na `tty1` v `curses` a přehrává přes `mpv --vo=drm --fs`.
 - Spotřeba RAM: **~25–40 MB** (pohodlně běží i na RPi 1 / Zero s 512 MB RAM).
-- Umí: přihlášení, *Rozkoukané*, *Nedávno přidané*, procházení knihoven/seriálů/sezón/epizod, pokračování od rozkoukané pozice a hlášení stavu zpět na Emby server.
+- Umí: přihlášení **bez klávesnice** (vestavěná obrazovková klávesnice pro šipky/HDMI-CEC + mini webové nastavení z mobilu na portu `8080`), *Rozkoukané*, *Nedávno přidané*, procházení knihoven/seriálů/sezón/epizod, pokračování od rozkoukané pozice a hlášení stavu zpět na Emby server.
 - Podporuje ovládání TV ovladačem přes sdílený [../rpi/embyplayer-cec.py](../rpi/embyplayer-cec.py).
 
 ## Instalace na Raspberry Pi OS Lite (32-bit)
@@ -15,6 +15,11 @@ Tato složka obsahuje proto **lehkou funkční kostru mini-klienta** [emby_lite.
 sudo bash rpi-legacy/install-legacy.sh
 sudo -u emby emby-lite
 ```
+
+Možnosti přihlášení bez klávesnice:
+- Přímo v `emby-lite` pomocí **obrazovkové klávesnice** (šipky + Enter / CEC).
+- Volbou **„Nastavit přes mobil / prohlížeč (:8080)“** (nebo příkazem `emby-lite --web-setup`) a zadáním údajů z telefonu na `http://<ip-rpi>:8080`.
+- Klasicky přes SSH: `emby-lite --cli-login`.
 
 > **Poznámka k videu:** RPi 1 / Zero / RPi 2 mají HW dekodér jen pro **1080p H.264** (bez HEVC/H.265). Pro plynulý chod u HEVC souborů je potřeba nastavit transkódování na Emby serveru.
 

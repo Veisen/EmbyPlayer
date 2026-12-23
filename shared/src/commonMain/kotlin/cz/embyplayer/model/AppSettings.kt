@@ -91,6 +91,38 @@ data class DetectedAudioCapabilities(
     val note: String = ""
 )
 
+enum class ScreensaverTheme(
+    val id: String,
+    val label: String,
+    val description: String
+) {
+    FANART_FADE(
+        id = "FANART_FADE",
+        label = "Obrázky z knihovny (Fade)",
+        description = "Plynule prolíná obrázky z filmů a seriálů s jemným zoomem."
+    ),
+    BLACK(
+        id = "BLACK",
+        label = "Zčernání obrazovky",
+        description = "Čistě černá obrazovka (nejšetrnější k OLED a v noci)."
+    ),
+    DIM(
+        id = "DIM",
+        label = "Ztlumení (Dim)",
+        description = "Ztmaví aktuální obsah aplikace na minimum."
+    ),
+    CLOCK_ONLY(
+        id = "CLOCK_ONLY",
+        label = "Hodiny",
+        description = "Tmavé pozadí s jemně se posouvajícími hodinami proti vypálení."
+    );
+
+    companion object {
+        fun fromId(id: String): ScreensaverTheme =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: FANART_FADE
+    }
+}
+
 @Serializable
 data class PlaybackSettings(
     val maxBitrateMbps: Int = 0, // 0 = Neomezeno (Direct Play)
@@ -110,7 +142,15 @@ data class PlaybackSettings(
     val fallbackSubtitleLanguage: String = "eng",
     val parentalPin: String = "",
     val mpvExecutablePath: String = "",
-    val vlcLibraryPath: String = ""
+    val vlcLibraryPath: String = "",
+    val screensaverEnabled: Boolean = true,
+    val screensaverTimeoutMinutes: Int = 5,
+    val screensaverTheme: String = ScreensaverTheme.FANART_FADE.id,
+    val screensaverSlideSeconds: Int = 12,
+    val screensaverShowClock: Boolean = true,
+    val screensaverShowDate: Boolean = true,
+    val screensaverClockScale: Float = 1.0f,
+    val alwaysUseOnScreenKeyboard: Boolean = false
 )
 
 enum class AiProviderPreset(

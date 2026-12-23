@@ -227,7 +227,7 @@ class MainActivity : ComponentActivity() {
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 useController = false
-                                keepScreenOn = true
+                                keepScreenOn = playerUiState.isPlaying
                                 isFocusable = false
                                 isFocusableInTouchMode = false
                                 descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -238,6 +238,7 @@ class MainActivity : ComponentActivity() {
                             if (view.player !== activePlayer) {
                                 view.player = activePlayer
                             }
+                            view.keepScreenOn = playerUiState.isPlaying
                             val settings = appUiState.playbackSettings
                             val fgColor = when (settings.subtitleTextColor.uppercase()) {
                                 "YELLOW" -> AndroidColor.parseColor("#FFFFE066")

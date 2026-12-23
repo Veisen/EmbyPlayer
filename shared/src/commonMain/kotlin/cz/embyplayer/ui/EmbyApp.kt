@@ -79,6 +79,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -99,6 +101,7 @@ import io.ktor.client.plugins.plugin
 import io.ktor.client.request.header
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.PlatformKind
+import cz.embyplayer.model.ScreensaverTheme
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.AppRoute
 import cz.embyplayer.state.DownloadToastKind
@@ -116,6 +119,7 @@ import kotlin.time.Duration.Companion.seconds
 fun EmbyApp(
     viewModel: EmbyAppViewModel,
     hasHardwareKeyboard: Boolean = (viewModel.platformKind == PlatformKind.DESKTOP),
+    isKioskMode: Boolean = false,
     isDesktopFullscreen: Boolean = false,
     onSetDesktopFullscreen: ((Boolean) -> Unit)? = null,
     videoSurface: @Composable (Modifier) -> Unit,
@@ -178,13 +182,74 @@ fun EmbyApp(
     }
 
     var clockText by remember { mutableStateOf("") }
+    var dateText by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
+        val czDays = listOf("pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota", "neděle")
         while (true) {
             val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
             val hh = now.hour.toString()
             val mm = now.minute.toString().padStart(2, '0')
             clockText = "$hh:$mm"
+            val dayName = czDays.getOrNull(now.dayOfWeek.ordinal).orEmpty()
+            dateText = "$dayName ${now.day}. ${now.monthNumber}. ${now.year}"
             delay(15.seconds)
+        }
+    }
+
+    // Idle screensaver state (never sets keepScreenOn / wake lock / DPMS inhibit)
+    var lastInteractionMs by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
+    var isScreensaverActive by remember { mutableStateOf(false) }
+    var consumeNextKeyUp by remember { mutableStateOf(false) }
+    val recordUserInteraction = {
+        lastInteractionMs = Clock.System.now().toEpochMilliseconds()
+    }
+    val dismissScreensaver = {
+        isScreensaverActive = false
+        lastInteractionMs = Clock.System.now().toEpochMilliseconds()
+    }
+    LaunchedEffect(playerState.isActive, uiState.session?.userId) {
+        if (playerState.isActive || uiState.session == null) {
+            isScreensaverActive = false
+        }
+        lastInteractionMs = Clock.System.now().toEpochMilliseconds()
+    }
+    LaunchedEffect(
+        uiState.session?.userId,
+        playerState.isActive,
+        uiState.playbackSettings.screensaverEnabled,
+        uiState.playbackSettings.screensaverTimeoutMinutes,
+        isScreensaverActive
+    ) {
+        val enabled = uiState.playbackSettings.screensaverEnabled
+        val timeoutMin = uiState.playbackSettings.screensaverTimeoutMinutes
+        if (!enabled || timeoutMin <= 0 || playerState.isActive || uiState.session == null || isScreensaverActive) {
+            return@LaunchedEffect
+        }
+        val timeoutMs = timeoutMin * 60_000L
+        while (!isScreensaverActive) {
+            val elapsed = Clock.System.now().toEpochMilliseconds() - lastInteractionMs
+            val remaining = timeoutMs - elapsed
+            if (remaining <= 0L) {
+                isScreensaverActive = true
+                break
+            }
+            delay(minOf(remaining, 1_000L))
+        }
+    }
+
+    val screensaverCandidates = remember(
+        uiState.homeSections,
+        uiState.previewSectionsByLibraryId,
+        uiState.allLibraryItems,
+        uiState.favoriteItems
+    ) {
+        buildList {
+            uiState.homeSections.forEach { addAll(it.items) }
+            uiState.previewSectionsByLibraryId.values.forEach { sections ->
+                sections.forEach { addAll(it.items) }
+            }
+            addAll(uiState.favoriteItems)
+            addAll(uiState.allLibraryItems.take(80))
         }
     }
 
@@ -258,10 +323,18 @@ fun EmbyApp(
         }
     }
 
-    val keyboardHostState = remember(viewModel.platformKind, hasHardwareKeyboard) {
+    val isTvLike = (viewModel.platformKind == PlatformKind.ANDROID_TV) ||
+        isKioskMode ||
+        uiState.playbackSettings.alwaysUseOnScreenKeyboard
+    val effectiveHasHardwareKeyboard = if (uiState.playbackSettings.alwaysUseOnScreenKeyboard) {
+        false
+    } else {
+        hasHardwareKeyboard
+    }
+    val keyboardHostState = remember(isTvLike, effectiveHasHardwareKeyboard) {
         CustomKeyboardHostState(
-            isTv = viewModel.platformKind == PlatformKind.ANDROID_TV,
-            hasHardwareKeyboard = hasHardwareKeyboard
+            isTv = isTvLike,
+            hasHardwareKeyboard = effectiveHasHardwareKeyboard
         )
     }
     androidx.compose.runtime.DisposableEffect(keyboardHostState) {
@@ -279,7 +352,7 @@ fun EmbyApp(
     }
 
     CompositionLocalProvider(
-        LocalIsTv provides (viewModel.platformKind == PlatformKind.ANDROID_TV),
+        LocalIsTv provides isTvLike,
         LocalIsDesktop provides (viewModel.platformKind == PlatformKind.DESKTOP)
     ) {
     EstuaryTheme {
@@ -288,7 +361,42 @@ fun EmbyApp(
             modifier = Modifier
                 .fillMaxSize()
                 .onFocusChanged { anyChildHasFocus = it.hasFocus || it.isFocused }
+                .pointerInput(isScreensaverActive) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type == PointerEventType.Press ||
+                                event.type == PointerEventType.Scroll ||
+                                event.type == PointerEventType.Move
+                            ) {
+                                if (!isScreensaverActive) {
+                                    recordUserInteraction()
+                                } else if (event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) {
+                                    dismissScreensaver()
+                                }
+                            }
+                        }
+                    }
+                }
                 .onPreviewKeyEvent { keyEvent ->
+                    if (isScreensaverActive) {
+                        if (keyEvent.type == KeyEventType.KeyDown) {
+                            consumeNextKeyUp = true
+                            dismissScreensaver()
+                            return@onPreviewKeyEvent true
+                        }
+                        if (keyEvent.type == KeyEventType.KeyUp) {
+                            return@onPreviewKeyEvent true
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (consumeNextKeyUp && keyEvent.type == KeyEventType.KeyUp) {
+                        consumeNextKeyUp = false
+                        return@onPreviewKeyEvent true
+                    }
+                    if (keyEvent.type == KeyEventType.KeyDown) {
+                        recordUserInteraction()
+                    }
                     if (keyEvent.type == KeyEventType.KeyDown &&
                         keyEvent.key in setOf(
                             Key.DirectionUp,
@@ -424,10 +532,10 @@ fun EmbyApp(
                 val isFullScreenMediaList = route is AppRoute.Library ||
                     route is AppRoute.Favorites ||
                     route is AppRoute.Seasons ||
-                    route is AppRoute.Episodes
+                    route is AppRoute.Episodes ||
+                    route is AppRoute.Settings
 
                 if (isFullScreenMediaList) {
-                    // Authentic Kodi Estuary 3-Column / 2-Column Media Browser (Photos 1, 2, 3, 4)
                     Box(modifier = Modifier.fillMaxSize()) {
                         when (route) {
                             is AppRoute.Library -> {
@@ -607,6 +715,50 @@ fun EmbyApp(
                                     onRegisterRecoverFocus = { screenRecoverFocus = it }
                                 )
                             }
+
+                            is AppRoute.Settings -> SettingsScreen(
+                                session = session,
+                                platformKind = viewModel.platformKind,
+                                audioSettings = uiState.audioSettings,
+                                playbackSettings = uiState.playbackSettings,
+                                isDesktopFullscreen = isDesktopFullscreen,
+                                onSetDesktopFullscreen = onSetDesktopFullscreen,
+                                aiSettings = uiState.aiSettings,
+                                aiTestStatus = uiState.aiTestStatus,
+                                isTestingAi = uiState.isTestingAi,
+                                connectionTestStatus = uiState.connectionTestStatus,
+                                isTestingConnection = uiState.isTestingConnection,
+                                detectedCapabilities = detectedCaps,
+                                cacheStats = uiState.cacheStats,
+                                offlineDownloads = uiState.offlineDownloads,
+                                downloadDirectoryPath = uiState.downloadDirectoryPath,
+                                canOpenDownloadDirectory = uiState.canOpenDownloadDirectory,
+                                onPlayOfflineDownload = viewModel::playOfflineDownload,
+                                onCancelOrDeleteDownload = viewModel::cancelOrDeleteDownload,
+                                onOpenDownloadDirectory = viewModel::openDownloadDirectory,
+                                onTogglePassthrough = viewModel::updateAudioPassthroughEnabled,
+                                onToggleCodec = viewModel::updateAudioCodec,
+                                onTogglePcmFallback = viewModel::updateMultichannelPcmFallback,
+                                onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
+                                onUpdateAiSettings = viewModel::updateAiSettings,
+                                onTestAiConnection = viewModel::testAiConnection,
+                                onUpdateConnectionConfig = viewModel::updateConnectionConfig,
+                                onSwitchConnectionEndpoint = viewModel::switchConnectionEndpoint,
+                                onTestRemoteConnection = viewModel::testRemoteConnection,
+                                onApplyImportedAiConfig = viewModel::applyImportedAiConfig,
+                                onRequestParentalPin = viewModel::requestParentalPin,
+                                isServerAdmin = uiState.isServerAdmin,
+                                onOpenServerAdmin = viewModel::openServerAdmin,
+                                isSystemControlsSupported = viewModel.systemControls.isSupported,
+                                onOpenSystemControls = { viewModel.navigateTo(AppRoute.SystemControls) },
+                                onPreviewScreensaver = { isScreensaverActive = true },
+                                onRefreshCapabilities = viewModel.playerController::refreshAudioCapabilities,
+                                onClearCache = viewModel::clearLibraryCache,
+                                onLogout = viewModel::logout,
+                                onBack = { viewModel.navigateBack() },
+                                clockText = clockText,
+                                onRegisterRecoverFocus = { screenRecoverFocus = it }
+                            )
                         }
 
                         if (!uiState.errorBanner.isNullOrBlank()) {
@@ -896,46 +1048,7 @@ fun EmbyApp(
                                         onRegisterRecoverFocus = { screenRecoverFocus = it }
                                     )
 
-                                    is AppRoute.Settings -> SettingsScreen(
-                                        session = session,
-                                        platformKind = viewModel.platformKind,
-                                        audioSettings = uiState.audioSettings,
-                                        playbackSettings = uiState.playbackSettings,
-                                        isDesktopFullscreen = isDesktopFullscreen,
-                                        onSetDesktopFullscreen = onSetDesktopFullscreen,
-                                        aiSettings = uiState.aiSettings,
-                                        aiTestStatus = uiState.aiTestStatus,
-                                        isTestingAi = uiState.isTestingAi,
-                                        connectionTestStatus = uiState.connectionTestStatus,
-                                        isTestingConnection = uiState.isTestingConnection,
-                                        detectedCapabilities = detectedCaps,
-                                        cacheStats = uiState.cacheStats,
-                                        offlineDownloads = uiState.offlineDownloads,
-                                        downloadDirectoryPath = uiState.downloadDirectoryPath,
-                                        canOpenDownloadDirectory = uiState.canOpenDownloadDirectory,
-                                        onPlayOfflineDownload = viewModel::playOfflineDownload,
-                                        onCancelOrDeleteDownload = viewModel::cancelOrDeleteDownload,
-                                        onOpenDownloadDirectory = viewModel::openDownloadDirectory,
-                                        onTogglePassthrough = viewModel::updateAudioPassthroughEnabled,
-                                        onToggleCodec = viewModel::updateAudioCodec,
-                                        onTogglePcmFallback = viewModel::updateMultichannelPcmFallback,
-                                        onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
-                                        onUpdateAiSettings = viewModel::updateAiSettings,
-                                        onTestAiConnection = viewModel::testAiConnection,
-                                        onUpdateConnectionConfig = viewModel::updateConnectionConfig,
-                                        onSwitchConnectionEndpoint = viewModel::switchConnectionEndpoint,
-                                        onTestRemoteConnection = viewModel::testRemoteConnection,
-                                        onApplyImportedAiConfig = viewModel::applyImportedAiConfig,
-                                        onRequestParentalPin = viewModel::requestParentalPin,
-                                        isServerAdmin = uiState.isServerAdmin,
-                                        onOpenServerAdmin = viewModel::openServerAdmin,
-                                        isSystemControlsSupported = viewModel.systemControls.isSupported,
-                                        onOpenSystemControls = { viewModel.navigateTo(AppRoute.SystemControls) },
-                                        onRefreshCapabilities = viewModel.playerController::refreshAudioCapabilities,
-                                        onClearCache = viewModel::clearLibraryCache,
-                                        onLogout = viewModel::logout,
-                                        onRegisterRecoverFocus = { screenRecoverFocus = it }
-                                    )
+                                    is AppRoute.Settings -> Unit
 
                                     is AppRoute.ServerAdmin -> {
                                         val adminState by viewModel.serverAdmin.state.collectAsState()
@@ -1446,6 +1559,22 @@ fun EmbyApp(
                         }
                     }
                 }
+            }
+
+            if (isScreensaverActive && !playerState.isActive && session != null) {
+                ScreensaverOverlay(
+                    theme = ScreensaverTheme.fromId(uiState.playbackSettings.screensaverTheme),
+                    showClock = uiState.playbackSettings.screensaverShowClock,
+                    showDate = uiState.playbackSettings.screensaverShowDate,
+                    clockScale = uiState.playbackSettings.screensaverClockScale,
+                    clockText = clockText,
+                    dateText = dateText,
+                    slideSeconds = uiState.playbackSettings.screensaverSlideSeconds,
+                    session = session,
+                    apiClient = viewModel.apiClient,
+                    candidateItems = screensaverCandidates,
+                    onDismiss = dismissScreensaver
+                )
             }
         }
         }

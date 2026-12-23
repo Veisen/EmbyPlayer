@@ -45,12 +45,35 @@ import java.awt.event.KeyEvent as AwtKeyEvent
 import javax.swing.SwingUtilities
 import kotlin.time.Duration.Companion.milliseconds
 
+import java.io.File
+
+private fun detectPhysicalKeyboardOnLinux(): Boolean {
+    return runCatching {
+        val f = File("/proc/bus/input/devices")
+        if (!f.exists()) return@runCatching false
+        f.readText().split("\n\n").any { block ->
+            val lower = block.lowercase()
+            if (lower.contains("embyplayer hdmi-cec")) return@any false
+            val hasKbd = lower.contains("handlers=") && lower.contains("kbd")
+            val isRealBus = lower.contains("bus=0003") || lower.contains("bus=0005") || lower.contains("bus=0011")
+            val looksLikeKeyboard = lower.contains("keyboard") || lower.contains("ev=120013") || lower.contains("ev=100013")
+            hasKbd && isRealBus && looksLikeKeyboard
+        }
+    }.getOrDefault(false)
+}
+
 fun main() = application {
     val isWindows = remember {
         System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
     }
+    val isKioskMode = remember {
+        System.getenv("EMBYPLAYER_KIOSK") == "1"
+    }
+    val hasHardwareKeyboard = remember(isWindows, isKioskMode) {
+        if (isKioskMode) detectPhysicalKeyboardOnLinux() else true
+    }
     val prefsStorage = remember { DesktopPreferencesStorage() }
-    val initialFullscreen = remember { prefsStorage.loadStartFullscreenBlocking() }
+    val initialFullscreen = remember { if (isKioskMode) true else prefsStorage.loadStartFullscreenBlocking() }
     val playerController = remember { DesktopMediampPlayerController() }
     val voiceSearchController = remember { DesktopVoiceSearchController() }
     val downloadStorage = remember { DesktopOfflineDownloadStorage() }
@@ -218,6 +241,8 @@ fun main() = application {
         val fallbackFrame by playerController.fallbackVideoFrameFlow.collectAsState()
         EmbyApp(
             viewModel = viewModel,
+            hasHardwareKeyboard = hasHardwareKeyboard,
+            isKioskMode = isKioskMode,
             isDesktopFullscreen = isFullscreen,
             onSetDesktopFullscreen = ::setFullscreenMode,
             videoSurface = { modifier ->
