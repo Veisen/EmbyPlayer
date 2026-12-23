@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Kotlin Multiplatform" src="https://img.shields.io/badge/Kotlin_Multiplatform-2.5.0-7F52FF?logo=kotlin&logoColor=white" />
-  <img alt="Compose Multiplatform" src="https://img.shields.io/badge/Compose_Multiplatform-1.10.0-12B5E5?logo=jetpackcompose&logoColor=white" />
+  <img alt="Compose Multiplatform" src="https://img.shields.io/badge/Compose_Multiplatform-1.12.0-12B5E5?logo=jetpackcompose&logoColor=white" />
   <img alt="Android" src="https://img.shields.io/badge/Android-API_30%2B_(Target_37)-3DDC84?logo=android&logoColor=white" />
   <img alt="Desktop" src="https://img.shields.io/badge/Desktop-Windows_%7C_Linux_%7C_macOS-0B85C4" />
   <img alt="JDK 17" src="https://img.shields.io/badge/JDK-17-orange" />
@@ -49,9 +49,9 @@ Rychlý, moderní multiplatformní klient pro **Emby Server**. Sdílené UI a lo
 | **Android TV** | Media3 / ExoPlayer + `nextlib-media3ext` (FFmpeg) | D-Pad fokus, automatické přepínání rozlišení a Hz TV, Audio Passthrough |
 | **Android telefon / tablet** | Media3 / ExoPlayer + `nextlib-media3ext` | Dotykové UI, PiP, `POST_NOTIFICATIONS` pro offline stahování |
 | **Android Auto** | `EmbyMediaLibraryService` (Media3) | **Pouze audio** (hudba, audioknihy, podcasty) — klasické Android Auto veřejně neumožňuje přehrávání videa |
-| **Windows / Linux / macOS** | Vestavěný **libVLC** (`vlcj`) s fallbackem na **mpv** | Bezrámečkový Fullscreen na Windows (`F11` / `Alt+Enter`), **mpv** vyžadován pro streamy s vlastní HTTP hlavičkou (Cloudflare) |
+| **Windows / Linux / macOS** | Přibalený **libmpv** (`MediaMP`) s fallbackem na `libVLC` / externí `mpv` | Všechny kodeky (`FFmpeg` + `dav1d` + `libass`), D3D11VA / VideoToolbox / VAAPI, Cloudflare HTTP hlavičky přímo v okně, bezrámečkový Fullscreen na Windows (`F11` / `Alt+Enter`) |
 
-> **Poznámka k Desktopu:** Pro vestavěné přehrávání nainstaluj **VLC Media Player** (`libvlc`). Pro přehrávání přes vzdálenou URL s vlastním Cloudflare tokenem nainstaluj **mpv** — `EmbyPlayer` se na něj automaticky přepne a předá hlavičku parametrem `--http-header-fields-append`.
+> **Poznámka k Desktopu:** Na Windows (x64/arm64), macOS (x64/arm64) a Linuxu (x64) je **`libmpv` přibalený přímo v aplikaci** — není nutné instalovat externí VLC ani `mpv`, a to ani pro vzdálené streamování s Cloudflare WAF tokenem. `libVLC` a externí `mpv` zůstávají jen jako záložní fallback. *(Pozn.: Windows a macOS `libmpv` runtime je LGPL, Linux x64 runtime je GPL-3.0.)*
 
 ---
 
@@ -115,22 +115,7 @@ Nejjednodušší a nejbezpečnější varianta je **Cloudflare Tunnel (`cloudfla
 
 ### 5. Desktop (Windows / Linux / macOS) + Cloudflare
 
-Vestavěné `libVLC` nepodporuje spolehlivé předávání vlastních HTTP hlaviček pro všechny typy streamů, proto na desktopu pro vzdálenou URL s tokenem **nainstaluj přehrávač `mpv`**:
-
-```powershell
-# Windows (winget)
-winget install mpv
-```
-
-```bash
-# macOS (Homebrew)
-brew install mpv
-
-# Debian / Ubuntu
-sudo apt install mpv
-```
-
-EmbyPlayer `mpv` najde v `PATH` (případně lze nastavit vlastní cestu v **Nastavení**).
+Díky přibalenému **`libmpv` (`MediaMP`)** předává desktopový klient vlastní HTTP hlavičku (`X-EmbyPlayer-Token`) **nativně přímo uvnitř okna** — bez nutnosti cokoliv doinstalovávat. Pokud by se z jakéhokoliv důvodu aktivoval záložní `libVLC`/externí fallback, pro vzdálený stream s tokenem se použije systémový `mpv` (`winget install mpv` / `brew install mpv` / `sudo apt install mpv`).
 
 ### 6. Bezpečnostní tipy
 
@@ -312,7 +297,7 @@ flowchart TD
     Shared --> Emby["emby/ — API klient, DeviceProfile, LAN failover"]
     Shared --> Voice["voice/ — Hlasové příkazy & AI asistent"]
     App --> Media3["Media3 / ExoPlayer + nextlib · MediaLibraryService"]
-    Desktop --> VLC["vlcj (libVLC) + mpv fallback · Vosk"]
+    Desktop --> MPV["MediaMP (bundled libmpv) + libVLC/mpv fallback · Vosk"]
 ```
 
 ```text
@@ -332,7 +317,8 @@ EmbyPlayer/
 │   └── EmbyMediaLibraryService.kt, CarAwarePlayer.kt   # Android Auto (audio)
 ├── desktopApp/src/main/kotlin/cz/embyplayer/desktop/
 │   ├── Main.kt, WindowsBorderlessFullscreen.kt
-│   ├── DesktopEmbeddedPlayerController.kt, DesktopMpvPlayerController.kt
+│   ├── DesktopMediampPlayerController.kt               # Primární přibalený libmpv (MediaMP)
+│   ├── DesktopEmbeddedPlayerController.kt, DesktopMpvPlayerController.kt  # Fallback
 │   ├── DesktopOfflineDownloadStorage.kt, DesktopLibraryCacheStorage.kt, DesktopPreferencesStorage.kt
 │   └── DesktopVoiceSearchController.kt
 └── docs/
@@ -342,18 +328,18 @@ EmbyPlayer/
 
 ### Použité klíčové knihovny
 
-- **Kotlin** `2.5.0`, **AGP** `9.5.3`, **Compose Multiplatform** `1.10.0`
+- **Kotlin** `2.5.0`, **AGP** `9.5.3`, **Compose Multiplatform** `1.12.0`
 - **Ktor** `3.6.2` (OkHttp na Androidu, CIO na Desktopu), **Coil 3** `3.3.0`
 - **kotlinx.coroutines** `1.11.0`, **kotlinx.serialization** `1.13.0`, **kotlinx.datetime** `0.8.0`
 - **AndroidX Media3** `1.11.1` + **nextlib-media3ext** `1.11.1-0.19.0`, **Car App** `1.7.0`, **TV Material** `1.1.0`, **DataStore** `1.3.0`
-- **vlcj** `4.12.1`, **Vosk** `0.3.45`, **ZXing core** `3.6.0`
+- **MediaMP (`libmpv`)** `0.5.3`, **vlcj** `4.12.1` (fallback), **Vosk** `0.3.45`, **ZXing core** `3.6.0`
 
 ---
 
 ## Časté problémy a FAQ
 
-- **Desktop hlásí, že `libVLC` nebylo nalezeno:** Nainstaluj VLC Media Player (64-bit pro 64-bit JVM) z `videolan.org`, nebo zadej vlastní cestu k adresáři s `libvlc.dll` / `libvlc.so` / `libvlc.dylib` v **Nastavení**.
-- **Desktop hlásí, že pro vzdálený token je potřeba `mpv`:** Přehrávání streamů přes Cloudflare WAF vyžaduje vlastní HTTP hlavičku, kterou desktopový klient posílá přes `mpv`. Nainstaluj `mpv` (`winget install mpv` / `brew install mpv` / `apt install mpv`).
+- **Na starším Windows GPU se při přehrávání v `libmpv` objeví chyba Skiko redraweru:** Spusť desktop aplikaci s JVM parametrem `-Dskiko.renderApi=OPENGL` (přepne na OpenGL readback se zachováním D3D11VA dekódování).
+- **Záložní `libVLC` fallback hlásí, že VLC nebylo nalezeno:** Pokud se z nějakého důvodu nenačte přibalený `libmpv`, nainstaluj VLC Media Player (64-bit) z `videolan.org` nebo zadej vlastní cestu v **Nastavení**.
 - **Na Androidu se nezobrazují notifikace o stahování:** Na Androidu 13+ aplikace požádá o oprávnění `POST_NOTIFICATIONS` při prvním stahování. Pokud jsi ho zamítl, povol ho ručně v nastavení aplikace v systému.
 - **V Android Auto je vidět jen hudba, ne video:** Klasické Android Auto omezuje aplikace na audio režim (`MediaLibraryService`) a video aktivity pro bezpečnost řidiče skrývá. Přehrávání hudby, audioknih a podcastů funguje plně.
 - **Při upgradu APK na Androidu dojde k chybě podpisu:** Pokud byl na zařízení dříve nainstalovaný debug build, odinstaluj ho jednou a poté instaluj podepsaný release build (pak už budou upgrady přes `adb install -r` fungovat bez ztráty dat).

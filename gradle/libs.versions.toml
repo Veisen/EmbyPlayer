@@ -1,7 +1,7 @@
 [versions]
 agp = "9.5.3"
 kotlin = "2.5.0"
-composeMultiplatform = "1.10.0"
+composeMultiplatform = "1.12.0"
 composeIcons = "1.7.3"
 kotlinxCoroutines = "1.11.0"
 kotlinxSerialization = "1.13.0"
@@ -20,6 +20,7 @@ nextlibMedia3 = "1.11.1-0.19.0"
 tvMaterial = "1.1.0"
 carApp = "1.7.0"
 vlcj = "4.12.1"
+mediamp = "0.5.3"
 vosk = "0.3.45"
 zxing = "3.6.0"
 
@@ -75,6 +76,12 @@ nextlib-media3ext = { group = "io.github.anilbeesetti", name = "nextlib-media3ex
 
 # Desktop Media & Voice
 vlcj = { group = "uk.co.caprica", name = "vlcj", version.ref = "vlcj" }
+mediamp-mpv = { group = "org.openani.mediamp", name = "mediamp-mpv", version.ref = "mediamp" }
+mediamp-mpv-runtime-windows-x64 = { group = "org.openani.mediamp", name = "mediamp-mpv-runtime-windows-x64", version.ref = "mediamp" }
+mediamp-mpv-runtime-windows-arm64 = { group = "org.openani.mediamp", name = "mediamp-mpv-runtime-windows-arm64", version.ref = "mediamp" }
+mediamp-mpv-runtime-macos-x64 = { group = "org.openani.mediamp", name = "mediamp-mpv-runtime-macos-x64", version.ref = "mediamp" }
+mediamp-mpv-runtime-macos-arm64 = { group = "org.openani.mediamp", name = "mediamp-mpv-runtime-macos-arm64", version.ref = "mediamp" }
+mediamp-mpv-runtime-linux-x64 = { group = "org.openani.mediamp", name = "mediamp-mpv-runtime-linux-x64", version.ref = "mediamp" }
 vosk = { group = "com.alphacephei", name = "vosk", version.ref = "vosk" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 

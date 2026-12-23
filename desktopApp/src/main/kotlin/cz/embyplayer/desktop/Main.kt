@@ -37,6 +37,7 @@ import embyplayer.shared.generated.resources.app_icon
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.painterResource
+import org.openani.mediamp.mpv.compose.MpvMediampPlayerSurface
 import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.Window as AwtWindow
@@ -50,8 +51,8 @@ fun main() = application {
     }
     val prefsStorage = remember { DesktopPreferencesStorage() }
     val initialFullscreen = remember { prefsStorage.loadStartFullscreenBlocking() }
-    val playerController = DesktopEmbeddedPlayerController()
-    val voiceSearchController = DesktopVoiceSearchController()
+    val playerController = remember { DesktopMediampPlayerController() }
+    val voiceSearchController = remember { DesktopVoiceSearchController() }
     val downloadStorage = remember { DesktopOfflineDownloadStorage() }
     val viewModel = EmbyAppViewModel(
         apiClient = EmbyApiClient(),
@@ -211,7 +212,8 @@ fun main() = application {
                 kfm.removeKeyEventDispatcher(dispatcher)
             }
         }
-        val videoFrame by playerController.videoFrameFlow.collectAsState()
+        val mpvPlayer by playerController.activeMpvPlayer.collectAsState()
+        val fallbackFrame by playerController.fallbackVideoFrameFlow.collectAsState()
         EmbyApp(
             viewModel = viewModel,
             isDesktopFullscreen = isFullscreen,
@@ -221,8 +223,14 @@ fun main() = application {
                     modifier = modifier.background(Color.Black),
                     contentAlignment = Alignment.Center
                 ) {
-                    val frame = videoFrame
-                    if (frame != null) {
+                    val activeMpv = mpvPlayer
+                    val frame = fallbackFrame
+                    if (activeMpv != null) {
+                        MpvMediampPlayerSurface(
+                            player = activeMpv,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (frame != null) {
                         Image(
                             bitmap = frame,
                             contentDescription = null,

@@ -26,6 +26,23 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.vlcj)
+    implementation(libs.mediamp.mpv)
+    val hostOs = System.getProperty("os.name").lowercase()
+    val hostArch = System.getProperty("os.arch").lowercase()
+    val isArm64 = hostArch.contains("aarch64") || hostArch.contains("arm64")
+    when {
+        hostOs.contains("win") -> {
+            if (isArm64) runtimeOnly(libs.mediamp.mpv.runtime.windows.arm64)
+            else runtimeOnly(libs.mediamp.mpv.runtime.windows.x64)
+        }
+        hostOs.contains("mac") -> {
+            if (isArm64) runtimeOnly(libs.mediamp.mpv.runtime.macos.arm64)
+            else runtimeOnly(libs.mediamp.mpv.runtime.macos.x64)
+        }
+        hostOs.contains("linux") -> {
+            runtimeOnly(libs.mediamp.mpv.runtime.linux.x64)
+        }
+    }
     implementation(libs.vosk)
 }
 
