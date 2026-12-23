@@ -83,7 +83,56 @@ data class YouTubeLocalState(
     val subscribedChannels: List<YouTubeChannelItem> = emptyList(),
     val watchHistory: List<YouTubeVideoItem> = emptyList(),
     val hideShorts: Boolean = true,
-    val maxQualityHeight: Int = 1080
+    val maxQualityHeight: Int = 1080,
+    val sponsorBlockEnabled: Boolean = true
+)
+
+enum class YouTubeTrendingCategory(val kioskId: String?, val label: String) {
+    ALL(null, "Vše"),
+    GAMING("trending_gaming", "Hry"),
+    PODCASTS("trending_podcasts_episodes", "Podcasty"),
+    LIVE("live", "Živě"),
+    MUSIC("trending_music", "Hudba"),
+    MOVIES("trending_movies_and_shows", "Filmy")
+}
+
+@Immutable
+data class YouTubeSponsorSegment(
+    val uuid: String,
+    val startMs: Long,
+    val endMs: Long,
+    val category: String
+) {
+    val labelCs: String
+        get() = when (category.lowercase()) {
+            "sponsor" -> "Sponzor"
+            "intro" -> "Intro"
+            "outro" -> "Outro"
+            "selfpromo" -> "Sebepropagace"
+            "interaction" -> "Výzva k odběru"
+            "preview" -> "Ukázka"
+            "music_offtopic" -> "Mimo hudbu"
+            else -> category
+        }
+}
+
+@Immutable
+data class YouTubeDislikeInfo(
+    val likes: Long,
+    val dislikes: Long,
+    val rating: Double
+)
+
+@Immutable
+data class YouTubeComment(
+    val id: String,
+    val authorName: String,
+    val authorAvatarUrl: String = "",
+    val text: String,
+    val publishedText: String = "",
+    val likeCount: Int = 0,
+    val isPinned: Boolean = false,
+    val isHeartedByUploader: Boolean = false
 )
 
 fun formatYouTubeDuration(seconds: Long, isLive: Boolean = false): String {
@@ -106,5 +155,15 @@ fun formatYouTubeViews(views: Long): String {
         views >= 1_000_000L -> "${((views / 100_000L) / 10.0)} mil. zhlédnutí"
         views >= 1_000L -> "${views / 1_000L} tis. zhlédnutí"
         else -> "$views zhlédnutí"
+    }
+}
+
+fun formatYouTubeCount(count: Long): String {
+    if (count < 0L) return ""
+    return when {
+        count >= 1_000_000_000L -> "${((count / 100_000_000L) / 10.0)} mld."
+        count >= 1_000_000L -> "${((count / 100_000L) / 10.0)} mil."
+        count >= 1_000L -> "${((count / 100L) / 10.0)} tis."
+        else -> count.toString()
     }
 }

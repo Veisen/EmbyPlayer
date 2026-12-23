@@ -10,6 +10,8 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.comments.CommentsInfo
+import org.schabi.newpipe.extractor.comments.CommentsInfoItem
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
@@ -96,11 +98,24 @@ private class HttpUrlConnDownloader : Downloader() {
 
 private class AndroidNewPipeYouTubeService : YouTubeService {
 
-    override suspend fun getTrending(): Result<List<YouTubeVideoItem>> = withContext(Dispatchers.IO) {
+    override suspend fun getTrending(
+        category: YouTubeTrendingCategory
+    ): Result<List<YouTubeVideoItem>> = withContext(Dispatchers.IO) {
         runCatching {
             AndroidNewPipeBootstrap.ensureInitialized()
             val kioskList = ServiceList.YouTube.kioskList
             val available = kioskList.availableKiosks.toSet()
+
+            val specificId = category.kioskId
+            if (specificId != null) {
+                if (specificId !in available) return@runCatching emptyList()
+                val extractor = kioskList.getExtractorById(specificId, null)
+                extractor.fetchPage()
+                return@runCatching extractor.initialPage.items
+                    .filterIsInstance<StreamInfoItem>()
+                    .map { it.toModel() }
+            }
+
             // YouTube discontinued the combined "Trending" page in 2025; use active category kiosks instead.
             val targetIds = listOf(
                 "trending_movies_and_shows",
@@ -285,6 +300,30 @@ private class AndroidNewPipeYouTubeService : YouTubeService {
                 relatedVideos = related,
                 chapters = chapters
             )
+        }
+    }
+
+    override suspend fun getComments(videoUrl: String): Result<List<YouTubeComment>> = withContext(Dispatchers.IO) {
+        runCatching {
+            AndroidNewPipeBootstrap.ensureInitialized()
+            val extractor = ServiceList.YouTube.getCommentsExtractor(videoUrl) ?: return@runCatching emptyList()
+            val info = CommentsInfo.getInfo(extractor)
+            if (info.isCommentsDisabled) return@runCatching emptyList()
+            info.relatedItems
+                .filterIsInstance<CommentsInfoItem>()
+                .take(40)
+                .map { c ->
+                    YouTubeComment(
+                        id = c.commentId.orEmpty().ifBlank { "${c.uploaderName}_${c.textualUploadDate}_${c.hashCode()}" },
+                        authorName = c.uploaderName.orEmpty().ifBlank { "Anonym" },
+                        authorAvatarUrl = c.uploaderAvatars.bestUrl(),
+                        text = c.commentText?.content.orEmpty(),
+                        publishedText = c.textualUploadDate.orEmpty(),
+                        likeCount = c.likeCount.coerceAtLeast(0),
+                        isPinned = c.isPinned,
+                        isHeartedByUploader = c.isHeartedByUploader
+                    )
+                }
         }
     }
 

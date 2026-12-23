@@ -65,13 +65,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material3.CircularProgressIndicator
 import cz.embyplayer.youtube.YouTubeChannelItem
+import cz.embyplayer.youtube.YouTubeComment
 import cz.embyplayer.youtube.YouTubeController
+import cz.embyplayer.youtube.YouTubeDislikeInfo
 import cz.embyplayer.youtube.YouTubeQualityOption
+import cz.embyplayer.youtube.YouTubeSponsorSegment
 import cz.embyplayer.youtube.YouTubeStreamInfo
 import cz.embyplayer.youtube.YouTubeTab
+import cz.embyplayer.youtube.YouTubeTrendingCategory
 import cz.embyplayer.youtube.YouTubeUiState
 import cz.embyplayer.youtube.YouTubeVideoItem
+import cz.embyplayer.youtube.formatYouTubeCount
 import cz.embyplayer.youtube.formatYouTubeDuration
 import cz.embyplayer.youtube.formatYouTubeViews
 
@@ -158,6 +166,11 @@ fun YouTubeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 EstuaryFilterChip(
+                    selected = state.localState.sponsorBlockEnabled,
+                    onClick = { controller.toggleSponsorBlock() },
+                    label = if (state.localState.sponsorBlockEnabled) "SponsorBlock ✓" else "SponsorBlock"
+                )
+                EstuaryFilterChip(
                     selected = state.localState.hideShorts,
                     onClick = { controller.toggleHideShorts() },
                     label = if (state.localState.hideShorts) "Shorts skryté" else "Zobrazit Shorts"
@@ -226,6 +239,23 @@ fun YouTubeScreen(
                         onClick = { controller.setMaxQualityHeight(q) },
                         label = "${q}p"
                     )
+                }
+            }
+            if (state.activeTab == YouTubeTab.TRENDING) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    YouTubeTrendingCategory.entries.forEach { cat ->
+                        EstuaryFilterChip(
+                            selected = state.trendingCategory == cat,
+                            onClick = { controller.selectTrendingCategory(cat) },
+                            label = cat.label
+                        )
+                    }
                 }
             }
         }
@@ -483,6 +513,13 @@ fun YouTubeScreen(
             isSubscribed = state.localState.subscribedChannels.any {
                 it.url.equals(info.video.uploaderUrl, ignoreCase = true)
             },
+            dislikeInfo = state.detailDislikes,
+            sponsorSegments = state.detailSponsorSegments,
+            comments = state.detailComments,
+            isLoadingComments = state.isLoadingComments,
+            commentsLoaded = state.commentsLoadedForVideoId == info.video.id,
+            commentsError = state.commentsError,
+            onLoadComments = { controller.loadCommentsForDetail(info.video.id, info.video.url) },
             onPlay = { quality, startSec ->
                 controller.playStreamInfo(info, quality = quality, startSeconds = startSec)
             },
@@ -601,6 +638,13 @@ private fun YouTubeVideoDetailDialog(
     info: YouTubeStreamInfo,
     maxPreferredHeight: Int,
     isSubscribed: Boolean,
+    dislikeInfo: YouTubeDislikeInfo?,
+    sponsorSegments: List<YouTubeSponsorSegment>,
+    comments: List<YouTubeComment>,
+    isLoadingComments: Boolean,
+    commentsLoaded: Boolean,
+    commentsError: String?,
+    onLoadComments: () -> Unit,
     onPlay: (YouTubeQualityOption?, Int) -> Unit,
     onOpenChannel: () -> Unit,
     onToggleSubscribe: () -> Unit,
@@ -696,6 +740,48 @@ private fun YouTubeVideoDetailDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = EstuaryColors.TextSecondary
                     )
+                }
+
+                // Likes / Return YouTube Dislike + SponsorBlock badges
+                val likes = dislikeInfo?.likes ?: info.likeCount
+                val dislikes = dislikeInfo?.dislikes ?: -1L
+                if (likes >= 0L || dislikes >= 0L || sponsorSegments.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (likes >= 0L) {
+                            Row(
+                                modifier = Modifier
+                                    .background(EstuaryColors.SurfaceElevated, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.ThumbUp, contentDescription = null, tint = EstuaryColors.AccentBright, modifier = Modifier.size(14.dp))
+                                Text(formatYouTubeCount(likes), style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextPrimary)
+                            }
+                        }
+                        if (dislikes >= 0L) {
+                            Row(
+                                modifier = Modifier
+                                    .background(EstuaryColors.SurfaceElevated, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.ThumbDown, contentDescription = null, tint = EstuaryColors.TextSecondary, modifier = Modifier.size(14.dp))
+                                Text(formatYouTubeCount(dislikes), style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                            }
+                        }
+                        if (sponsorSegments.isNotEmpty()) {
+                            EstuaryBadge(
+                                text = "SponsorBlock: ${sponsorSegments.size} segmentů",
+                                containerColor = EstuaryColors.Success.copy(alpha = 0.22f),
+                                contentColor = EstuaryColors.Success
+                            )
+                        }
+                    }
                 }
 
                 // Quality chips
@@ -798,6 +884,109 @@ private fun YouTubeVideoDetailDialog(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Comments section (lazy loaded)
+                HorizontalDivider(color = EstuaryColors.BorderSubtle)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (commentsLoaded && comments.isNotEmpty()) "Komentáře (${comments.size})" else "Komentáře",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EstuaryColors.TextPrimary
+                    )
+                    if (!commentsLoaded && !isLoadingComments) {
+                        EstuaryActionButton(
+                            text = "Načíst komentáře",
+                            isPrimary = false,
+                            onClick = onLoadComments
+                        )
+                    }
+                }
+                if (isLoadingComments) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = EstuaryColors.AccentBright
+                        )
+                        Text("Načítám komentáře…", style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                    }
+                } else if (!commentsError.isNullOrBlank()) {
+                    Text(commentsError, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.Error)
+                } else if (commentsLoaded && comments.isEmpty()) {
+                    Text("Komentáře jsou vypnuté nebo prázdné.", style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                } else if (comments.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        comments.take(20).forEach { comment ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(EstuaryColors.SurfaceElevated, RoundedCornerShape(8.dp))
+                                    .padding(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                if (comment.authorAvatarUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = comment.authorAvatarUrl,
+                                        contentDescription = comment.authorName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(28.dp).clip(CircleShape)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = comment.authorName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = EstuaryColors.AccentBright,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (comment.publishedText.isNotBlank()) {
+                                            Text(
+                                                text = comment.publishedText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EstuaryColors.TextSecondary
+                                            )
+                                        }
+                                        if (comment.isPinned) {
+                                            Text("📌", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        if (comment.isHeartedByUploader) {
+                                            Text("❤️", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    Text(
+                                        text = comment.text,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = EstuaryColors.TextPrimary,
+                                        maxLines = 5,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (comment.likeCount > 0) {
+                                        Text(
+                                            text = "👍 ${formatYouTubeCount(comment.likeCount.toLong())}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EstuaryColors.TextSecondary
+                                        )
+                                    }
                                 }
                             }
                         }

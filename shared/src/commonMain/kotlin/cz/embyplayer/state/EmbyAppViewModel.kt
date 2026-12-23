@@ -416,11 +416,17 @@ class EmbyAppViewModel(
     private fun observePlayerForEmbyReporting() {
         scope.launch {
             playerState.collect { pState ->
+                if (pState.isActive && pState.currentItem?.id?.startsWith("yt:") == true) {
+                    val ytVideoId = pState.currentItem.id.removePrefix("yt:")
+                    val skip = youTubeController.checkSponsorBlockSkip(ytVideoId, pState.positionMs)
+                    if (skip != null) {
+                        playerController.seekTo(skip.first)
+                        showVoiceNotice("SponsorBlock: přeskočen segment (${skip.second})")
+                    }
+                    return@collect
+                }
                 val session = _uiState.value.session ?: return@collect
                 if (pState.isActive && pState.currentItem != null && pState.resolvedPlayback != null) {
-                    if (pState.currentItem.id.startsWith("yt:")) {
-                        return@collect
-                    }
                     val resolved = pState.resolvedPlayback
                     if (pState.decodeFallbackRequested && lastAutoTranscodeItemId != pState.currentItem.id) {
                         lastAutoTranscodeItemId = pState.currentItem.id
