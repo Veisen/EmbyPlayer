@@ -76,7 +76,7 @@
     <!-- Left: Title & Tagline -->
     <text x="196" y="128" font-family="Segoe UI, Inter, -apple-system, Roboto, sans-serif" font-size="52" font-weight="800" fill="#F5F8FC" letter-spacing="-0.8">EmbyPlayer</text>
     <text x="198" y="162" font-family="Segoe UI, Inter, -apple-system, Roboto, sans-serif" font-size="18.5" font-weight="500" fill="#B4C6D8">Rychlý multiplatformní klient pro Emby</text>
-    <text x="198" y="187" font-family="Segoe UI, Inter, -apple-system, Roboto, sans-serif" font-size="15.5" fill="#7DA2C2">Estuary UI · Direct Play &amp; Passthrough · Cloudflare WAF · Offline</text>
+    <text x="198" y="187" font-family="Segoe UI, Inter, -apple-system, Roboto, sans-serif" font-size="15.5" fill="#7DA2C2">Direct Play &amp; Passthrough · Cloudflare WAF · Offline · AI</text>
 
     <!-- Platform pills -->
     <g transform="translate(56, 232)" font-family="Segoe UI, Inter, -apple-system, Roboto, sans-serif" font-size="13" font-weight="600">
@@ -110,7 +110,7 @@
       <text x="395" y="18.5" fill="#FFE69A">AI + Hlas (Vosk)</text>
     </g>
 
-    <!-- Right: Stylized Estuary UI Mockup -->
+    <!-- Right: Stylized App UI Mockup -->
     <g filter="url(#softShadow)">
       <rect x="652" y="48" width="496" height="264" rx="14" fill="#061626" stroke="#28C9F7" stroke-opacity="0.38" stroke-width="1.5"/>
     </g>

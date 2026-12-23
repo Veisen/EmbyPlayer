@@ -10,7 +10,7 @@
   <img alt="JDK 17" src="https://img.shields.io/badge/JDK-17-orange" />
 </p>
 
-Rychlý, moderní multiplatformní klient pro **Emby Server** inspirovaný rozhraním **Kodi Estuary**. Sdílené UI a logika v **Kotlin Multiplatform + Compose Multiplatform** pohání **Android (telefon, tablet, Android TV, Android Auto — audio)** i **Desktop (Windows, Linux, macOS)** z jedné kódové základny.
+Rychlý, moderní multiplatformní klient pro **Emby Server**. Sdílené UI a logika v **Kotlin Multiplatform + Compose Multiplatform** pohání **Android (telefon, tablet, Android TV, Android Auto — audio)** i **Desktop (Windows, Linux, macOS)** z jedné kódové základny.
 
 ---
 
@@ -31,7 +31,7 @@ Rychlý, moderní multiplatformní klient pro **Emby Server** inspirovaný rozhr
 
 ## Hlavní funkce
 
-- **Estuary UI pro TV, mobil i myš** — plynulá navigace D-Padem na Android TV, dotykové ovládání na telefonech/tabletech a podpora myši na desktopu (vodorovné tažení i `Shift` + kolečko, nenápadné šipky `‹`/`›` v řadách).
+- **Moderní UI pro TV, mobil i myš** — plynulá navigace D-Padem na Android TV, dotykové ovládání na telefonech/tabletech a podpora myši na desktopu (vodorovné tažení i `Shift` + kolečko, nenápadné šipky `‹`/`›` v řadách).
 - **Direct Play, Direct Stream i transkódování** — podpora limitu bitratu a maximálního rozlišení Direct Play (4K / 1080p / 720p / 480p), preferovaný HEVC při transkódování a automatické přepínání rozlišení / obnovovací frekvence TV.
 - **Audio Passthrough** — AC-3, E-AC-3, TrueHD, DTS a DTS-HD bitstream s volitelným vícekanálovým PCM fallbackem a doladěním posunu zvuku i titulků.
 - **Plynulé sledování seriálů + ochrana před usnutím** — automatické přehrávání dalšího dílu **i přes konec série** (`S01E10 → S02E01`) a volitelná kontrola **„Stále sleduješ?“** po nastaveném počtu automaticky spuštěných epizod (výchozí 3., nastavitelné `Vypnuto` / `2.`–`6. díl`) se 60s odpočtem a zobrazením `SxxEyy • Název`.
@@ -307,7 +307,7 @@ flowchart TD
     App --> Shared
     Desktop --> Shared
 
-    Shared --> UI["ui/ — Estuary obrazovky, OSD, dialogy, QR"]
+    Shared --> UI["ui/ — Obrazovky, OSD, dialogy, QR"]
     Shared --> State["state/ — EmbyAppViewModel"]
     Shared --> Emby["emby/ — API klient, DeviceProfile, LAN failover"]
     Shared --> Voice["voice/ — Hlasové příkazy & AI asistent"]
