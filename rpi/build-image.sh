@@ -78,7 +78,21 @@ cp -a "$DIST_DIR"/. "$MOUNT_DIR/opt/embyplayer/"
 cp -a "$SCRIPT_DIR"/. "$MOUNT_DIR/tmp/emby-rpi/"
 chmod +x "$MOUNT_DIR/tmp/emby-rpi/install-on-rpi.sh"
 
-chroot "$MOUNT_DIR" /tmp/emby-rpi/install-on-rpi.sh --config-txt --enable-cec
+chroot "$MOUNT_DIR" /tmp/emby-rpi/install-on-rpi.sh --config-txt --enable-cec --disable-firstboot-wizard
+
+echo "=== Kontrola výsledné konfigurace kiosku ==="
+chroot "$MOUNT_DIR" bash -c '
+    echo "emby user      : $(id emby 2>&1 || true)"
+    echo "EmbyPlayer bin : $(ls -l /opt/embyplayer/bin/EmbyPlayer 2>&1 || true)"
+    echo "default target : $(systemctl get-default 2>&1 || true)"
+    echo "getty@tty1     : $(systemctl is-enabled getty@tty1.service 2>&1 || true)"
+    echo "userconfig     : $(systemctl is-enabled userconfig.service 2>&1 || true)"
+    echo "cloud-init dis : $(test -f /etc/cloud/cloud-init.disabled && echo ANO || echo NE)"
+    echo "autologin.conf :"
+    cat /etc/systemd/system/getty@tty1.service.d/autologin.conf 2>&1 || true
+    echo "config.txt tail:"
+    tail -n 10 /boot/firmware/config.txt 2>&1 || true
+'
 
 # Vyčištění dočasných souborů a apt cache pro menší výsledný obraz
 rm -rf "$MOUNT_DIR/tmp/emby-rpi"

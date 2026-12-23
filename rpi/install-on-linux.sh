@@ -21,6 +21,7 @@ FORCE_LOW_RAM="auto"
 INSTALL_CEC="auto"
 FORCE_ENABLE_CEC="0"
 TOUCH_CONFIG_TXT="auto"
+DISABLE_FIRSTBOOT_WIZARD="auto"
 
 for arg in "$@"; do
     case "$arg" in
@@ -31,6 +32,7 @@ for arg in "$@"; do
         --enable-cec) FORCE_ENABLE_CEC="1"; INSTALL_CEC="1" ;;
         --config-txt) TOUCH_CONFIG_TXT="1" ;;
         --no-config-txt) TOUCH_CONFIG_TXT="0" ;;
+        --disable-firstboot-wizard) DISABLE_FIRSTBOOT_WIZARD="1" ;;
         --user=*) KIOSK_USER="${arg#--user=}" ;;
         -h|--help)
             sed -n '3,11p' "$0"
@@ -182,13 +184,15 @@ if [ -n "$DIST_DIR" ] && [ -d "$DIST_DIR" ]; then
     rm -rf /opt/embyplayer
     mkdir -p /opt/embyplayer
     cp -a "$DIST_DIR"/. /opt/embyplayer/
+else
+    echo "Poznámka: Nebyl předán adresář distributable – předpokládám, že /opt/embyplayer již existuje."
+fi
+if [ -d /opt/embyplayer ]; then
     chown -R root:root /opt/embyplayer
     chmod -R a+rX /opt/embyplayer
     if [ -f /opt/embyplayer/bin/EmbyPlayer ]; then
         chmod +x /opt/embyplayer/bin/EmbyPlayer
     fi
-else
-    echo "Poznámka: Nebyl předán adresář distributable – předpokládám, že /opt/embyplayer již existuje."
 fi
 
 echo "=== 4/7 Konfigurace prostředí, Low-RAM profilu a HDMI-CEC ==="
@@ -268,12 +272,59 @@ sed "s/\"emby\"/\"$KIOSK_USER\"/g" "$SCRIPT_DIR/50-embyplayer-nm.rules" >/etc/po
 chmod 0644 /etc/polkit-1/rules.d/50-embyplayer-nm.rules
 
 echo "=== 6/7 Auto-login na tty1 a auto-start cage kiosku ==="
+if [ "$DISABLE_FIRSTBOOT_WIZARD" = "auto" ]; then
+    DISABLE_FIRSTBOOT_WIZARD="$IS_RPI"
+fi
+if [ "$DISABLE_FIRSTBOOT_WIZARD" = "1" ]; then
+    echo "Vypínám Raspberry Pi OS průvodce prvním spuštěním (userconf-pi / cloud-init)..."
+    if command -v cancel-rename >/dev/null 2>&1; then
+        cancel-rename "$KIOSK_USER" >/dev/null 2>&1 || true
+    fi
+    for svc in userconfig.service userconf-pi.service userconf.service rpi-eeprom-update-wizard.service; do
+        systemctl disable "$svc" >/dev/null 2>&1 || true
+        systemctl mask "$svc" >/dev/null 2>&1 || true
+    done
+    rm -f /etc/systemd/system/multi-user.target.wants/userconfig.service \
+          /etc/systemd/system/getty@tty1.service.d/00-userconf*.conf \
+          /etc/systemd/system/getty@tty1.service.d/userconf*.conf \
+          /etc/systemd/system/getty@tty1.service.d/noclear.conf \
+          /var/lib/userconf-pi/autologin \
+          /etc/ssh/sshd_config.d/rename_user.conf \
+          /etc/sudoers.d/010_wiz-nopasswd \
+          /etc/xdg/autostart/piwiz.desktop \
+          /etc/xdg/autostart/deluser.desktop \
+          /boot/firmware/userconf /boot/firmware/userconf.txt \
+          /boot/userconf /boot/userconf.txt
+    rmdir --ignore-fail-on-non-empty /var/lib/userconf-pi 2>/dev/null || true
+    if id -u rpi-first-boot-wizard >/dev/null 2>&1; then
+        userdel -r rpi-first-boot-wizard >/dev/null 2>&1 || true
+    fi
+    # Raspberry Pi OS Trixie používá cloud-init – zakázat, aby nepřepsal uživatele / tty1
+    if [ -d /etc/cloud ]; then
+        touch /etc/cloud/cloud-init.disabled
+        for svc in cloud-init-local.service cloud-init.service cloud-config.service cloud-final.service; do
+            systemctl disable "$svc" >/dev/null 2>&1 || true
+        done
+    fi
+    for cmdline in /boot/firmware/cmdline.txt /boot/cmdline.txt; do
+        if [ -f "$cmdline" ]; then
+            sed -i 's/ systemd\.run=[^ ]*//g; s/ systemd\.run_success_action=[^ ]*//g; s/ systemd\.unit=kernel-command-line\.target//g' "$cmdline"
+        fi
+    done
+fi
+
 mkdir -p /etc/systemd/system/getty@tty1.service.d
+rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf
 cat >/etc/systemd/system/getty@tty1.service.d/autologin.conf <<EOF
 [Service]
 ExecStart=
 ExecStart=-/sbin/agetty --autologin $KIOSK_USER --noclear %I \$TERM
 EOF
+
+# Kritické pro RPi OS Bookworm / Trixie Lite: getty@tty1 bývá vypnuté po userconf-pi
+systemctl unmask getty@tty1.service >/dev/null 2>&1 || true
+systemctl enable getty@tty1.service >/dev/null 2>&1 || true
+systemctl set-default multi-user.target >/dev/null 2>&1 || true
 
 KIOSK_HOME="$(getent passwd "$KIOSK_USER" | cut -d: -f6)"
 cat >"$KIOSK_HOME/.bash_profile" <<'EOF'

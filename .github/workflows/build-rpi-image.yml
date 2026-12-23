@@ -72,7 +72,7 @@ jobs:
         env:
           RASPIOS_IMAGE_URL: ${{ github.event.inputs.raspios_url || 'https://downloads.raspberrypi.com/raspios_lite_arm64_latest' }}
         run: |
-          chmod +x rpi/build-image.sh rpi/install-on-rpi.sh rpi/embyplayer-kiosk.sh rpi/embyplayer-cec.py
+          chmod +x rpi/build-image.sh rpi/install-on-rpi.sh rpi/install-on-linux.sh rpi/embyplayer-firstboot.sh rpi/embyplayer-kiosk.sh rpi/embyplayer-cec.py
           sudo -E bash rpi/build-image.sh \
             desktopApp/build/compose/binaries/main/app/EmbyPlayer \
             EmbyPlayer-RPi-arm64.img.xz

@@ -50,12 +50,19 @@ if [ ! -x "$APP_BIN" ]; then
     exit 1
 fi
 
+LOG_DIR="${HOME:-/tmp}/.cache"
+mkdir -p "$LOG_DIR"
+LOG_FILE="$LOG_DIR/embyplayer-kiosk.log"
+
 # Nekonečná smyčka s krátkou pauzou, pokud aplikace spadne nebo se restartuje
 while true; do
+    {
+        echo "[$(date -Is)] Spouštím EmbyPlayer ($APP_BIN)..."
+    } >>"$LOG_FILE" 2>&1 || true
     if command -v dbus-run-session >/dev/null 2>&1; then
-        dbus-run-session -- cage -s -- "$APP_BIN" || true
+        dbus-run-session -- cage -s -- "$APP_BIN" >>"$LOG_FILE" 2>&1 || true
     else
-        cage -s -- "$APP_BIN" || true
+        cage -s -- "$APP_BIN" >>"$LOG_FILE" 2>&1 || true
     fi
     sleep 2
 done
