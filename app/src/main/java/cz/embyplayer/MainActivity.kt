@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private var composeDirectionalHandler: ((FocusDirection) -> Boolean)? = null
     private var currentPreferredDisplayModeId: Int = 0
     private var hasHardwareKeyboard by mutableStateOf(false)
+    private var isSleepServiceEnabled by mutableStateOf(false)
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* handled gracefully by AndroidOfflineDownloadStorage */ }
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        isSleepServiceEnabled = EmbySleepAccessibilityService.isEnabled(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -221,6 +223,24 @@ class MainActivity : ComponentActivity() {
             EmbyApp(
                 viewModel = viewModel,
                 hasHardwareKeyboard = hasHardwareKeyboard,
+                platformSleepPermissionEnabled = if (isCarEnvironment) null else isSleepServiceEnabled,
+                onDisplaySleepChanged = { asleep ->
+                    if (!isCarEnvironment) {
+                        runOnUiThread {
+                            window.attributes = window.attributes.apply {
+                                screenBrightness = if (asleep) 0.0f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                            }
+                        }
+                    }
+                },
+                onTriggerPlatformSleep = {
+                    if (isCarEnvironment) false else EmbySleepAccessibilityService.lockScreenNow()
+                },
+                onOpenPlatformSleepSettings = {
+                    if (!isCarEnvironment) {
+                        EmbySleepAccessibilityService.openAccessibilitySettings(this@MainActivity)
+                    }
+                },
                 videoSurface = { modifier ->
                     AndroidView(
                         modifier = modifier,
@@ -471,6 +491,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isSleepServiceEnabled = EmbySleepAccessibilityService.isEnabled(this)
         val isPlaying = if (::playerController.isInitialized) playerController.state.value.isActive else false
         applyImmersiveSystemBars(isPlayingVideo = isPlaying)
     }

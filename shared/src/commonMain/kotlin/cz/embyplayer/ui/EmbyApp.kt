@@ -127,7 +127,11 @@ fun EmbyApp(
     onSetDesktopFullscreen: ((Boolean) -> Unit)? = null,
     videoSurface: @Composable (Modifier) -> Unit,
     onFocusEnvironment: (FocusManager, InputModeManager) -> Unit = { _, _ -> },
-    onRegisterDirectionalHandler: ((FocusDirection) -> Boolean) -> Unit = {}
+    onRegisterDirectionalHandler: ((FocusDirection) -> Boolean) -> Unit = {},
+    platformSleepPermissionEnabled: Boolean? = null,
+    onDisplaySleepChanged: ((Boolean) -> Unit)? = null,
+    onTriggerPlatformSleep: (() -> Boolean)? = null,
+    onOpenPlatformSleepSettings: (() -> Unit)? = null
 ) {
     setSingletonImageLoaderFactory { context ->
         val imageHttpClient = HttpClient().apply {
@@ -217,6 +221,7 @@ fun EmbyApp(
     val wakeFromDisplaySleep = {
         if (isDisplayAsleep) {
             isDisplayAsleep = false
+            onDisplaySleepChanged?.invoke(false)
             if (viewModel.systemControls.isSupported) {
                 viewModel.systemControls.wakeDisplay()
             }
@@ -236,6 +241,7 @@ fun EmbyApp(
             isScreensaverActive = false
             if (isDisplayAsleep) {
                 isDisplayAsleep = false
+                onDisplaySleepChanged?.invoke(false)
                 if (viewModel.systemControls.isSupported) {
                     viewModel.systemControls.wakeDisplay()
                 }
@@ -285,10 +291,13 @@ fun EmbyApp(
             if (remaining <= 0L) {
                 isScreensaverActive = false
                 isDisplayAsleep = true
+                onDisplaySleepChanged?.invoke(true)
                 if (viewModel.systemControls.isSupported) {
                     viewModel.systemControls.enterSleepMode(
                         standbyTv = uiState.playbackSettings.displaySleepStandbyTv
                     )
+                } else {
+                    onTriggerPlatformSleep?.invoke()
                 }
                 break
             }
@@ -840,6 +849,9 @@ fun EmbyApp(
                                 onOpenServerAdmin = viewModel::openServerAdmin,
                                 isSystemControlsSupported = viewModel.systemControls.isSupported,
                                 onOpenSystemControls = { viewModel.navigateTo(AppRoute.SystemControls) },
+                                platformSleepPermissionEnabled = platformSleepPermissionEnabled,
+                                onOpenPlatformSleepSettings = onOpenPlatformSleepSettings,
+                                onTestPlatformSleep = onTriggerPlatformSleep?.let { fn -> { fn() } },
                                 onPreviewScreensaver = { isScreensaverActive = true },
                                 onRefreshCapabilities = viewModel.playerController::refreshAudioCapabilities,
                                 onClearCache = viewModel::clearLibraryCache,

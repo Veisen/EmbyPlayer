@@ -78,7 +78,7 @@ cp -a "$DIST_DIR"/. "$MOUNT_DIR/opt/embyplayer/"
 cp -a "$SCRIPT_DIR"/. "$MOUNT_DIR/tmp/emby-rpi/"
 chmod +x "$MOUNT_DIR/tmp/emby-rpi/install-on-rpi.sh"
 
-chroot "$MOUNT_DIR" /tmp/emby-rpi/install-on-rpi.sh
+chroot "$MOUNT_DIR" /tmp/emby-rpi/install-on-rpi.sh --config-txt --enable-cec
 
 # Vyčištění dočasných souborů a apt cache pro menší výsledný obraz
 rm -rf "$MOUNT_DIR/tmp/emby-rpi"

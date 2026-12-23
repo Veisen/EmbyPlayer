@@ -185,6 +185,9 @@ fun SettingsScreen(
     onOpenServerAdmin: () -> Unit = {},
     isSystemControlsSupported: Boolean = false,
     onOpenSystemControls: () -> Unit = {},
+    platformSleepPermissionEnabled: Boolean? = null,
+    onOpenPlatformSleepSettings: (() -> Unit)? = null,
+    onTestPlatformSleep: (() -> Unit)? = null,
     onPreviewScreensaver: () -> Unit = {},
     onRefreshCapabilities: () -> Unit,
     onClearCache: () -> Unit,
@@ -900,6 +903,58 @@ fun SettingsScreen(
                                 onUpdatePlaybackSettings(playbackSettings.copy(displaySleepStandbyTv = it))
                             }
                         )
+                    }
+                    if (platformSleepPermissionEnabled != null) {
+                        HorizontalDivider(color = EstuaryColors.BorderSubtle)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Skutečné uspání zařízení (Usnadnění / Accessibility)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EstuaryColors.TextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EstuaryBadge(
+                                text = if (platformSleepPermissionEnabled) "Aktivní" else "Neaktivní",
+                                containerColor = if (platformSleepPermissionEnabled) {
+                                    EstuaryColors.Success.copy(alpha = 0.25f)
+                                } else {
+                                    EstuaryColors.SurfaceElevated
+                                },
+                                contentColor = if (platformSleepPermissionEnabled) {
+                                    EstuaryColors.Success
+                                } else {
+                                    EstuaryColors.TextSecondary
+                                }
+                            )
+                        }
+                        Text(
+                            text = "Volitelně umožní aplikaci přímo uspat Android / Android TV (GLOBAL_ACTION_LOCK_SCREEN) bez nutnosti čekat na systémový časovač. Na telefonu/tabletu navíc ztlumí jas na minimum. Služba nečte obsah obrazovky ani klávesy.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EstuaryColors.TextSecondary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (onOpenPlatformSleepSettings != null) {
+                                EstuaryActionButton(
+                                    text = if (platformSleepPermissionEnabled) "Nastavení Usnadnění" else "Povolit v Usnadnění",
+                                    isPrimary = !platformSleepPermissionEnabled,
+                                    onClick = onOpenPlatformSleepSettings
+                                )
+                            }
+                            if (platformSleepPermissionEnabled && onTestPlatformSleep != null) {
+                                EstuaryActionButton(
+                                    text = "Vyzkoušet uspání teď",
+                                    isPrimary = false,
+                                    onClick = onTestPlatformSleep
+                                )
+                            }
+                        }
                     }
                 }
 

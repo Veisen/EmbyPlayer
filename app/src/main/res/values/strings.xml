@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">EmbyPlayer</string>
+    <string name="sleep_accessibility_description">Slouží pouze k uspání zařízení / vypnutí obrazovky při nečinnosti (GLOBAL_ACTION_LOCK_SCREEN). Nečte obsah obrazovky ani stisky kláves.</string>
 </resources>

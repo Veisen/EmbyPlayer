@@ -19,6 +19,7 @@ DIST_DIR=""
 KIOSK_USER="emby"
 FORCE_LOW_RAM="auto"
 INSTALL_CEC="auto"
+FORCE_ENABLE_CEC="0"
 TOUCH_CONFIG_TXT="auto"
 
 for arg in "$@"; do
@@ -27,6 +28,8 @@ for arg in "$@"; do
         --no-low-ram) FORCE_LOW_RAM="0" ;;
         --no-cec) INSTALL_CEC="0" ;;
         --cec) INSTALL_CEC="1" ;;
+        --enable-cec) FORCE_ENABLE_CEC="1"; INSTALL_CEC="1" ;;
+        --config-txt) TOUCH_CONFIG_TXT="1" ;;
         --no-config-txt) TOUCH_CONFIG_TXT="0" ;;
         --user=*) KIOSK_USER="${arg#--user=}" ;;
         -h|--help)
@@ -282,7 +285,7 @@ chown "$KIOSK_USER:$KIOSK_USER" "$KIOSK_HOME/.bash_profile"
 
 systemctl enable NetworkManager.service >/dev/null 2>&1 || true
 systemctl enable bluetooth.service >/dev/null 2>&1 || true
-if [ "$INSTALL_CEC" = "1" ] && [ -e /dev/cec0 ]; then
+if [ "$INSTALL_CEC" = "1" ] && { [ -e /dev/cec0 ] || [ "$FORCE_ENABLE_CEC" = "1" ]; }; then
     systemctl enable embyplayer-cec.service >/dev/null 2>&1 || true
 elif [ "$INSTALL_CEC" = "1" ]; then
     echo "Poznámka: /dev/cec0 nenalezen – služba embyplayer-cec.service je připravená, ale není automaticky spuštěná."
