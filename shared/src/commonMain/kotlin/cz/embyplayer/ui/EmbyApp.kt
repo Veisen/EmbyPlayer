@@ -210,6 +210,9 @@ fun EmbyApp(
     var isScreensaverActive by remember { mutableStateOf(false) }
     var isDisplayAsleep by remember { mutableStateOf(false) }
     var showPowerMenuDialog by remember { mutableStateOf(false) }
+    var showPreLoginSystemControls by remember { mutableStateOf(false) }
+    var preLoginSystemStartOnWifi by remember { mutableStateOf(true) }
+    var preLoginHealthLoaded by remember { mutableStateOf(false) }
     var pendingSettingsCategory by remember { mutableStateOf(SettingsCategory.PLAYBACK) }
     var consumeNextKeyUp by remember { mutableStateOf(false) }
     val recordUserInteraction = {
@@ -231,7 +234,16 @@ fun EmbyApp(
         lastInteractionMs = Clock.System.now().toEpochMilliseconds()
     }
     LaunchedEffect(uiState.session?.userId, viewModel.systemControls.isSupported) {
-        if (!viewModel.systemControls.isSupported || uiState.session == null) return@LaunchedEffect
+        if (!viewModel.systemControls.isSupported) return@LaunchedEffect
+        if (uiState.session == null) {
+            while (uiState.session == null) {
+                viewModel.systemControls.refreshHealth()
+                preLoginHealthLoaded = true
+                delay(15.seconds)
+            }
+            return@LaunchedEffect
+        }
+        showPreLoginSystemControls = false
         while (true) {
             viewModel.systemControls.refreshHealth()
             delay(60.seconds)
@@ -526,8 +538,25 @@ fun EmbyApp(
                                 false
                             }
                         }
-                        Key.Backspace -> viewModel.navigateBack()
-                        Key.Escape -> if (uiState.session != null) viewModel.navigateBack() else false
+                        Key.Backspace -> {
+                            if (viewModel.navigateBack()) true
+                            else if (uiState.session == null && showPreLoginSystemControls) {
+                                showPreLoginSystemControls = false
+                                viewModel.discoverServers()
+                                true
+                            } else false
+                        }
+                        Key.Escape -> {
+                            if (uiState.session == null && showPreLoginSystemControls) {
+                                showPreLoginSystemControls = false
+                                viewModel.discoverServers()
+                                true
+                            } else if (uiState.session != null) {
+                                viewModel.navigateBack()
+                            } else {
+                                false
+                            }
+                        }
                         else -> false
                     }
                 }
@@ -544,6 +573,28 @@ fun EmbyApp(
 
             val session = uiState.session
             if (session == null && !playerState.isActive) {
+                if (showPreLoginSystemControls && viewModel.systemControls.isSupported) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(EstuaryColors.Background)
+                            .systemBarsPadding()
+                            .displayCutoutPadding()
+                    ) {
+                        SystemControlsScreen(
+                            state = systemState,
+                            controller = viewModel.systemControls,
+                            startOnWifi = preLoginSystemStartOnWifi,
+                            onBack = {
+                                showPreLoginSystemControls = false
+                                viewModel.systemControls.refreshHealth()
+                                viewModel.discoverServers()
+                            },
+                            onRegisterRecoverFocus = { screenRecoverFocus = it }
+                        )
+                    }
+                    return@Box
+                }
                 LoginScreen(
                     isLoggingIn = uiState.isLoggingIn,
                     loginError = uiState.loginError,
@@ -586,6 +637,21 @@ fun EmbyApp(
                         )
                     },
                     onApplyImportedAiConfig = viewModel::applyImportedAiConfig,
+                    isSystemControlsSupported = viewModel.systemControls.isSupported,
+                    systemIpAddresses = systemState.health.ipAddresses,
+                    systemHealthLoaded = preLoginHealthLoaded,
+                    onOpenWifiSettings = {
+                        preLoginSystemStartOnWifi = true
+                        showPreLoginSystemControls = true
+                        viewModel.systemControls.refreshHealth()
+                        viewModel.systemControls.refreshWifi(rescan = true)
+                    },
+                    onOpenSystemControls = {
+                        preLoginSystemStartOnWifi = true
+                        showPreLoginSystemControls = true
+                        viewModel.systemControls.refreshAll()
+                        viewModel.systemControls.refreshWifi(rescan = true)
+                    },
                     onRegisterRecoverFocus = { screenRecoverFocus = it }
                 )
                 return@Box

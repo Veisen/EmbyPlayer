@@ -36,8 +36,11 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,6 +99,11 @@ fun LoginScreen(
     onTestServer: (localUrl: String, remoteUrl: String, headerName: String, token: String) -> Unit,
     onLogin: (localUrl: String, user: String, pass: String, remoteUrl: String, headerName: String, token: String) -> Unit,
     onApplyImportedAiConfig: (SharedConfigBundle) -> Unit = {},
+    isSystemControlsSupported: Boolean = false,
+    systemIpAddresses: String = "",
+    systemHealthLoaded: Boolean = false,
+    onOpenWifiSettings: () -> Unit = {},
+    onOpenSystemControls: () -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
@@ -174,6 +182,7 @@ fun LoginScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -183,7 +192,7 @@ fun LoginScreen(
                         tint = EstuaryColors.AccentBright,
                         modifier = Modifier.size(36.dp)
                     )
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "EmbyPlayer",
                             style = MaterialTheme.typography.headlineSmall,
@@ -194,6 +203,82 @@ fun LoginScreen(
                             text = "Připojení k Emby Serveru",
                             style = MaterialTheme.typography.bodySmall,
                             color = EstuaryColors.TextSecondary
+                        )
+                    }
+                    if (isSystemControlsSupported) {
+                        val isOffline = systemHealthLoaded && systemIpAddresses.isBlank()
+                        val sysShape = RoundedCornerShape(8.dp)
+                        Row(
+                            modifier = Modifier
+                                .background(
+                                    if (isOffline) EstuaryColors.Warning.copy(alpha = 0.22f)
+                                    else EstuaryColors.SurfaceElevated,
+                                    sysShape
+                                )
+                                .estuaryFocusBorder(shape = sysShape, scaleOnFocus = 1.04f)
+                                .clickable { onOpenSystemControls() }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isOffline) Icons.Default.WifiOff else Icons.Default.Tune,
+                                contentDescription = null,
+                                tint = if (isOffline) EstuaryColors.Warning else EstuaryColors.AccentBright,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Wi-Fi / Systém",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EstuaryColors.TextPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (isSystemControlsSupported && systemHealthLoaded && systemIpAddresses.isBlank()) {
+                    val bannerShape = RoundedCornerShape(10.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(EstuaryColors.Warning.copy(alpha = 0.16f), bannerShape)
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WifiOff,
+                            contentDescription = null,
+                            tint = EstuaryColors.Warning,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Zařízení není připojené k síti",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EstuaryColors.TextPrimary
+                            )
+                            Text(
+                                text = "Nejprve nastav Wi-Fi, aby šlo najít Emby server a přihlásit se.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EstuaryColors.TextSecondary
+                            )
+                        }
+                        EstuaryActionButton(
+                            text = "Nastavit Wi-Fi",
+                            isPrimary = true,
+                            onClick = onOpenWifiSettings,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Wifi,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         )
                     }
                 }

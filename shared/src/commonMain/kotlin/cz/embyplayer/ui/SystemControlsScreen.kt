@@ -70,10 +70,14 @@ fun SystemControlsScreen(
     onBack: () -> Unit,
     onExportBackup: (() -> Unit)? = null,
     onImportBackup: (() -> Unit)? = null,
+    startOnWifi: Boolean = false,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val firstFocusRequester = remember { FocusRequester() }
-    var selectedTab by remember { mutableStateOf(SystemControlsTab.DISPLAY) }
+    val initialTab = remember(startOnWifi) {
+        if (startOnWifi) SystemControlsTab.WIFI else SystemControlsTab.DISPLAY
+    }
+    var selectedTab by remember(startOnWifi) { mutableStateOf(initialTab) }
     var confirmSpec by remember { mutableStateOf<SystemConfirmDialogSpec?>(null) }
     var wifiPasswordTarget by remember { mutableStateOf<WifiNetworkInfo?>(null) }
     var wifiPasswordInput by remember { mutableStateOf("") }
@@ -142,13 +146,12 @@ fun SystemControlsScreen(
                 .horizontalScroll(tabScrollState),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SystemControlsTab.entries.forEachIndexed { index, tab ->
+            SystemControlsTab.entries.forEach { tab ->
                 val selected = selectedTab == tab
                 val shape = RoundedCornerShape(8.dp)
                 Box(
                     modifier = Modifier
-                        .then(if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
-                        .clip(shape)
+                        .then(if (tab == initialTab) Modifier.focusRequester(firstFocusRequester) else Modifier)
                         .background(if (selected) EstuaryColors.Accent else EstuaryColors.SurfaceElevated, shape)
                         .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.03f)
                         .clickable {
