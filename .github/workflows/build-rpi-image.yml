@@ -9,6 +9,7 @@ on:
         default: 'https://downloads.raspberrypi.com/raspios_lite_arm64_latest'
   push:
     tags:
+      - 'v*'
       - 'rpi-v*'
 
 permissions:
@@ -23,6 +24,8 @@ jobs:
     name: RPi 4/5 Kiosk Image (arm64)
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -81,3 +84,12 @@ jobs:
           path: EmbyPlayer-RPi-arm64.img.xz
           if-no-files-found: error
           retention-days: 14
+
+      - name: Attach RPi image to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: EmbyPlayer ${{ github.ref_name }}
+          generate_release_notes: true
+          files: EmbyPlayer-RPi-arm64.img.xz
