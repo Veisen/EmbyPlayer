@@ -1,5 +1,7 @@
 package cz.embyplayer.desktop
 
+import cz.embyplayer.i18n.AppLanguage
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.voice.VoiceSearchController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,20 +44,30 @@ class DesktopVoiceSearchController : VoiceSearchController {
     private var cachedModelDir: String? = null
     private var cachedModel: Model? = null
 
-    private data class ModelSpec(val dirName: String, val url: String, val label: String)
+    private data class ModelSpec(val dirName: String, val url: String, val lang: AppLanguage)
 
-    private val modelSpecs = listOf(
-        ModelSpec(
-            dirName = "vosk-model-small-cs-0.4-rhasspy",
-            url = "https://alphacephei.com/vosk/models/vosk-model-small-cs-0.4-rhasspy.zip",
-            label = "český"
-        ),
-        ModelSpec(
-            dirName = "vosk-model-small-en-us-0.15",
-            url = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
-            label = "anglický"
-        )
+    private val czechModel = ModelSpec(
+        dirName = "vosk-model-small-cs-0.4-rhasspy",
+        url = "https://alphacephei.com/vosk/models/vosk-model-small-cs-0.4-rhasspy.zip",
+        lang = AppLanguage.CS
     )
+    private val englishModel = ModelSpec(
+        dirName = "vosk-model-small-en-us-0.15",
+        url = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
+        lang = AppLanguage.EN
+    )
+
+    private fun orderedModelSpecs(): List<ModelSpec> =
+        if (AppStringsRegistry.resolvedLanguage == AppLanguage.CS) {
+            listOf(czechModel, englishModel)
+        } else {
+            listOf(englishModel, czechModel)
+        }
+
+    private fun ModelSpec.displayLabel(): String {
+        val v = AppStringsRegistry.current.voice
+        return if (lang == AppLanguage.CS) v.langCzech else v.langEnglish
+    }
 
     override fun startVoiceSearch(onResult: (String) -> Unit, onError: (String) -> Unit) {
         if (activeJob?.isActive == true) {
@@ -63,13 +75,14 @@ class DesktopVoiceSearchController : VoiceSearchController {
             return
         }
 
+        val v = AppStringsRegistry.current.voice
         activeJob = scope.launch {
             try {
                 LibVosk.setLogLevel(LogLevel.WARNINGS)
                 val model = ensureModel()
                 if (!isActive) return@launch
 
-                _statusMessage.value = "Poslouchám z mikrofonu… mluvte"
+                _statusMessage.value = v.listeningMic
                 val spokenText = captureAndRecognize(model)
                 _statusMessage.value = null
 
@@ -77,13 +90,13 @@ class DesktopVoiceSearchController : VoiceSearchController {
                     if (!spokenText.isNullOrBlank()) {
                         onResult(spokenText)
                     } else {
-                        onError("Nepodařilo se zachytit žádnou řeč.")
+                        onError(v.noSpeechCaptured)
                     }
                 }
             } catch (t: Throwable) {
                 _statusMessage.value = null
                 withContext(Dispatchers.Main) {
-                    onError("Hlasové vyhledávání: ${t.message ?: "Chyba mikrofonu"}")
+                    onError(v.micError(t.message ?: AppStringsRegistry.current.common.unknownError))
                 }
             }
         }
@@ -150,8 +163,10 @@ class DesktopVoiceSearchController : VoiceSearchController {
     private fun ensureModel(): Model {
         val baseDir = resolveModelBaseDir()
         val legacyHomeDir = File(System.getProperty("user.home"), ".embyplayer/models")
+        val modelSpecs = orderedModelSpecs()
+        val v = AppStringsRegistry.current.voice
 
-        // 1. Use already cached model in ASCII-safe baseDir
+        // 1. Use already cached model in ASCII-safe baseDir (prefer active UI language)
         for (spec in modelSpecs) {
             val dir = File(baseDir, spec.dirName)
             if (isValidModelDir(dir)) {
@@ -166,7 +181,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
                 val legacyDir = File(legacyHomeDir, spec.dirName)
                 val targetDir = File(baseDir, spec.dirName)
                 if (isValidModelDir(legacyDir)) {
-                    _statusMessage.value = "Připravuji ${spec.label} hlasový model…"
+                    _statusMessage.value = v.preparingModel(spec.displayLabel())
                     runCatching {
                         targetDir.deleteRecursively()
                         legacyDir.copyRecursively(targetDir, overwrite = true)
@@ -180,22 +195,22 @@ class DesktopVoiceSearchController : VoiceSearchController {
             }
         }
 
-        // 3. Download primary (Czech) or fallback (English) small Vosk model (~44 MB)
+        // 3. Download primary (matches UI language) or fallback small Vosk model (~44 MB)
         var lastError: Throwable? = null
         for (spec in modelSpecs) {
             val targetDir = File(baseDir, spec.dirName)
             val zipFile = File(baseDir, "${spec.dirName}.zip.tmp")
             try {
-                _statusMessage.value = "Stahuji ${spec.label} hlasový model (~44 MB)…"
+                _statusMessage.value = v.downloadingModel(spec.displayLabel())
                 downloadFile(spec.url, zipFile)
-                _statusMessage.value = "Rozbaluji hlasový model…"
+                _statusMessage.value = v.extractingModel
                 targetDir.deleteRecursively()
                 unzipToDir(zipFile, baseDir)
                 zipFile.delete()
                 if (isValidModelDir(targetDir)) {
                     return loadOrReuseModel(targetDir)
                 } else {
-                    throw IllegalStateException("Rozbalený model je neúplný (${targetDir.name})")
+                    throw IllegalStateException(v.modelIncomplete(targetDir.name))
                 }
             } catch (t: Throwable) {
                 zipFile.delete()
@@ -204,7 +219,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
             }
         }
         throw IllegalStateException(
-            "Nepodařilo se připravit hlasový model (${lastError?.message ?: "zkontroluj připojení"})."
+            v.modelFailed(lastError?.message ?: AppStringsRegistry.current.common.unknownError)
         )
     }
 
@@ -240,7 +255,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
         existing?.close()
         cachedModel = null
         cachedModelDir = null
-        _statusMessage.value = "Načítám hlasový model…"
+        _statusMessage.value = AppStringsRegistry.current.voice.loadingModel
         val loaded = Model(path)
         cachedModel = loaded
         cachedModelDir = path
@@ -306,14 +321,14 @@ class DesktopVoiceSearchController : VoiceSearchController {
                                 .filter { it.isNotBlank() }
                                 .joinToString(" ")
                             lastSpeechAt = now
-                            _statusMessage.value = "Rozpoznáno: „$recognizedFinal“"
+                            _statusMessage.value = AppStringsRegistry.current.voice.recognizedPrefix(recognizedFinal)
                         }
                     } else {
                         val partial = extractTextField(recognizer.partialResult, "partial")
                         if (partial.isNotBlank() && partial != lastPartial) {
                             lastPartial = partial
                             lastSpeechAt = now
-                            _statusMessage.value = "Slyším: „$partial“"
+                            _statusMessage.value = AppStringsRegistry.current.voice.hearingPrefix(partial)
                         }
                     }
                 }
@@ -353,7 +368,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
                 }
             }
         }
-        error("Nebyl nalezen žádný podporovaný mikrofon.")
+        error(AppStringsRegistry.current.voice.noMicrophone)
     }
 
     private fun extractTextField(jsonStr: String, field: String): String {

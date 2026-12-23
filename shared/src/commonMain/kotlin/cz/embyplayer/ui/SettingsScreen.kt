@@ -106,7 +106,31 @@ enum class SettingsCategory(
     SERVER("Server a účet", "Připojení, token, QR kód, správa", Icons.Default.Dns),
     OFFLINE("Offline a cache", "Stažené soubory a cache na disku", Icons.Default.Download),
     SECURITY("Zabezpečení", "Rodičovský zámek (PIN)", Icons.Default.Security),
-    SYSTEM("Systém (RPi / Linux)", "Displej, Wi-Fi, BT, CEC, SSH, napájení", Icons.Default.Tune)
+    SYSTEM("Systém (RPi / Linux)", "Displej, Wi-Fi, BT, CEC, SSH, napájení", Icons.Default.Tune);
+
+    fun localizedLabel(strings: cz.embyplayer.i18n.AppStrings): String = when (this) {
+        PLAYBACK -> strings.settingsCat.playbackLabel
+        AUDIO -> strings.settingsCat.audioLabel
+        SUBTITLES -> strings.settingsCat.subtitlesLabel
+        DISPLAY -> strings.settingsCat.displayLabel
+        AI_VOICE -> strings.settingsCat.aiVoiceLabel
+        SERVER -> strings.settingsCat.serverLabel
+        OFFLINE -> strings.settingsCat.offlineLabel
+        SECURITY -> strings.settingsCat.securityLabel
+        SYSTEM -> strings.settingsCat.systemLabel
+    }
+
+    fun localizedSubtitle(strings: cz.embyplayer.i18n.AppStrings): String = when (this) {
+        PLAYBACK -> strings.settingsCat.playbackSubtitle
+        AUDIO -> strings.settingsCat.audioSubtitle
+        SUBTITLES -> strings.settingsCat.subtitlesSubtitle
+        DISPLAY -> strings.settingsCat.displaySubtitle
+        AI_VOICE -> strings.settingsCat.aiVoiceSubtitle
+        SERVER -> strings.settingsCat.serverSubtitle
+        OFFLINE -> strings.settingsCat.offlineSubtitle
+        SECURITY -> strings.settingsCat.securitySubtitle
+        SYSTEM -> strings.settingsCat.systemSubtitle
+    }
 }
 
 private data class BitrateOption(val mbps: Int, val label: String)
@@ -1757,7 +1781,7 @@ fun SettingsScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = category.label,
+                                    text = category.localizedLabel(LocalAppStrings.current),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) Color.White else EstuaryColors.TextSecondary,
@@ -1780,13 +1804,13 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = selectedCategory.label,
+                                text = selectedCategory.localizedLabel(LocalAppStrings.current),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = EstuaryColors.TextPrimary
                             )
                             Text(
-                                text = selectedCategory.subtitle,
+                                text = selectedCategory.localizedSubtitle(LocalAppStrings.current),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = EstuaryColors.TextSecondary
                             )
@@ -1885,7 +1909,7 @@ fun SettingsScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = category.label,
+                                text = category.localizedLabel(LocalAppStrings.current),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (selected) Color.White else EstuaryColors.TextSecondary

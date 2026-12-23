@@ -102,6 +102,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.i18n.LibraryStrings
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.LibraryFilterPreset
@@ -141,12 +143,15 @@ private val LibraryNoOpBringIntoViewSpec = object : BringIntoViewSpec {
 
 private val KODI_ROW_HEIGHT = 44.dp
 
-private val SORT_OPTIONS = listOf(
-    SortOption("SortName", "Název"),
-    SortOption("DateCreated", "Datum přidání"),
-    SortOption("PremiereDate", "Rok vydání"),
-    SortOption("CommunityRating", "Hodnocení")
+private fun librarySortOptions(lib: LibraryStrings) = listOf(
+    SortOption("SortName", lib.sortName),
+    SortOption("DateCreated", lib.sortDateAdded),
+    SortOption("PremiereDate", lib.sortReleaseYear),
+    SortOption("CommunityRating", lib.sortRating)
 )
+
+private fun formatYearBucketLabel(bucket: String, lib: LibraryStrings): String =
+    if (bucket == "Starší (< 1990)") lib.olderYearsBucket else bucket
 
 private fun libraryBucketLabel(item: EmbyItem, sortBy: String): String {
     return when (sortBy) {
@@ -235,6 +240,9 @@ fun KodiMediaListScreen(
     onItemFocus: (EmbyItem) -> Unit,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
+    val strings = LocalAppStrings.current
+    val lib = strings.library
+    val sortOptions = remember(lib) { librarySortOptions(lib) }
     var optionsOpen by remember { mutableStateOf(false) }
     var wasOptionsOpen by remember { mutableStateOf(false) }
     var filterTreeView by remember(headerPath, initialFilterPreset) {
@@ -376,15 +384,16 @@ fun KodiMediaListScreen(
         onlyFavorites,
         onlyUnwatched,
         onlyInProgress,
-        textFilter
+        textFilter,
+        lib
     ) {
         buildList {
             if (!selectedGenre.isNullOrBlank()) add(selectedGenre)
-            if (!selectedYearBucket.isNullOrBlank()) add(selectedYearBucket)
+            if (!selectedYearBucket.isNullOrBlank()) add(formatYearBucketLabel(selectedYearBucket, lib))
             if (selectedMinRating != null) add("★ $selectedMinRating+")
-            if (onlyInProgress) add("Rozkoukané")
-            else if (onlyUnwatched) add("Neshlédnuté")
-            if (onlyFavorites) add("Oblíbené")
+            if (onlyInProgress) add(lib.statusInProgress)
+            else if (onlyUnwatched) add(lib.statusUnwatched)
+            if (onlyFavorites) add(lib.statusFavorites)
             if (textFilter.isNotBlank()) add("\"${textFilter.trim()}\"")
         }
     }
@@ -400,7 +409,8 @@ fun KodiMediaListScreen(
         onlyFavorites,
         onlyUnwatched,
         onlyInProgress,
-        hasActiveFilters
+        hasActiveFilters,
+        lib
     ) {
         when (filterTreeView) {
             FilterTreeView.ITEMS -> emptyList()
@@ -410,8 +420,8 @@ fun KodiMediaListScreen(
                 add(
                     FilterTreeEntry(
                         id = "root_genres",
-                        label = "Žánry",
-                        rightLabel = selectedGenre ?: "$genreCount žánrů",
+                        label = lib.filterGenres,
+                        rightLabel = selectedGenre ?: lib.genreCountLabel(genreCount),
                         isFolder = true,
                         isSelected = selectedGenre != null,
                         onClick = { filterTreeView = FilterTreeView.GENRES }
@@ -420,8 +430,8 @@ fun KodiMediaListScreen(
                 add(
                     FilterTreeEntry(
                         id = "root_years",
-                        label = "Roky / Dekády",
-                        rightLabel = selectedYearBucket ?: "$yearCount skupin",
+                        label = lib.filterYears,
+                        rightLabel = selectedYearBucket?.let { formatYearBucketLabel(it, lib) } ?: lib.groupCountLabel(yearCount),
                         isFolder = true,
                         isSelected = selectedYearBucket != null,
                         onClick = { filterTreeView = FilterTreeView.YEARS }
@@ -430,25 +440,25 @@ fun KodiMediaListScreen(
                 add(
                     FilterTreeEntry(
                         id = "root_ratings",
-                        label = "Hodnocení",
-                        rightLabel = selectedMinRating?.let { "★ $it+" } ?: "Vše",
+                        label = lib.filterRatings,
+                        rightLabel = selectedMinRating?.let { "★ $it+" } ?: lib.filterAll,
                         isFolder = true,
                         isSelected = selectedMinRating != null,
                         onClick = { filterTreeView = FilterTreeView.RATINGS }
                     )
                 )
                 val statusLabel = when {
-                    onlyInProgress && onlyFavorites -> "Rozkoukané, Oblíbené"
-                    onlyUnwatched && onlyFavorites -> "Neshlédnuté, Oblíbené"
-                    onlyInProgress -> "Rozkoukané"
-                    onlyUnwatched -> "Neshlédnuté"
-                    onlyFavorites -> "Oblíbené"
-                    else -> "Vše"
+                    onlyInProgress && onlyFavorites -> "${lib.statusInProgress}, ${lib.statusFavorites}"
+                    onlyUnwatched && onlyFavorites -> "${lib.statusUnwatched}, ${lib.statusFavorites}"
+                    onlyInProgress -> lib.statusInProgress
+                    onlyUnwatched -> lib.statusUnwatched
+                    onlyFavorites -> lib.statusFavorites
+                    else -> lib.filterAll
                 }
                 add(
                     FilterTreeEntry(
                         id = "root_status",
-                        label = "Stav sledování",
+                        label = lib.filterStatus,
                         rightLabel = statusLabel,
                         isFolder = true,
                         isSelected = onlyFavorites || onlyUnwatched || onlyInProgress,
@@ -459,7 +469,7 @@ fun KodiMediaListScreen(
                     add(
                         FilterTreeEntry(
                             id = "root_reset",
-                            label = "Zrušit všechny filtry",
+                            label = lib.resetAllFilters,
                             rightLabel = "${items.size} / ${allItemsForFilterCounts.size}",
                             isResetAction = true,
                             onClick = {
@@ -474,7 +484,7 @@ fun KodiMediaListScreen(
                 add(
                     FilterTreeEntry(
                         id = "genre_all",
-                        label = "Všechny žánry",
+                        label = lib.filterAllGenres,
                         rightLabel = "${allItemsForFilterCounts.size}",
                         isSelected = selectedGenre == null,
                         onClick = {
@@ -510,7 +520,7 @@ fun KodiMediaListScreen(
                 add(
                     FilterTreeEntry(
                         id = "year_all",
-                        label = "Všechny roky",
+                        label = lib.filterAllYears,
                         rightLabel = "${allItemsForFilterCounts.size}",
                         isSelected = selectedYearBucket == null,
                         onClick = {
@@ -526,7 +536,7 @@ fun KodiMediaListScreen(
                         add(
                             FilterTreeEntry(
                                 id = "year_$bucket",
-                                label = bucket,
+                                label = formatYearBucketLabel(bucket, lib),
                                 rightLabel = "$cnt",
                                 isSelected = active,
                                 onClick = {
@@ -542,7 +552,7 @@ fun KodiMediaListScreen(
                 add(
                     FilterTreeEntry(
                         id = "rating_all",
-                        label = "Jakékoli hodnocení",
+                        label = lib.filterAnyRating,
                         rightLabel = "${allItemsForFilterCounts.size}",
                         isSelected = selectedMinRating == null,
                         onClick = {
@@ -577,7 +587,7 @@ fun KodiMediaListScreen(
                 add(
                     FilterTreeEntry(
                         id = "status_all",
-                        label = "Všechny položky",
+                        label = lib.filterAllItems,
                         rightLabel = "${allItemsForFilterCounts.size}",
                         isSelected = !onlyFavorites && !onlyUnwatched && !onlyInProgress,
                         onClick = {
@@ -591,7 +601,7 @@ fun KodiMediaListScreen(
                 add(
                     FilterTreeEntry(
                         id = "status_unwatched",
-                        label = "Neshlédnuté",
+                        label = lib.statusUnwatched,
                         rightLabel = "$unwatchedCnt",
                         isSelected = onlyUnwatched,
                         onClick = {
@@ -603,7 +613,7 @@ fun KodiMediaListScreen(
                 add(
                     FilterTreeEntry(
                         id = "status_inprogress",
-                        label = "Rozkoukané",
+                        label = lib.statusInProgress,
                         rightLabel = "$inProgCnt",
                         isSelected = onlyInProgress,
                         onClick = {
@@ -615,7 +625,7 @@ fun KodiMediaListScreen(
                 add(
                     FilterTreeEntry(
                         id = "status_favorites",
-                        label = "Oblíbené",
+                        label = lib.statusFavorites,
                         rightLabel = "$favCnt",
                         isSelected = onlyFavorites,
                         onClick = {
@@ -725,8 +735,8 @@ fun KodiMediaListScreen(
         }
     }
 
-    val sortLabel = SORT_OPTIONS.firstOrNull { it.key == currentSortBy }?.label
-        ?: if (isEpisodeMode) "Epizoda" else "Název"
+    val sortLabel = sortOptions.firstOrNull { it.key == currentSortBy }?.label
+        ?: if (isEpisodeMode) lib.sortEpisode else lib.sortName
 
     val jumpBuckets = remember(items, currentSortBy) {
         if (items.isEmpty()) emptyList()
@@ -868,16 +878,16 @@ fun KodiMediaListScreen(
                             .estuaryFocusBorder(shape = EstuaryShapes.Button)
                             .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Button)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zpět", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = lib.backLabel, tint = Color.White)
                     }
                     Column {
                         val displayHeader = when (filterTreeView) {
                             FilterTreeView.ITEMS -> if (hasActiveFilters) "$headerPath • $activeFilterSummary" else headerPath
-                            FilterTreeView.ROOT -> "$headerPath / Filtry"
-                            FilterTreeView.GENRES -> "$headerPath / Filtry / Žánry"
-                            FilterTreeView.YEARS -> "$headerPath / Filtry / Roky"
-                            FilterTreeView.RATINGS -> "$headerPath / Filtry / Hodnocení"
-                            FilterTreeView.STATUS -> "$headerPath / Filtry / Stav"
+                            FilterTreeView.ROOT -> "$headerPath / ${lib.filterTitle}"
+                            FilterTreeView.GENRES -> "$headerPath / ${lib.filterTitle} / ${lib.filterGenres}"
+                            FilterTreeView.YEARS -> "$headerPath / ${lib.filterTitle} / ${lib.filterYears}"
+                            FilterTreeView.RATINGS -> "$headerPath / ${lib.filterTitle} / ${lib.filterRatings}"
+                            FilterTreeView.STATUS -> "$headerPath / ${lib.filterTitle} / ${lib.filterStatus}"
                         }
                         Text(
                             text = displayHeader,
@@ -892,7 +902,7 @@ fun KodiMediaListScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val subText = if (isFilterTreeMode) {
-                                "Vyber filtr • ${filterEntries.size} možností"
+                                lib.chooseFilterLine(filterEntries.size)
                             } else {
                                 val displayTotal = totalCount.coerceAtLeast(items.size)
                                 val displayPos = if (items.isEmpty() || focusedListRowIdx < 0) {
@@ -900,7 +910,7 @@ fun KodiMediaListScreen(
                                 } else {
                                     (focusedListRowIdx + 1).coerceAtMost(items.size)
                                 }
-                                "Řadit podle: $sortLabel • $displayPos / $displayTotal"
+                                lib.sortByLine(sortLabel, displayPos, displayTotal)
                             }
                             Text(
                                 text = subText,
@@ -927,33 +937,33 @@ fun KodiMediaListScreen(
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(color = EstuaryColors.AccentBright)
-                        Text("Načítám položky ze serveru Emby...", color = EstuaryColors.TextSecondary)
+                        Text(lib.loadingItems, color = EstuaryColors.TextSecondary)
                     }
                 }
             } else if (items.isEmpty() && !isFilterTreeMode) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Žádné položky neodpovídají filtru.", color = EstuaryColors.TextSecondary)
+                        Text(lib.emptyFiltered, color = EstuaryColors.TextSecondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (hasActiveFilters) {
                                 EstuaryActionButton(
-                                    text = "Zrušit filtry",
+                                    text = lib.resetFilters,
                                     onClick = onResetAllFilters,
                                     modifier = Modifier.focusRequester(emptyOptionsFocusRequester)
                                 )
                                 EstuaryActionButton(
-                                    text = "Možnosti / Filtry",
+                                    text = lib.optionsAndFilters,
                                     isPrimary = false,
                                     onClick = { optionsOpen = true }
                                 )
                             } else {
                                 EstuaryActionButton(
-                                    text = "Možnosti / Filtry",
+                                    text = lib.optionsAndFilters,
                                     onClick = { optionsOpen = true },
                                     modifier = Modifier.focusRequester(emptyOptionsFocusRequester)
                                 )
                             }
-                            EstuaryActionButton("Zpět", isPrimary = false, onClick = onBack)
+                            EstuaryActionButton(lib.backLabel, isPrimary = false, onClick = onBack)
                         }
                     }
                 }
@@ -1011,12 +1021,12 @@ fun KodiMediaListScreen(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     EstuaryActionButton(
-                                        text = "Možnosti",
+                                        text = strings.common.options,
                                         isPrimary = false,
                                         onClick = { optionsOpen = true }
                                     )
                                     EstuaryActionButton(
-                                        text = "Přehrát",
+                                        text = strings.common.play,
                                         isPrimary = true,
                                         onClick = { onItemPlay(activeItem) }
                                     )
@@ -1033,7 +1043,7 @@ fun KodiMediaListScreen(
                                         ) {
                                             Icon(
                                                 imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                                contentDescription = "Oblíbené",
+                                                contentDescription = lib.favorite,
                                                 tint = if (isFav) EstuaryColors.Gold else Color.White,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1104,8 +1114,8 @@ fun KodiMediaListScreen(
                                         KodiFilterMenuRow(
                                             entry = FilterTreeEntry(
                                                 id = "__filter_menu__",
-                                                label = "Filtrovat",
-                                                rightLabel = if (hasActiveFilters) activeFilterSummary else "Žánr / Rok / Stav",
+                                                label = lib.filterAction,
+                                                rightLabel = if (hasActiveFilters) activeFilterSummary else lib.filterHintRight,
                                                 isFolder = true,
                                                 isSelected = hasActiveFilters,
                                                 onClick = { filterTreeView = FilterTreeView.ROOT }
@@ -1232,7 +1242,7 @@ fun KodiMediaListScreen(
                                         .fillMaxWidth()
                                 ) {
                                     val overview = activeItem.overview?.takeIf { it.isNotBlank() }
-                                        ?: "Nejsou dostupné žádné informace"
+                                        ?: lib.noInfoAvailable
                                     Text(
                                         text = overview,
                                         color = EstuaryColors.TextPrimary.copy(alpha = 0.9f),
@@ -1243,26 +1253,27 @@ fun KodiMediaListScreen(
                             } else {
                                 val panelTitle = when {
                                     isFilterTreeMode -> when (filterTreeView) {
-                                        FilterTreeView.ROOT -> "Filtry"
-                                        FilterTreeView.GENRES -> "Žánry"
-                                        FilterTreeView.YEARS -> "Roky / Dekády"
-                                        FilterTreeView.RATINGS -> "Hodnocení"
-                                        FilterTreeView.STATUS -> "Stav sledování"
-                                        FilterTreeView.ITEMS -> "Filtry"
+                                        FilterTreeView.ROOT -> lib.filterTitle
+                                        FilterTreeView.GENRES -> lib.filterGenres
+                                        FilterTreeView.YEARS -> lib.filterYears
+                                        FilterTreeView.RATINGS -> lib.filterRatings
+                                        FilterTreeView.STATUS -> lib.filterStatus
+                                        FilterTreeView.ITEMS -> lib.filterTitle
                                     }
-                                    pendingRowIdx == -1 && hasFilterEntryRow -> "Filtrovat knihovnu"
-                                    else -> "Zpět"
+                                    pendingRowIdx == -1 && hasFilterEntryRow -> lib.filterLibraryTitle
+                                    else -> lib.backLabel
                                 }
                                 val panelDesc = when {
                                     isFilterTreeMode || (pendingRowIdx == -1 && hasFilterEntryRow) -> buildString {
-                                        append("Vyber filtr pro zúžení seznamu. Filtry lze libovolně kombinovat.")
+                                        append(lib.filterPaneDescription)
                                         if (hasActiveFilters) {
-                                            append("\n\nAktivní filtry: ")
-                                            append(activeFilterSummary)
+                                            append("\n\n")
+                                            append(lib.activeFiltersLabel(activeFilterSummary))
                                         }
-                                        append("\n\nZobrazeno: ${items.size} z ${allItemsForFilterCounts.size} položek")
+                                        append("\n\n")
+                                        append(lib.shownCountLabel(items.size, allItemsForFilterCounts.size))
                                     }
-                                    else -> "Návrat o úroveň výš."
+                                    else -> lib.backOneLevelDesc
                                 }
                                 Text(
                                     text = panelTitle,
@@ -1329,7 +1340,7 @@ fun KodiMediaListScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(Icons.Default.Tune, contentDescription = null, tint = EstuaryColors.AccentBright, modifier = Modifier.size(17.dp))
-                                Text("◄ Možnosti", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                Text(lib.optionsArrowLabel, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                             }
 
                             if (canPlayDirectly && activeItem != null) {
@@ -1374,7 +1385,7 @@ fun KodiMediaListScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
-                                    Text("Přehrát", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(strings.common.play, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 }
                             }
 
@@ -1419,7 +1430,7 @@ fun KodiMediaListScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                        contentDescription = if (isFav) "Odebrat z oblíbených" else "Přidat do oblíbených",
+                                        contentDescription = if (isFav) lib.removeFromFavorites else lib.addToFavorites,
                                         tint = if (isFav) EstuaryColors.Gold else Color.White,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1531,8 +1542,8 @@ fun KodiMediaListScreen(
                                                 KodiFilterMenuRow(
                                                     entry = FilterTreeEntry(
                                                         id = "__filter_menu__",
-                                                        label = "Filtrovat",
-                                                        rightLabel = if (hasActiveFilters) activeFilterSummary else "Žánr / Rok / Stav",
+                                                        label = lib.filterAction,
+                                                        rightLabel = if (hasActiveFilters) activeFilterSummary else lib.filterHintRight,
                                                         isFolder = true,
                                                         isSelected = hasActiveFilters,
                                                         onClick = { filterTreeView = FilterTreeView.ROOT }
@@ -1626,7 +1637,7 @@ fun KodiMediaListScreen(
                                             )
                                             if (isFilterTreeMode || (pendingRowIdx == -1 && hasFilterEntryRow)) {
                                                 Text(
-                                                    text = "${items.size} / ${allItemsForFilterCounts.size} položek",
+                                                    text = lib.itemsCountLabel(items.size, allItemsForFilterCounts.size),
                                                     color = EstuaryColors.TextSecondary,
                                                     fontSize = if (isCompactHeight) 13.sp else 16.sp,
                                                     fontWeight = FontWeight.Medium,
@@ -1703,7 +1714,7 @@ fun KodiMediaListScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Možnosti zobrazení",
+                                text = lib.optionsTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -1714,7 +1725,7 @@ fun KodiMediaListScreen(
                                     .size(40.dp)
                                     .estuaryFocusBorder(shape = CircleShape)
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = Color.White)
+                                Icon(Icons.Default.Close, contentDescription = strings.common.close, tint = Color.White)
                             }
                         }
 
@@ -1733,13 +1744,13 @@ fun KodiMediaListScreen(
                         ) {
 
                         if (showSortAndFilterInOptions) {
-                            Text("Řadit podle", color = EstuaryColors.AccentBright, style = MaterialTheme.typography.labelLarge)
+                            Text(lib.sortByTitle, color = EstuaryColors.AccentBright, style = MaterialTheme.typography.labelLarge)
                             FlowRow(
                                 modifier = Modifier.revealTopOnFocus(optionsScrollState),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                SORT_OPTIONS.forEachIndexed { idx, opt ->
+                                sortOptions.forEachIndexed { idx, opt ->
                                     EstuaryFilterChip(
                                         selected = currentSortBy == opt.key,
                                         onClick = { onChangeSort(opt.key) },
@@ -1749,7 +1760,7 @@ fun KodiMediaListScreen(
                                 }
                             }
 
-                            Text("Filtry", color = EstuaryColors.AccentBright, style = MaterialTheme.typography.labelLarge)
+                            Text(lib.filtersTitle, color = EstuaryColors.AccentBright, style = MaterialTheme.typography.labelLarge)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1757,30 +1768,30 @@ fun KodiMediaListScreen(
                                 EstuaryFilterChip(
                                     selected = onlyFavorites,
                                     onClick = onToggleFavorites,
-                                    label = "★ Oblíbené",
+                                    label = "★ ${lib.statusFavorites}",
                                     selectedContainerColor = EstuaryColors.Gold.copy(alpha = 0.25f),
                                     selectedLabelColor = EstuaryColors.Gold
                                 )
                                 EstuaryFilterChip(
                                     selected = onlyUnwatched,
                                     onClick = onToggleUnwatched,
-                                    label = "Neshlédnuté"
+                                    label = lib.statusUnwatched
                                 )
                             }
 
                             EstuaryTextInput(
                                 value = textFilter,
                                 onValueChange = onTextFilterChange,
-                                label = "Rychlý filtr v seznamu",
-                                placeholder = "Zadej část názvu...",
-                                confirmLabel = "Filtrovat",
+                                label = lib.quickFilterLabel,
+                                placeholder = lib.quickFilterPlaceholder,
+                                confirmLabel = lib.filterAction,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
 
                         if (activeItem != null) {
                             EstuaryActionButton(
-                                text = "Detail a stopy (${activeItem.name})",
+                                text = lib.detailAndTracks(activeItem.name),
                                 isPrimary = false,
                                 onClick = {
                                     optionsOpen = false
@@ -1796,7 +1807,7 @@ fun KodiMediaListScreen(
                             if (onToggleItemFavorite != null) {
                                 val isFav = activeItem.userData?.isFavorite == true
                                 EstuaryActionButton(
-                                    text = if (isFav) "Odebrat z oblíbených" else "Přidat do oblíbených",
+                                    text = if (isFav) lib.removeFromFavorites else lib.addToFavorites,
                                     isPrimary = false,
                                     onClick = {
                                         onToggleItemFavorite(activeItem)
@@ -1816,7 +1827,7 @@ fun KodiMediaListScreen(
 
                         if (voiceSearchSupported) {
                             EstuaryActionButton(
-                                text = "Hlasové vyhledávání",
+                                text = lib.voiceSearch,
                                 isPrimary = false,
                                 onClick = {
                                     optionsOpen = false
@@ -1828,7 +1839,7 @@ fun KodiMediaListScreen(
                         }
 
                         EstuaryActionButton(
-                            text = "Vyhledat na serveru",
+                            text = lib.searchOnServer,
                             isPrimary = false,
                             onClick = {
                                 optionsOpen = false
@@ -1839,7 +1850,7 @@ fun KodiMediaListScreen(
                         )
 
                         EstuaryActionButton(
-                            text = "Aktualizovat cache ze serveru",
+                            text = lib.refreshCache,
                             isPrimary = false,
                             onClick = {
                                 optionsOpen = false
@@ -1850,7 +1861,7 @@ fun KodiMediaListScreen(
                         )
 
                         EstuaryActionButton(
-                            text = "Zpět na hlavní obrazovku",
+                            text = lib.backToHome,
                             isPrimary = true,
                             onClick = {
                                 optionsOpen = false
@@ -1982,7 +1993,7 @@ private fun KodiParentBackRow(
         Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Zpět",
+                contentDescription = LocalAppStrings.current.library.backLabel,
                 tint = Color.White,
                 modifier = Modifier.size(15.dp)
             )
@@ -2152,13 +2163,13 @@ private fun KodiListRow(
                 )
                 item.userData?.played == true -> Icon(
                     imageVector = Icons.Default.Check,
-                    contentDescription = "Shlédnuto",
+                    contentDescription = LocalAppStrings.current.library.watched,
                     tint = Color.White,
                     modifier = Modifier.size(16.dp)
                 )
                 item.playedPercentage > 0.01f -> Icon(
                     imageVector = Icons.Default.Visibility,
-                    contentDescription = "Rozkoukáno",
+                    contentDescription = LocalAppStrings.current.library.inProgress,
                     tint = if (highlighted) Color.White else EstuaryColors.AccentBright,
                     modifier = Modifier.size(15.dp)
                 )
@@ -2184,7 +2195,7 @@ private fun KodiListRow(
         if (item.userData?.isFavorite == true) {
             Icon(
                 imageVector = Icons.Default.Favorite,
-                contentDescription = "Oblíbené",
+                contentDescription = LocalAppStrings.current.library.favorite,
                 tint = if (highlighted) Color.White else EstuaryColors.Gold,
                 modifier = Modifier.size(14.dp)
             )
@@ -2298,7 +2309,7 @@ private fun KodiJumpIndexStrip(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = if (isWideLabel) "Filtr" else "A–Z",
+            text = if (isWideLabel) LocalAppStrings.current.library.jumpFilterLabel else "A–Z",
             color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,

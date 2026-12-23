@@ -781,7 +781,7 @@ fun EmbyApp(
                                 val expectedKey = "seasons|${route.seriesId}"
                                 val isCurrentSeries = uiState.activeSeriesKey == expectedKey
                                 KodiMediaListScreen(
-                                    headerPath = "Seriály / ${route.seriesName}",
+                                    headerPath = "${appStrings.nav.series} / ${route.seriesName}",
                                     session = session,
                                     apiClient = viewModel.apiClient,
                                     items = if (isCurrentSeries) uiState.seriesSeasons else emptyList(),
@@ -818,7 +818,7 @@ fun EmbyApp(
                                 val expectedKey = "episodes|${route.seriesId}|${route.seasonId}"
                                 val isCurrentEpisodes = uiState.activeSeriesKey == expectedKey
                                 KodiMediaListScreen(
-                                    headerPath = "Seriály / ${route.seriesName} / ${route.seasonName}",
+                                    headerPath = "${appStrings.nav.series} / ${route.seriesName} / ${route.seasonName}",
                                     session = session,
                                     apiClient = viewModel.apiClient,
                                     items = if (isCurrentEpisodes) uiState.seasonEpisodes else emptyList(),
@@ -853,7 +853,7 @@ fun EmbyApp(
 
                             is AppRoute.Favorites -> {
                                 KodiMediaListScreen(
-                                    headerPath = "Oblíbené / ${session.serverName}",
+                                    headerPath = "${appStrings.nav.favorites} / ${session.serverName}",
                                     session = session,
                                     apiClient = viewModel.apiClient,
                                     items = uiState.favoriteItems,
@@ -959,7 +959,7 @@ fun EmbyApp(
                                     .pointerInput(Unit) { detectTapGestures { viewModel.clearErrorBanner() } }
                             ) {
                                 Text(
-                                    text = "${uiState.errorBanner} (klepnutím zavřeš)",
+                                    text = appStrings.shell.tapToDismiss(uiState.errorBanner.orEmpty()),
                                     color = Color.White,
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(10.dp)
@@ -993,7 +993,7 @@ fun EmbyApp(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                                contentDescription = "Zpět",
+                                                contentDescription = appStrings.common.back,
                                                 tint = EstuaryColors.TextPrimary
                                             )
                                         }
@@ -1016,10 +1016,10 @@ fun EmbyApp(
                                     val hwWarning = systemState.health.throttlingWarning
                                     if (viewModel.systemControls.isSupported && (!hwWarning.isNullOrBlank() || tempHigh)) {
                                         val badgeLabel = when {
-                                            hwWarning?.contains("Podpětí", ignoreCase = true) == true -> "PODPĚTÍ"
+                                            hwWarning?.contains("Podpětí", ignoreCase = true) == true -> appStrings.shell.undervoltageBadge
                                             hwWarning?.contains("Přehřívání", ignoreCase = true) == true || tempHigh ->
-                                                "TEPLOTA ${systemState.health.cpuTempCelsius?.toInt() ?: ""}°C"
-                                            else -> "NAPÁJENÍ"
+                                                appStrings.shell.tempBadge(systemState.health.cpuTempCelsius?.toInt()?.toString().orEmpty())
+                                            else -> appStrings.shell.powerBadge
                                         }
                                         Row(
                                             modifier = Modifier
@@ -1065,7 +1065,7 @@ fun EmbyApp(
                                         .pointerInput(Unit) { detectTapGestures { viewModel.clearErrorBanner() } }
                                 ) {
                                     Text(
-                                        text = "${uiState.errorBanner} (klepnutím zavřeš)",
+                                        text = appStrings.shell.tapToDismiss(uiState.errorBanner.orEmpty()),
                                         color = Color.White,
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.padding(10.dp)
@@ -1094,15 +1094,15 @@ fun EmbyApp(
                                         is SidebarPreviewTarget.Library -> {
                                             val previewSections = uiState.previewSectionsByLibraryId[preview.libraryId].orEmpty()
                                             val isPreviewLoading = uiState.loadingPreviewLibraryId == preview.libraryId
-                                            val libraryFilterChips = remember(preview.libraryId) {
+                                            val libraryFilterChips = remember(preview.libraryId, appStrings) {
                                                 listOf(
-                                                    HomeHeaderChip("ALL", "Vše"),
-                                                    HomeHeaderChip("GENRES", "Žánry"),
-                                                    HomeHeaderChip("YEARS", "Roky"),
-                                                    HomeHeaderChip("RATINGS", "Hodnocení"),
-                                                    HomeHeaderChip("UNWATCHED", "Neshlédnuté"),
-                                                    HomeHeaderChip("IN_PROGRESS", "Rozkoukané"),
-                                                    HomeHeaderChip("FAVORITES", "Oblíbené")
+                                                    HomeHeaderChip("ALL", appStrings.shell.chipAll),
+                                                    HomeHeaderChip("GENRES", appStrings.shell.chipGenres),
+                                                    HomeHeaderChip("YEARS", appStrings.shell.chipYears),
+                                                    HomeHeaderChip("RATINGS", appStrings.shell.chipRatings),
+                                                    HomeHeaderChip("UNWATCHED", appStrings.shell.chipUnwatched),
+                                                    HomeHeaderChip("IN_PROGRESS", appStrings.shell.chipInProgress),
+                                                    HomeHeaderChip("FAVORITES", appStrings.shell.chipFavorites)
                                                 )
                                             }
                                             HomeScreen(
@@ -1112,7 +1112,7 @@ fun EmbyApp(
                                                 isLoading = isPreviewLoading,
                                                 isCompactWidth = isCompactWidth,
                                                 firstTileFocusRequester = firstTileFocusRequester,
-                                                emptyText = "Knihovna ${preview.title} zatím neobsahuje žádné položky.",
+                                                emptyText = appStrings.shell.emptyLibraryNamed(preview.title),
                                                 headerChips = libraryFilterChips,
                                                 onHeaderChipClick = { chipId ->
                                                     val preset = when (chipId) {
@@ -1159,7 +1159,7 @@ fun EmbyApp(
                                                 isLoading = isPreviewLoading,
                                                 isCompactWidth = isCompactWidth,
                                                 firstTileFocusRequester = firstTileFocusRequester,
-                                                emptyText = "Zatím nemáš žádné oblíbené položky.",
+                                                emptyText = appStrings.shell.emptyFavorites,
                                                 onItemClick = { item -> viewModel.openMediaItem(item) },
                                                 onItemContextMenu = viewModel::openContextMenu,
                                                 onItemFocus = viewModel::onItemFocused,
@@ -1596,7 +1596,7 @@ fun EmbyApp(
                             EstuaryTextInput(
                                 value = pinDraft,
                                 onValueChange = { pinDraft = it.filter { c -> c.isDigit() }.take(4) },
-                                label = "4místný PIN",
+                                label = appStrings.shell.pinLabel,
                                 isPassword = true,
                                 focusRequester = pinFocus,
                                 onSubmitFromKeyboard = { viewModel.submitParentalPin(it) },
@@ -1614,13 +1614,13 @@ fun EmbyApp(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 EstuaryActionButton(
-                                    text = "Zrušit",
+                                    text = appStrings.common.cancel,
                                     isPrimary = false,
                                     onClick = viewModel::dismissParentalPin,
                                     modifier = Modifier.weight(1f)
                                 )
                                 EstuaryActionButton(
-                                    text = "Potvrdit",
+                                    text = appStrings.shell.confirm,
                                     isPrimary = true,
                                     onClick = { viewModel.submitParentalPin(pinDraft) },
                                     modifier = Modifier.weight(1f)
@@ -1708,7 +1708,7 @@ fun EmbyApp(
                                 color = EstuaryColors.AccentBright
                             )
                             Text(
-                                text = "$statusMsg (klepnutím zrušíš)",
+                                text = appStrings.shell.tapToCancel(statusMsg),
                                 color = Color.White,
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -1814,16 +1814,17 @@ fun EmbyApp(
 
             if (showPowerMenuDialog && viewModel.systemControls.isSupported) {
                 var confirmPowerAction by remember { mutableStateOf<String?>(null) }
+                val sh = appStrings.shell
                 AlertDialog(
                     onDismissRequest = { showPowerMenuDialog = false },
                     containerColor = EstuaryColors.SurfaceSolid,
                     title = {
                         Text(
                             text = when (confirmPowerAction) {
-                                "RESTART_APP" -> "Restartovat aplikaci?"
-                                "REBOOT" -> "Restartovat zařízení?"
-                                "SHUTDOWN" -> "Vypnout zařízení?"
-                                else -> "Napájení"
+                                "RESTART_APP" -> sh.powerRestartAppTitle
+                                "REBOOT" -> sh.powerRebootTitle
+                                "SHUTDOWN" -> sh.powerShutdownTitle
+                                else -> sh.powerTitle
                             },
                             color = EstuaryColors.TextPrimary
                         )
@@ -1831,24 +1832,24 @@ fun EmbyApp(
                     text = {
                         when (confirmPowerAction) {
                             "RESTART_APP" -> Text(
-                                "EmbyPlayer se ukončí a v kiosku se automaticky znovu spustí.",
+                                sh.powerRestartAppBody,
                                 color = EstuaryColors.TextSecondary
                             )
                             "REBOOT" -> Text(
-                                "Zařízení se restartuje a aplikace se po startu znovu otevře.",
+                                sh.powerRebootBody,
                                 color = EstuaryColors.TextSecondary
                             )
                             "SHUTDOWN" -> Text(
                                 if (systemState.cecSettings.turnOffTvOnShutdown && systemState.health.cecAvailable) {
-                                    "Zařízení se bezpečně vypne a pošle signál k uspání TV přes HDMI-CEC."
+                                    sh.powerShutdownBodyCec
                                 } else {
-                                    "Zařízení se bezpečně vypne."
+                                    sh.powerShutdownBody
                                 },
                                 color = EstuaryColors.TextSecondary
                             )
                             else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 EstuaryActionButton(
-                                    text = "Úsporný režim",
+                                    text = sh.powerSleepDisplay,
                                     isPrimary = true,
                                     onClick = {
                                         showPowerMenuDialog = false
@@ -1860,7 +1861,7 @@ fun EmbyApp(
                                 )
                                 if (systemState.health.cecAvailable) {
                                     EstuaryActionButton(
-                                        text = "Úsporný režim + uspat TV",
+                                        text = sh.powerSleepDisplayAndTv,
                                         isPrimary = false,
                                         onClick = {
                                             showPowerMenuDialog = false
@@ -1871,7 +1872,7 @@ fun EmbyApp(
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     EstuaryActionButton(
-                                        text = "Probudit TV (CEC)",
+                                        text = sh.powerWakeTv,
                                         isPrimary = false,
                                         onClick = {
                                             showPowerMenuDialog = false
@@ -1882,7 +1883,7 @@ fun EmbyApp(
                                 }
                                 if (systemState.health.suspendSupported) {
                                     EstuaryActionButton(
-                                        text = "Uspat OS (Suspend)",
+                                        text = sh.powerSuspendOs,
                                         isPrimary = false,
                                         onClick = {
                                             showPowerMenuDialog = false
@@ -1893,19 +1894,19 @@ fun EmbyApp(
                                 }
                                 HorizontalDivider(color = EstuaryColors.BorderSubtle)
                                 EstuaryActionButton(
-                                    text = "Restartovat aplikaci",
+                                    text = sh.powerRestartApp,
                                     isPrimary = false,
                                     onClick = { confirmPowerAction = "RESTART_APP" },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 EstuaryActionButton(
-                                    text = "Restartovat zařízení",
+                                    text = sh.powerRebootDevice,
                                     isPrimary = false,
                                     onClick = { confirmPowerAction = "REBOOT" },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 EstuaryActionButton(
-                                    text = "Vypnout zařízení",
+                                    text = sh.powerShutdownDevice,
                                     isPrimary = false,
                                     onClick = { confirmPowerAction = "SHUTDOWN" },
                                     modifier = Modifier.fillMaxWidth()
@@ -1916,7 +1917,7 @@ fun EmbyApp(
                     confirmButton = {
                         if (confirmPowerAction != null) {
                             EstuaryActionButton(
-                                text = "Potvrdit",
+                                text = sh.confirm,
                                 isPrimary = true,
                                 onClick = {
                                     val action = confirmPowerAction
@@ -1934,7 +1935,7 @@ fun EmbyApp(
                     },
                     dismissButton = {
                         EstuaryActionButton(
-                            text = if (confirmPowerAction != null) "Zpět" else "Zavřít",
+                            text = if (confirmPowerAction != null) appStrings.common.back else appStrings.common.close,
                             isPrimary = false,
                             onClick = {
                                 if (confirmPowerAction != null) confirmPowerAction = null
@@ -2074,8 +2075,10 @@ private fun EstuarySidebar(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
 
+        val nav = LocalAppStrings.current.nav
+
         SidebarItem(
-            label = "Domů",
+            label = nav.home,
             icon = Icons.Default.Home,
             selected = currentRoute is AppRoute.Home,
             focusRequester = homeFocusRequester,
@@ -2085,7 +2088,7 @@ private fun EstuarySidebar(
 
         val favoritesReq = remember { FocusRequester() }
         SidebarItem(
-            label = "Oblíbené",
+            label = nav.favorites,
             icon = Icons.Default.Star,
             selected = currentRoute is AppRoute.Favorites,
             focusRequester = favoritesReq,
@@ -2112,7 +2115,7 @@ private fun EstuarySidebar(
 
         val searchReq = remember { FocusRequester() }
         SidebarItem(
-            label = "Hledat",
+            label = nav.search,
             icon = Icons.Default.Search,
             selected = currentRoute is AppRoute.Search,
             focusRequester = searchReq,
@@ -2123,7 +2126,7 @@ private fun EstuarySidebar(
         if (voiceSearchSupported) {
             val voiceReq = remember { FocusRequester() }
             SidebarItem(
-                label = if (isVoiceListening) "Poslouchám…" else "Hlasové ovládání",
+                label = if (isVoiceListening) nav.listening else nav.voiceControl,
                 icon = Icons.Default.Mic,
                 selected = isVoiceListening,
                 focusRequester = voiceReq,
@@ -2134,7 +2137,7 @@ private fun EstuarySidebar(
 
         val aiReq = remember { FocusRequester() }
         SidebarItem(
-            label = "AI Asistent",
+            label = nav.aiAssistant,
             icon = Icons.Default.AutoAwesome,
             selected = false,
             focusRequester = aiReq,
@@ -2145,7 +2148,7 @@ private fun EstuarySidebar(
         if (showYouTubeButton) {
             val ytReq = remember { FocusRequester() }
             SidebarItem(
-                label = "YouTube",
+                label = nav.youtube,
                 icon = Icons.Default.SmartDisplay,
                 selected = currentRoute is AppRoute.YouTube,
                 focusRequester = ytReq,
@@ -2162,7 +2165,7 @@ private fun EstuarySidebar(
 
         val logoutReq = remember { FocusRequester() }
         SidebarItem(
-            label = "Změnit uživatele",
+            label = nav.switchUser,
             icon = Icons.AutoMirrored.Filled.Logout,
             selected = false,
             focusRequester = logoutReq,
@@ -2173,7 +2176,7 @@ private fun EstuarySidebar(
         if (showPowerButton) {
             val powerReq = remember { FocusRequester() }
             SidebarItem(
-                label = "Napájení",
+                label = nav.power,
                 icon = Icons.Default.PowerSettingsNew,
                 selected = false,
                 focusRequester = powerReq,
@@ -2184,7 +2187,7 @@ private fun EstuarySidebar(
 
                 val settingsReq = remember { FocusRequester() }
                 SidebarItem(
-                    label = "Nastavení",
+                    label = nav.settings,
                     icon = Icons.Default.Settings,
                     selected = currentRoute is AppRoute.Settings,
                     focusRequester = settingsReq,
@@ -2288,11 +2291,12 @@ private fun EstuaryBottomNavigation(
     onVoiceSearch: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val nav = LocalAppStrings.current.nav
     val tabs = buildList {
         add(
             BottomNavTab(
                 id = "home",
-                label = "Domů",
+                label = nav.home,
                 icon = Icons.Default.Home,
                 selected = currentRoute is AppRoute.Home,
                 onClick = { onNavigate(AppRoute.Home) }
@@ -2301,7 +2305,7 @@ private fun EstuaryBottomNavigation(
         add(
             BottomNavTab(
                 id = "favorites",
-                label = "Oblíbené",
+                label = nav.favorites,
                 icon = Icons.Default.Star,
                 selected = currentRoute is AppRoute.Favorites,
                 onClick = { onNavigate(AppRoute.Favorites) }
@@ -2321,7 +2325,7 @@ private fun EstuaryBottomNavigation(
         add(
             BottomNavTab(
                 id = "search",
-                label = "Hledat",
+                label = nav.search,
                 icon = Icons.Default.Search,
                 selected = currentRoute is AppRoute.Search,
                 onClick = { onNavigate(AppRoute.Search) }
@@ -2331,7 +2335,7 @@ private fun EstuaryBottomNavigation(
             add(
                 BottomNavTab(
                     id = "voice",
-                    label = if (isVoiceListening) "Poslouchám" else "Hlas",
+                    label = if (isVoiceListening) nav.listeningShort else nav.voiceShort,
                     icon = Icons.Default.Mic,
                     selected = isVoiceListening,
                     onClick = onVoiceSearch
@@ -2341,7 +2345,7 @@ private fun EstuaryBottomNavigation(
         add(
             BottomNavTab(
                 id = "ai",
-                label = "AI Asistent",
+                label = nav.aiAssistant,
                 icon = Icons.Default.AutoAwesome,
                 selected = false,
                 onClick = onOpenAiAssistant
@@ -2350,7 +2354,7 @@ private fun EstuaryBottomNavigation(
         add(
             BottomNavTab(
                 id = "logout",
-                label = "Uživatel",
+                label = nav.userShort,
                 icon = Icons.AutoMirrored.Filled.Logout,
                 selected = false,
                 onClick = onLogout
@@ -2359,7 +2363,7 @@ private fun EstuaryBottomNavigation(
         add(
             BottomNavTab(
                 id = "settings",
-                label = "Nastavení",
+                label = nav.settings,
                 icon = Icons.Default.Settings,
                 selected = currentRoute is AppRoute.Settings,
                 badgeText = downloadBadgeText,
