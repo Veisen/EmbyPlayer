@@ -1,6 +1,9 @@
 package cz.embyplayer.youtube
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.NewPipe
@@ -96,14 +99,78 @@ private class DesktopNewPipeYouTubeService : YouTubeService {
     override suspend fun getTrending(): Result<List<YouTubeVideoItem>> = withContext(Dispatchers.IO) {
         runCatching {
             DesktopNewPipeBootstrap.ensureInitialized()
-            val service = ServiceList.YouTube
-            val kioskList = service.kioskList
-            val extractor = runCatching { kioskList.getExtractorById("Trending", null) }
-                .getOrElse { kioskList.defaultKioskExtractor }
-            extractor.fetchPage()
-            extractor.initialPage.items
-                .filterIsInstance<StreamInfoItem>()
-                .map { it.toModel() }
+            val kioskList = ServiceList.YouTube.kioskList
+            val available = kioskList.availableKiosks.toSet()
+            // YouTube discontinued the combined "Trending" page in 2025; use active category kiosks instead.
+            val targetIds = listOf(
+                "trending_movies_and_shows",
+                "trending_music",
+                "trending_gaming",
+                "trending_podcasts_episodes",
+                "live"
+            ).filter { it in available }
+
+            var lastError: Throwable? = null
+            val extractors = targetIds.mapNotNull { kioskId ->
+                runCatching { kioskList.getExtractorById(kioskId, null) }
+                    .onFailure { lastError = it }
+                    .getOrNull()
+            }
+
+            val perKiosk = coroutineScope {
+                extractors.map { extractor ->
+                    async(Dispatchers.IO) {
+                        runCatching {
+                            extractor.fetchPage()
+                            extractor.initialPage.items
+                                .filterIsInstance<StreamInfoItem>()
+                                .map { it.toModel() }
+                                .take(12)
+                        }.onFailure { lastError = it }
+                            .getOrDefault(emptyList())
+                    }
+                }.awaitAll()
+            }
+
+            val collected = linkedMapOf<String, YouTubeVideoItem>()
+            val maxPerList = perKiosk.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until maxPerList) {
+                for (list in perKiosk) {
+                    val item = list.getOrNull(i) ?: continue
+                    if (item.id !in collected) {
+                        collected[item.id] = item
+                    }
+                }
+            }
+
+            if (collected.isNotEmpty()) {
+                return@runCatching collected.values.toList()
+            }
+
+            val fallback = runCatching {
+                val extractor = kioskList.defaultKioskExtractor
+                extractor.fetchPage()
+                extractor.initialPage.items
+                    .filterIsInstance<StreamInfoItem>()
+                    .map { it.toModel() }
+            }.onFailure { lastError = it }.getOrDefault(emptyList())
+            if (fallback.isNotEmpty()) {
+                return@runCatching fallback
+            }
+
+            val searchResults = runCatching {
+                val searchExtractor = ServiceList.YouTube.getSearchExtractor("nejnovější české", listOf("videos"), "")
+                searchExtractor.fetchPage()
+                searchExtractor.initialPage.items
+                    .filterIsInstance<StreamInfoItem>()
+                    .map { it.toModel() }
+            }.onFailure { lastError = it }.getOrDefault(emptyList())
+
+            if (searchResults.isNotEmpty()) {
+                searchResults
+            } else {
+                throw lastError ?: IllegalStateException("Nebyl dostupný žádný YouTube kanál ani trendy")
+            }
         }
     }
 
