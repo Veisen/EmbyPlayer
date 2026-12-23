@@ -37,11 +37,13 @@ if [ "$LOW_RAM" = "1" ]; then
     export MALLOC_ARENA_MAX=2
     if [ "$TOTAL_RAM_MB" -le 700 ]; then
         # RPi Zero 2 W / 512 MB RAM
-        export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Xms64m -Xmx224m -XX:+UseSerialGC -XX:ReservedCodeCacheSize=48m -Djava.awt.headless=false"
+        export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Xms64m -Xmx224m -XX:+UseSerialGC -XX:ReservedCodeCacheSize=48m -Djava.awt.headless=false"
     else
         # RPi 2 v1.2 / RPi 3 / 1 GB SBC
-        export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Xms96m -Xmx384m -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m -Djava.awt.headless=false"
+        export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Xms96m -Xmx384m -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m -Djava.awt.headless=false"
     fi
+else
+    export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djava.awt.headless=false"
 fi
 
 APP_BIN="${EMBYPLAYER_BIN:-/opt/embyplayer/bin/EmbyPlayer}"
@@ -54,15 +56,67 @@ LOG_DIR="${HOME:-/tmp}/.cache"
 mkdir -p "$LOG_DIR"
 LOG_FILE="$LOG_DIR/embyplayer-kiosk.log"
 
-# Nekonečná smyčka s krátkou pauzou, pokud aplikace spadne nebo se restartuje
-while true; do
+XWAYLAND_BIN="$(command -v Xwayland 2>/dev/null || true)"
+if [ -z "$XWAYLAND_BIN" ]; then
     {
-        echo "[$(date -Is)] Spouštím EmbyPlayer ($APP_BIN)..."
-    } >>"$LOG_FILE" 2>&1 || true
-    if command -v dbus-run-session >/dev/null 2>&1; then
-        dbus-run-session -- cage -s -- "$APP_BIN" >>"$LOG_FILE" 2>&1 || true
-    else
-        cage -s -- "$APP_BIN" >>"$LOG_FILE" 2>&1 || true
+        echo "[$(date -Is)] CHYBA: Chybí Xwayland! Compose Desktop (AWT/Skiko) vyžaduje XWayland pod cage."
+        echo "[$(date -Is)] Oprava: sudo apt-get update && sudo apt-get install -y xwayland libgl1 libegl1 libgl1-mesa-dri"
+    } | tee -a "$LOG_FILE" >&2
+fi
+
+# Nekonečná smyčka s omezením logu a automatickým přepnutím na software rendering při opakovaném pádu
+FAST_CRASH_COUNT=0
+while true; do
+    # Omezit velikost logu, aby pádová smyčka nezaplnila SD kartu
+    if [ -f "$LOG_FILE" ] && [ "$(wc -c <"$LOG_FILE" 2>/dev/null || echo 0)" -gt 2097152 ]; then
+        tail -n 500 "$LOG_FILE" >"$LOG_FILE.tmp" 2>/dev/null && mv "$LOG_FILE.tmp" "$LOG_FILE" || true
     fi
-    sleep 2
+
+    XWAYLAND_BIN="$(command -v Xwayland 2>/dev/null || true)"
+    EXTRA_ENV=()
+    MODE_LABEL="default"
+    if [ "$FAST_CRASH_COUNT" -ge 4 ]; then
+        EXTRA_ENV+=(
+            "SKIKO_RENDER_API=SOFTWARE"
+            "JAVA_TOOL_OPTIONS=${JAVA_TOOL_OPTIONS} -Dskiko.renderApi=SOFTWARE"
+            "LIBGL_ALWAYS_SOFTWARE=1"
+            "WLR_RENDERER=pixman"
+        )
+        MODE_LABEL="software+pixman"
+    elif [ "$FAST_CRASH_COUNT" -ge 2 ]; then
+        EXTRA_ENV+=(
+            "SKIKO_RENDER_API=SOFTWARE"
+            "JAVA_TOOL_OPTIONS=${JAVA_TOOL_OPTIONS} -Dskiko.renderApi=SOFTWARE"
+        )
+        MODE_LABEL="skiko-software"
+    fi
+
+    START_TS="$(date +%s)"
+    {
+        echo "[$(date -Is)] Spouštím EmbyPlayer ($APP_BIN), režim=$MODE_LABEL, Xwayland=${XWAYLAND_BIN:-CHYBI}, LOW_RAM=$LOW_RAM..."
+    } >>"$LOG_FILE" 2>&1 || true
+
+    EXIT_CODE=0
+    if command -v dbus-run-session >/dev/null 2>&1; then
+        env "${EXTRA_ENV[@]}" dbus-run-session -- cage -s -- "$APP_BIN" >>"$LOG_FILE" 2>&1 || EXIT_CODE=$?
+    else
+        env "${EXTRA_ENV[@]}" cage -s -- "$APP_BIN" >>"$LOG_FILE" 2>&1 || EXIT_CODE=$?
+    fi
+
+    END_TS="$(date +%s)"
+    ELAPSED="$((END_TS - START_TS))"
+    echo "[$(date -Is)] EmbyPlayer/cage skončil (exit=$EXIT_CODE, čas=${ELAPSED}s)." >>"$LOG_FILE" 2>&1 || true
+
+    if [ "$ELAPSED" -lt 10 ]; then
+        FAST_CRASH_COUNT="$((FAST_CRASH_COUNT + 1))"
+        if [ "$FAST_CRASH_COUNT" -ge 3 ]; then
+            echo "[$(date -Is)] Opakovaný rychlý pád ($FAST_CRASH_COUNT×) — čekám 5s (log: $LOG_FILE)" >>"$LOG_FILE" 2>&1 || true
+            sleep 5
+        else
+            sleep 2
+        fi
+    else
+        FAST_CRASH_COUNT=0
+        sleep 2
+    fi
 done

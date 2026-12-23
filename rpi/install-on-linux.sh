@@ -105,6 +105,7 @@ pick_pkg() {
 
 PACKAGES=(
     cage
+    xwayland
     wlr-randr
     network-manager
     bluez
@@ -127,7 +128,33 @@ PACKAGES=(
 )
 
 # Variabilní balíčky napříč Debian Bookworm / Trixie / Ubuntu / Armbian
+# (X11/XCB/OpenGL/EGL vyžaduje Compose Desktop / Skiko / AWT pod cage + XWayland)
 for group in \
+    "libgl1" \
+    "libglx-mesa0" \
+    "libegl1" \
+    "libegl-mesa0" \
+    "libgles2" \
+    "libgl1-mesa-dri" \
+    "libxrandr2" \
+    "libxcursor1" \
+    "libxfixes3" \
+    "libxinerama1" \
+    "libxdamage1" \
+    "libxcomposite1" \
+    "libx11-xcb1" \
+    "libxcb1" \
+    "libxcb-cursor0" \
+    "libxcb-icccm4" \
+    "libxcb-image0" \
+    "libxcb-keysyms1" \
+    "libxcb-render-util0" \
+    "libxcb-shape0" \
+    "libxcb-xkb1" \
+    "libxkbcommon0" \
+    "libxkbcommon-x11-0" \
+    "libxshmfence1" \
+    "libdbus-1-3" \
     "libmpv2 libmpv1" \
     "libasound2t64 libasound2" \
     "polkitd policykit-1" \
