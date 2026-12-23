@@ -1274,8 +1274,17 @@ fun EmbyApp(
             }
 
             uiState.stillWatchingPrompt?.let { prompt ->
+                val next = prompt.nextItem
+                val epCode = when {
+                    next.parentIndexNumber != null && next.indexNumber != null ->
+                        "S${next.parentIndexNumber.toString().padStart(2, '0')}E${next.indexNumber.toString().padStart(2, '0')}"
+                    next.indexNumber != null ->
+                        "E${next.indexNumber.toString().padStart(2, '0')}"
+                    else -> null
+                }
+                val nextLabel = listOfNotNull(epCode, next.name).joinToString(" • ")
                 StillWatchingDialog(
-                    nextItemName = prompt.nextItem.name,
+                    nextItemName = nextLabel,
                     remainingSeconds = prompt.remainingSeconds,
                     onContinue = viewModel::confirmStillWatching,
                     onStop = viewModel::stopPlayback
