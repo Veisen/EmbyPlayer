@@ -1,6 +1,7 @@
 package cz.embyplayer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -62,7 +64,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -74,6 +78,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import cz.embyplayer.youtube.YouTubeAuthState
 import cz.embyplayer.youtube.YouTubeChannelItem
@@ -119,26 +124,28 @@ fun YouTubeScreen(
         { items -> if (state.localState.hideShorts) items.filterNot { it.isShort } else items }
     }
 
+    var showSettingsDialog by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         val inSubView = state.selectedChannel != null || state.selectedPlaylist != null
 
-        // Header + actions
+        // Single clean primary top bar: Brand + Tabs (or Back + Title) | Settings | Account | Refresh
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                if (state.selectedChannel != null || state.selectedPlaylist != null) {
+            if (inSubView) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     IconButton(
                         onClick = {
                             if (state.selectedPlaylist != null) controller.closePlaylist()
@@ -146,8 +153,8 @@ fun YouTubeScreen(
                         },
                         modifier = Modifier
                             .size(36.dp)
-                            .estuaryFocusBorder(shape = EstuaryShapes.Button)
                             .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Button)
+                            .estuaryFocusBorder(shape = EstuaryShapes.Button, scaleOnFocus = 1.06f)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -157,69 +164,178 @@ fun YouTubeScreen(
                     }
                     Text(
                         text = state.selectedChannel?.name ?: state.selectedPlaylist?.title.orEmpty(),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = EstuaryColors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                } else {
-                    Text(
-                        text = "YouTube",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = EstuaryColors.TextPrimary
-                    )
-                    EstuaryBadge(
-                        text = "Max ${state.localState.maxQualityHeight}p",
-                        containerColor = EstuaryColors.Accent.copy(alpha = 0.25f),
-                        contentColor = EstuaryColors.AccentBright
-                    )
                 }
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val auth = state.localState.auth
-                val pillShape = RoundedCornerShape(8.dp)
+            } else {
+                Text(
+                    text = "YouTube",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = EstuaryColors.TextPrimary
+                )
                 Row(
                     modifier = Modifier
-                        .clip(pillShape)
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    YouTubeTab.entries.forEachIndexed { idx, tab ->
+                        val selected = state.activeTab == tab
+                        var tabFocused by remember { mutableStateOf(false) }
+                        val shape = RoundedCornerShape(8.dp)
+                        Box(
+                            modifier = Modifier
+                                .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                                .onFocusChanged { tabFocused = it.isFocused || it.hasFocus }
+                                .zIndex(if (tabFocused) 2f else 0f)
+                                .onKeyEvent { ev ->
+                                    if (idx == 0 && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                        onExitLeftToSidebar()
+                                        true
+                                    } else false
+                                }
+                                .graphicsLayer {
+                                    val s = if (tabFocused) 1.05f else 1f
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                                .background(
+                                    color = when {
+                                        selected -> EstuaryColors.Accent
+                                        tabFocused -> EstuaryColors.Accent.copy(alpha = 0.25f)
+                                        else -> EstuaryColors.SurfaceElevated.copy(alpha = 0.7f)
+                                    },
+                                    shape = shape
+                                )
+                                .border(
+                                    width = if (tabFocused) 2.5.dp else 1.dp,
+                                    color = when {
+                                        tabFocused -> EstuaryColors.AccentBright
+                                        selected -> EstuaryColors.AccentBright.copy(alpha = 0.6f)
+                                        else -> EstuaryColors.BorderSubtle
+                                    },
+                                    shape = shape
+                                )
+                                .clickable { controller.selectTab(tab) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected || tabFocused) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected || tabFocused) Color.White else EstuaryColors.TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Right utility icons (compact)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val pillShape = RoundedCornerShape(8.dp)
+                var settingsFocused by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .onFocusChanged { settingsFocused = it.isFocused || it.hasFocus }
+                        .zIndex(if (settingsFocused) 2f else 0f)
+                        .graphicsLayer {
+                            val s = if (settingsFocused) 1.05f else 1f
+                            scaleX = s
+                            scaleY = s
+                        }
                         .background(
-                            if (auth.isSignedIn) EstuaryColors.Accent.copy(alpha = 0.22f) else EstuaryColors.SurfaceElevated,
+                            if (settingsFocused) EstuaryColors.Accent.copy(alpha = 0.25f) else EstuaryColors.SurfaceElevated.copy(alpha = 0.8f),
                             pillShape
                         )
-                        .estuaryFocusBorder(shape = pillShape, scaleOnFocus = 1.03f)
-                        .clickable { controller.openAuthDialog() }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                        .border(
+                            width = if (settingsFocused) 2.5.dp else 1.dp,
+                            color = if (settingsFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
+                            shape = pillShape
+                        )
+                        .clickable { showSettingsDialog = true }
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = "Nastavení YouTube",
+                        tint = if (settingsFocused) Color.White else EstuaryColors.AccentBright,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "${state.localState.maxQualityHeight}p",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (settingsFocused) Color.White else EstuaryColors.TextPrimary,
+                        maxLines = 1
+                    )
+                }
+
+                val auth = state.localState.auth
+                var authFocused by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .onFocusChanged { authFocused = it.isFocused || it.hasFocus }
+                        .zIndex(if (authFocused) 2f else 0f)
+                        .graphicsLayer {
+                            val s = if (authFocused) 1.05f else 1f
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .background(
+                            when {
+                                authFocused -> EstuaryColors.Accent.copy(alpha = 0.3f)
+                                auth.isSignedIn -> EstuaryColors.Accent.copy(alpha = 0.18f)
+                                else -> EstuaryColors.SurfaceElevated.copy(alpha = 0.8f)
+                            },
+                            pillShape
+                        )
+                        .border(
+                            width = if (authFocused) 2.5.dp else 1.dp,
+                            color = if (authFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
+                            shape = pillShape
+                        )
+                        .clickable { controller.openAuthDialog() }
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (auth.isSignedIn && auth.accountAvatarUrl.isNotBlank()) {
                         AsyncImage(
                             model = auth.accountAvatarUrl,
                             contentDescription = auth.accountName,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(20.dp).clip(CircleShape)
+                            modifier = Modifier.size(18.dp).clip(CircleShape)
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.AccountCircle,
                             contentDescription = null,
-                            tint = if (auth.isSignedIn) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
-                            modifier = Modifier.size(20.dp)
+                            tint = if (auth.isSignedIn || authFocused) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     Text(
-                        text = if (auth.isSignedIn) auth.accountName.ifBlank { "Google účet" } else "Přihlásit Google",
+                        text = if (auth.isSignedIn) auth.accountName.ifBlank { "Google" } else "Google",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (auth.isSignedIn) EstuaryColors.AccentBright else EstuaryColors.TextPrimary,
+                        color = if (authFocused) Color.White else if (auth.isSignedIn) EstuaryColors.AccentBright else EstuaryColors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
                 IconButton(
                     onClick = {
                         when {
@@ -234,86 +350,68 @@ fun YouTubeScreen(
                         }
                     },
                     modifier = Modifier
-                        .size(36.dp)
-                        .estuaryFocusBorder(shape = EstuaryShapes.Button)
-                        .background(EstuaryColors.SurfaceElevated, EstuaryShapes.Button)
+                        .size(34.dp)
+                        .background(EstuaryColors.SurfaceElevated.copy(alpha = 0.8f), EstuaryShapes.Button)
+                        .estuaryFocusBorder(shape = EstuaryShapes.Button, scaleOnFocus = 1.08f)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Obnovit",
-                        tint = EstuaryColors.TextPrimary
+                        tint = EstuaryColors.TextPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
         }
 
-        // Tabs + quality picker + filters when not inside channel/playlist
-        if (!inSubView) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically
+        // Contextual sub-bar (only for active tab)
+        if (!inSubView && state.activeTab == YouTubeTab.TRENDING) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                YouTubeTab.entries.forEachIndexed { idx, tab ->
-                    val selected = state.activeTab == tab
-                    val shape = RoundedCornerShape(8.dp)
+                YouTubeTrendingCategory.entries.forEach { cat ->
+                    val isSelected = state.trendingCategory == cat
+                    var chipFocused by remember { mutableStateOf(false) }
+                    val shape = RoundedCornerShape(16.dp)
                     Box(
                         modifier = Modifier
-                            .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
-                            .onKeyEvent { ev ->
-                                if (idx == 0 && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                                    onExitLeftToSidebar()
-                                    true
-                                } else false
+                            .onFocusChanged { chipFocused = it.isFocused || it.hasFocus }
+                            .zIndex(if (chipFocused) 2f else 0f)
+                            .graphicsLayer {
+                                val s = if (chipFocused) 1.06f else 1f
+                                scaleX = s
+                                scaleY = s
                             }
-                            .clip(shape)
-                            .background(if (selected) EstuaryColors.Accent else EstuaryColors.SurfaceElevated, shape)
-                            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.03f)
-                            .clickable { controller.selectTab(tab) }
-                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                            .background(
+                                color = when {
+                                    isSelected -> EstuaryColors.Accent.copy(alpha = 0.9f)
+                                    chipFocused -> EstuaryColors.Accent.copy(alpha = 0.25f)
+                                    else -> Color.Transparent
+                                },
+                                shape = shape
+                            )
+                            .border(
+                                width = if (chipFocused) 2.5.dp else 1.dp,
+                                color = when {
+                                    chipFocused -> EstuaryColors.AccentBright
+                                    isSelected -> EstuaryColors.AccentBright.copy(alpha = 0.7f)
+                                    else -> EstuaryColors.BorderSubtle
+                                },
+                                shape = shape
+                            )
+                            .clickable { controller.selectTrendingCategory(cat) }
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) Color.White else EstuaryColors.TextSecondary
-                        )
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                listOf(720, 1080, 1440, 2160).forEach { q ->
-                    EstuaryFilterChip(
-                        selected = state.localState.maxQualityHeight == q,
-                        onClick = { controller.setMaxQualityHeight(q) },
-                        label = "${q}p"
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                EstuaryFilterChip(
-                    selected = state.localState.sponsorBlockEnabled,
-                    onClick = { controller.toggleSponsorBlock() },
-                    label = if (state.localState.sponsorBlockEnabled) "SponsorBlock ✓" else "SponsorBlock"
-                )
-                EstuaryFilterChip(
-                    selected = state.localState.hideShorts,
-                    onClick = { controller.toggleHideShorts() },
-                    label = if (state.localState.hideShorts) "Shorts skryté" else "Zobrazit Shorts"
-                )
-            }
-            if (state.activeTab == YouTubeTab.TRENDING) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    YouTubeTrendingCategory.entries.forEach { cat ->
-                        EstuaryFilterChip(
-                            selected = state.trendingCategory == cat,
-                            onClick = { controller.selectTrendingCategory(cat) },
-                            label = cat.label
+                            text = cat.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected || chipFocused) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected || chipFocused) Color.White else EstuaryColors.TextSecondary,
+                            maxLines = 1
                         )
                     }
                 }
@@ -354,11 +452,11 @@ fun YouTubeScreen(
                         onClick = onVoiceSearch,
                         modifier = Modifier
                             .size(44.dp)
-                            .estuaryFocusBorder(shape = EstuaryShapes.Button)
                             .background(
                                 if (isVoiceListening) EstuaryColors.Accent else EstuaryColors.SurfaceElevated,
                                 EstuaryShapes.Button
                             )
+                            .estuaryFocusBorder(shape = EstuaryShapes.Button, scaleOnFocus = 1.06f)
                     ) {
                         if (isVoiceListening) {
                             CircularProgressIndicator(
@@ -563,10 +661,10 @@ fun YouTubeScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 240.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    columns = GridCells.Adaptive(minSize = 210.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 24.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     if (state.googleSubscriptions.isNotEmpty()) {
@@ -649,10 +747,10 @@ fun YouTubeScreen(
                     filterShorts(state.googleLikedVideos)
                 }
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 260.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    columns = GridCells.Adaptive(minSize = 200.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 24.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     item(key = "lib_toolbar", span = { GridItemSpan(maxLineSpan) }) {
@@ -710,7 +808,8 @@ fun YouTubeScreen(
                             }
                             item(key = "lib_playlists_row", span = { GridItemSpan(maxLineSpan) }) {
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     items(state.googlePlaylists, key = { it.id }) { pl ->
@@ -806,10 +905,10 @@ fun YouTubeScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 260.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    columns = GridCells.Adaptive(minSize = 200.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 24.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     items(videos, key = { "${it.id}_${it.url}" }) { video ->
@@ -821,6 +920,19 @@ fun YouTubeScreen(
                 }
             }
         }
+    }
+
+    // YouTube quick settings dialog (quality, SponsorBlock, Shorts)
+    if (showSettingsDialog) {
+        YouTubeSettingsDialog(
+            maxQualityHeight = state.localState.maxQualityHeight,
+            sponsorBlockEnabled = state.localState.sponsorBlockEnabled,
+            hideShorts = state.localState.hideShorts,
+            onSelectQuality = { controller.setMaxQualityHeight(it) },
+            onToggleSponsorBlock = { controller.toggleSponsorBlock() },
+            onToggleHideShorts = { controller.toggleHideShorts() },
+            onDismiss = { showSettingsDialog = false }
+        )
     }
 
     // Google OAuth 2.0 TV Device Flow Dialog
@@ -886,49 +998,64 @@ private fun YouTubeChannelCard(
     channel: YouTubeChannelItem,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    var isFocused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(EstuaryColors.Surface, shape)
-            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.02f)
+            .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
+            .zIndex(if (isFocused) 10f else 0f)
+            .graphicsLayer {
+                val s = if (isFocused) 1.045f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (isFocused) 14.dp.toPx() else 0f
+            }
+            .background(
+                if (isFocused) Color(0xFF154A73) else EstuaryColors.Surface.copy(alpha = 0.88f),
+                shape
+            )
+            .border(
+                width = if (isFocused) 3.dp else 1.dp,
+                color = if (isFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
+                shape = shape
+            )
             .clickable(onClick = onClick)
-            .padding(12.dp),
+            .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (channel.avatarUrl.isNotBlank()) {
             AsyncImage(
                 model = channel.avatarUrl,
                 contentDescription = channel.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(48.dp).clip(CircleShape)
+                modifier = Modifier.size(40.dp).clip(CircleShape)
             )
         } else {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(EstuaryColors.Accent.copy(alpha = 0.25f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Subscriptions, contentDescription = null, tint = EstuaryColors.AccentBright)
+                Icon(Icons.Default.Subscriptions, contentDescription = null, tint = EstuaryColors.AccentBright, modifier = Modifier.size(20.dp))
             }
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = channel.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = EstuaryColors.TextPrimary,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (isFocused) Color.White else EstuaryColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Otevřít videa kanálu",
+                text = "Otevřít kanál",
                 style = MaterialTheme.typography.labelSmall,
-                color = EstuaryColors.TextSecondary
+                color = if (isFocused) EstuaryColors.AccentBright else EstuaryColors.TextSecondary
             )
         }
     }
@@ -939,19 +1066,35 @@ private fun YouTubePlaylistCard(
     playlist: YouTubePlaylistItem,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    var isFocused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
     Column(
         modifier = Modifier
-            .width(210.dp)
-            .clip(shape)
-            .background(EstuaryColors.Surface, shape)
-            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.03f)
+            .width(178.dp)
+            .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
+            .zIndex(if (isFocused) 10f else 0f)
+            .graphicsLayer {
+                val s = if (isFocused) 1.055f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (isFocused) 14.dp.toPx() else 0f
+            }
+            .background(
+                if (isFocused) Color(0xFF154A73) else EstuaryColors.Surface.copy(alpha = 0.88f),
+                shape
+            )
             .clickable(onClick = onClick)
+            .border(
+                width = if (isFocused) 3.dp else 1.dp,
+                color = if (isFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
+                shape = shape
+            )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                 .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
@@ -963,19 +1106,19 @@ private fun YouTubePlaylistCard(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null, tint = EstuaryColors.AccentBright, modifier = Modifier.size(40.dp))
+                Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null, tint = EstuaryColors.AccentBright, modifier = Modifier.size(34.dp))
             }
             if (playlist.itemCount > 0) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(6.dp)
+                        .padding(5.dp)
                         .background(Color(0xCC000000), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
                     Text(
                         text = playlist.itemCount.toString(),
                         style = MaterialTheme.typography.labelSmall,
@@ -988,13 +1131,102 @@ private fun YouTubePlaylistCard(
         Text(
             text = playlist.title,
             style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = EstuaryColors.TextPrimary,
+            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (isFocused) Color.White else EstuaryColors.TextPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(10.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun YouTubeSettingsDialog(
+    maxQualityHeight: Int,
+    sponsorBlockEnabled: Boolean,
+    hideShorts: Boolean,
+    onSelectQuality: (Int) -> Unit,
+    onToggleSponsorBlock: () -> Unit,
+    onToggleHideShorts: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = EstuaryColors.SurfaceSolid,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Tune, contentDescription = null, tint = EstuaryColors.AccentBright)
+                Text(
+                    text = "Nastavení YouTube",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = EstuaryColors.TextPrimary
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Maximální kvalita přehrávání",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EstuaryColors.TextPrimary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(720, 1080, 1440, 2160).forEach { q ->
+                            EstuaryFilterChip(
+                                selected = maxQualityHeight == q,
+                                onClick = { onSelectQuality(q) },
+                                label = "${q}p"
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = EstuaryColors.BorderSubtle)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("SponsorBlock", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = EstuaryColors.TextPrimary)
+                        Text("Automaticky přeskakuje sponzorované pasáže", style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                    }
+                    EstuaryFilterChip(
+                        selected = sponsorBlockEnabled,
+                        onClick = onToggleSponsorBlock,
+                        label = if (sponsorBlockEnabled) "Zapnuto ✓" else "Vypnuto"
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Skrýt YouTube Shorts", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = EstuaryColors.TextPrimary)
+                        Text("Odfiltruje krátká vertikální videa", style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                    }
+                    EstuaryFilterChip(
+                        selected = hideShorts,
+                        onClick = onToggleHideShorts,
+                        label = if (hideShorts) "Skryté ✓" else "Zobrazené"
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            EstuaryActionButton(text = "Hotovo", isPrimary = true, onClick = onDismiss)
+        }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1304,19 +1536,35 @@ private fun YouTubeVideoCard(
     video: YouTubeVideoItem,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    var isFocused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(EstuaryColors.Surface, shape)
-            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.03f)
+            .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
+            .zIndex(if (isFocused) 10f else 0f)
+            .graphicsLayer {
+                val s = if (isFocused) 1.055f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (isFocused) 16.dp.toPx() else 0f
+            }
+            .background(
+                color = if (isFocused) Color(0xFF154A73) else EstuaryColors.Surface.copy(alpha = 0.88f),
+                shape = shape
+            )
             .clickable(onClick = onClick)
+            .border(
+                width = if (isFocused) 3.dp else 1.dp,
+                color = if (isFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
+                shape = shape
+            )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                 .background(Color.Black)
         ) {
             if (video.thumbnailUrl.isNotBlank()) {
@@ -1327,17 +1575,34 @@ private fun YouTubeVideoCard(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            if (isFocused) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(38.dp)
+                        .background(EstuaryColors.Accent.copy(alpha = 0.9f), CircleShape)
+                        .border(2.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
             val durationLabel = formatYouTubeDuration(video.durationSeconds, video.isLive)
             if (durationLabel.isNotBlank()) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(6.dp)
+                        .padding(5.dp)
                         .background(
                             if (video.isLive) Color(0xFFD32F2F) else Color(0xCC000000),
                             RoundedCornerShape(4.dp)
                         )
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
                 ) {
                     Text(
                         text = durationLabel,
@@ -1349,35 +1614,26 @@ private fun YouTubeVideoCard(
             }
         }
         Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = video.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = EstuaryColors.TextPrimary,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (isFocused) Color.White else EstuaryColors.TextPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (video.uploaderName.isNotBlank()) {
-                Text(
-                    text = video.uploaderName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = EstuaryColors.AccentBright,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
             val meta = listOf(
-                formatYouTubeViews(video.viewCount),
-                video.uploadDateText
+                video.uploaderName,
+                formatYouTubeViews(video.viewCount)
             ).filter { it.isNotBlank() }.joinToString(" • ")
             if (meta.isNotBlank()) {
                 Text(
                     text = meta,
                     style = MaterialTheme.typography.labelSmall,
-                    color = EstuaryColors.TextSecondary,
+                    color = if (isFocused) Color(0xFFCEE9FF) else EstuaryColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1608,14 +1864,32 @@ private fun YouTubeVideoDetailDialog(
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                    ) {
                         items(info.relatedVideos.take(10), key = { it.id }) { rel ->
+                            var relFocused by remember { mutableStateOf(false) }
+                            val relShape = RoundedCornerShape(8.dp)
                             Box(
                                 modifier = Modifier
-                                    .width(156.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(EstuaryColors.SurfaceElevated)
-                                    .estuaryFocusBorder(shape = RoundedCornerShape(8.dp))
+                                    .width(150.dp)
+                                    .onFocusChanged { relFocused = it.isFocused || it.hasFocus }
+                                    .zIndex(if (relFocused) 2f else 0f)
+                                    .graphicsLayer {
+                                        val s = if (relFocused) 1.05f else 1f
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                    .background(
+                                        if (relFocused) Color(0xFF154A73) else EstuaryColors.SurfaceElevated,
+                                        relShape
+                                    )
+                                    .border(
+                                        width = if (relFocused) 2.5.dp else 1.dp,
+                                        color = if (relFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
+                                        shape = relShape
+                                    )
                                     .clickable { onOpenRelated(rel) }
                                     .padding(6.dp)
                             ) {
