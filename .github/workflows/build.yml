@@ -38,7 +38,7 @@ jobs:
           fi
           echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platforms;android-37" || true
+          "$SDKMANAGER" "platforms;android-37.1" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

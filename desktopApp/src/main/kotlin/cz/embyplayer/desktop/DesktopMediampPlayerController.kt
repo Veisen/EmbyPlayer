@@ -27,9 +27,11 @@ import kotlinx.coroutines.withContext
 import org.openani.mediamp.MediaStatus
 import org.openani.mediamp.PlaybackEvent
 import org.openani.mediamp.mpv.MPVHandle
+import org.openani.mediamp.mpv.MPVLog
 import org.openani.mediamp.mpv.MpvMediampPlayer
 import org.openani.mediamp.source.UriMediaData
 import org.openani.mediamp.togglePlayWhenReady
+import kotlin.time.Duration.Companion.milliseconds
 
 class DesktopMediampPlayerController : PlayerController {
 
@@ -98,6 +100,12 @@ class DesktopMediampPlayerController : PlayerController {
     private fun ensureMpvPlayer(audioSettings: AudioPassthroughSettings): MpvMediampPlayer? {
         mpvPlayer?.let { return it }
         return runCatching {
+            MPVHandle.setLogHandler { msg ->
+                val p = msg.prefix.lowercase()
+                if (msg.level <= MPVLog.WARN || (msg.level <= MPVLog.INFO && (p.startsWith("ao") || p.startsWith("vo") || p.startsWith("mediamp")))) {
+                    System.err.println("[mpv:${msg.prefix}/${msg.level}] ${msg.line}")
+                }
+            }
             val spdif = buildSpdifList(audioSettings).joinToString(",")
             val created = MpvMediampPlayer(
                 context = Any(),
@@ -107,6 +115,11 @@ class DesktopMediampPlayerController : PlayerController {
                     handle.option("demuxer-max-bytes", "${256 * 1024 * 1024}")
                     handle.option("cache-secs", "120")
                     handle.option("sub-ass-override", "no")
+                    handle.option("audio-fallback-to-null", "yes")
+                    if (isWindows) {
+                        handle.option("ao", "wasapi,null")
+                        handle.option("audio-exclusive", "no")
+                    }
                     handle.option("audio-spdif", spdif)
                     handle.option("tone-mapping", "auto")
                     handle.option("alang", "ces,cze,cs,slk,slo,sk,eng,en")
@@ -230,7 +243,7 @@ class DesktopMediampPlayerController : PlayerController {
                         )
                     }
                 }
-                delay(500L)
+                delay(500.milliseconds)
             }
         }
     }
@@ -285,7 +298,7 @@ class DesktopMediampPlayerController : PlayerController {
                 fallbackController.stop()
             }
 
-            val spdifList = buildSpdifList(audioSettings)
+            val spdifList = if (resolved.isPassthroughEligible) buildSpdifList(audioSettings) else emptyList()
             val handle = handleOf(player)
             handle?.setPropertyString("audio-spdif", spdifList.joinToString(","))
             handle?.setPropertyDouble("speed", 1.0)
@@ -295,8 +308,6 @@ class DesktopMediampPlayerController : PlayerController {
             val passthroughLabel = when {
                 resolved.isPassthroughEligible && spdifList.isNotEmpty() ->
                     "libmpv Passthrough (${resolved.audioCodec?.uppercase() ?: "Bitstream"})"
-                spdifList.isNotEmpty() ->
-                    "libmpv PCM dekódování (FFmpeg)"
                 else ->
                     "libmpv Direct Play (FFmpeg)"
             }
@@ -338,6 +349,15 @@ class DesktopMediampPlayerController : PlayerController {
                             loadedHandle.command("sub-add", sub.url, "auto", title, sub.language ?: "")
                         }
                         applyInitialTracks(loadedHandle, resolved)
+                        val pauseFlag = loadedHandle.getPropertyBooleanOrNull("pause")
+                        val coreIdle = loadedHandle.getPropertyBooleanOrNull("core-idle")
+                        val aoName = loadedHandle.getPropertyString("current-ao")
+                        val voName = loadedHandle.getPropertyString("current-vo")
+                        val hwdec = loadedHandle.getPropertyString("hwdec-current")
+                        val posSec = loadedHandle.getPropertyDoubleOrNull("time-pos")
+                        System.err.println(
+                            "[mpv:diag] loaded pause=$pauseFlag coreIdle=$coreIdle ao=$aoName vo=$voName hwdec=$hwdec pos=$posSec spdif=${spdifList.joinToString(",")}"
+                        )
                     }
 
                     startTicker(player)

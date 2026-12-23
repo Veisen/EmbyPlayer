@@ -1,7 +1,7 @@
 [versions]
 agp = "9.5.3"
 kotlin = "2.5.0"
-composeMultiplatform = "1.12.0"
+composeMultiplatform = "1.13.0"
 composeIcons = "1.7.3"
 kotlinxCoroutines = "1.11.0"
 kotlinxSerialization = "1.13.0"
@@ -20,7 +20,7 @@ nextlibMedia3 = "1.11.1-0.19.0"
 tvMaterial = "1.1.0"
 carApp = "1.7.0"
 vlcj = "4.12.1"
-mediamp = "0.5.3"
+mediamp = "0.6.0"
 vosk = "0.3.45"
 zxing = "3.6.0"
 

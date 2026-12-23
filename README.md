@@ -4,8 +4,8 @@
 
 <p align="center">
   <img alt="Kotlin Multiplatform" src="https://img.shields.io/badge/Kotlin_Multiplatform-2.5.0-7F52FF?logo=kotlin&logoColor=white" />
-  <img alt="Compose Multiplatform" src="https://img.shields.io/badge/Compose_Multiplatform-1.12.0-12B5E5?logo=jetpackcompose&logoColor=white" />
-  <img alt="Android" src="https://img.shields.io/badge/Android-API_30%2B_(Target_37)-3DDC84?logo=android&logoColor=white" />
+  <img alt="Compose Multiplatform" src="https://img.shields.io/badge/Compose_Multiplatform-1.13.0-12B5E5?logo=jetpackcompose&logoColor=white" />
+  <img alt="Android" src="https://img.shields.io/badge/Android-API_30%2B_(Compile_37.1)-3DDC84?logo=android&logoColor=white" />
   <img alt="Desktop" src="https://img.shields.io/badge/Desktop-Windows_%7C_Linux_%7C_macOS-0B85C4" />
   <img alt="JDK 17" src="https://img.shields.io/badge/JDK-17-orange" />
 </p>
@@ -173,7 +173,7 @@ Aby nebylo nutné zdlouhavě opisovat adresy, token (a případně i nastavení 
 ### Požadavky
 
 - **JDK 17** (např. Eclipse Temurin 17)
-- **Android SDK** s platformou **`android-37`** (pro modul `:app` a Android část `:shared`)
+- **Android SDK** s platformou **`android-37.1`** (pro modul `:app` a Android část `:shared`)
 - *(Volitelně pro Desktop)* **VLC Media Player** (`libvlc`) a/nebo **mpv**
 - *(Volitelně pro nativní balíčky)*
   - Windows `.msi`: Gradle/jpackage využívá **WiX Toolset** (při prvním běhu na Windows jej Gradle/jpackage vyžaduje v systému)
@@ -328,11 +328,11 @@ EmbyPlayer/
 
 ### Použité klíčové knihovny
 
-- **Kotlin** `2.5.0`, **AGP** `9.5.3`, **Compose Multiplatform** `1.12.0`
+- **Kotlin** `2.5.0`, **AGP** `9.5.3`, **Compose Multiplatform** `1.13.0`
 - **Ktor** `3.6.2` (OkHttp na Androidu, CIO na Desktopu), **Coil 3** `3.3.0`
 - **kotlinx.coroutines** `1.11.0`, **kotlinx.serialization** `1.13.0`, **kotlinx.datetime** `0.8.0`
 - **AndroidX Media3** `1.11.1` + **nextlib-media3ext** `1.11.1-0.19.0`, **Car App** `1.7.0`, **TV Material** `1.1.0`, **DataStore** `1.3.0`
-- **MediaMP (`libmpv`)** `0.5.3`, **vlcj** `4.12.1` (fallback), **Vosk** `0.3.45`, **ZXing core** `3.6.0`
+- **MediaMP (`libmpv`)** `0.6.0`, **vlcj** `4.12.1` (fallback), **Vosk** `0.3.45`, **ZXing core** `3.6.0`
 
 ---
 

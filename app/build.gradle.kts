@@ -43,7 +43,9 @@ val hasReleaseSigning =
 android {
     namespace = "cz.embyplayer"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
