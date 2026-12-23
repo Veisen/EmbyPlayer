@@ -927,11 +927,23 @@ fun EmbyApp(
                                         onTestRemoteConnection = viewModel::testRemoteConnection,
                                         onApplyImportedAiConfig = viewModel::applyImportedAiConfig,
                                         onRequestParentalPin = viewModel::requestParentalPin,
+                                        isServerAdmin = uiState.isServerAdmin,
+                                        onOpenServerAdmin = viewModel::openServerAdmin,
                                         onRefreshCapabilities = viewModel.playerController::refreshAudioCapabilities,
                                         onClearCache = viewModel::clearLibraryCache,
                                         onLogout = viewModel::logout,
                                         onRegisterRecoverFocus = { screenRecoverFocus = it }
                                     )
+
+                                    is AppRoute.ServerAdmin -> {
+                                        val adminState by viewModel.serverAdmin.state.collectAsState()
+                                        ServerAdminScreen(
+                                            state = adminState,
+                                            controller = viewModel.serverAdmin,
+                                            onBack = { viewModel.navigateBack() },
+                                            onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -30,7 +30,8 @@ data class EmbyUser(
     @SerialName("Name") val name: String = "",
     @SerialName("HasPassword") val hasPassword: Boolean = true,
     @SerialName("PrimaryImageTag") val primaryImageTag: String? = null,
-    @SerialName("ServerId") val serverId: String? = null
+    @SerialName("ServerId") val serverId: String? = null,
+    @SerialName("Policy") val policy: EmbyUserPolicy? = null
 )
 
 @Serializable

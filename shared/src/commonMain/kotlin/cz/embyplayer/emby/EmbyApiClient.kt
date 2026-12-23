@@ -81,13 +81,13 @@ data class ResolvedPlayback(
 )
 
 class EmbyApiClient {
-    private val json = Json {
+    internal val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
         encodeDefaults = true
     }
 
-    private val client = HttpClient {
+    internal val client = HttpClient {
         install(ContentNegotiation) {
             json(this@EmbyApiClient.json)
         }
@@ -122,7 +122,7 @@ class EmbyApiClient {
         }
     }
 
-    private fun HttpRequestBuilder.applySessionHeaders(session: ServerSession) {
+    internal fun HttpRequestBuilder.applySessionHeaders(session: ServerSession) {
         header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
         if (session.shouldAttachRemoteToken()) {
             applyRemoteAuthHeaders(session.remoteAuthHeaderName, session.remoteAuthToken)

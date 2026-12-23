@@ -6,6 +6,7 @@ import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.emby.RemoteAuthHeaderStore
 import cz.embyplayer.emby.RemoteSubtitleInfo
 import cz.embyplayer.emby.discoverLocalEmbyServers
+import cz.embyplayer.emby.getUserById
 import cz.embyplayer.model.AiAssistantSettings
 import cz.embyplayer.model.AiProviderPreset
 import cz.embyplayer.model.AudioCodec
@@ -104,6 +105,7 @@ sealed interface AppRoute {
     data class Detail(val itemId: String) : AppRoute
     data object Search : AppRoute
     data object Settings : AppRoute
+    data object ServerAdmin : AppRoute
 }
 
 @Immutable
@@ -205,6 +207,7 @@ data class EmbyAppUiState(
     val infoModalEpisodes: List<EmbyItem> = emptyList(),
     val infoModalTracks: List<EmbyItem> = emptyList(),
     val isInfoModalLoading: Boolean = false,
+    val isServerAdmin: Boolean = false,
     val errorBanner: String? = null
 )
 
@@ -272,6 +275,14 @@ class EmbyAppViewModel(
 
     val playerState: StateFlow<PlayerUiState> = playerController.state
     val detectedAudioCapabilities: StateFlow<DetectedAudioCapabilities> = playerController.detectedCapabilities
+    val serverAdmin: ServerAdminController by lazy {
+        ServerAdminController(
+            apiClient = apiClient,
+            scope = scope,
+            sessionProvider = { _uiState.value.session },
+            onLibrariesChanged = { loadHome() }
+        )
+    }
 
     private var progressJob: Job? = null
     private var libraryLoadJob: Job? = null
@@ -1029,6 +1040,7 @@ class EmbyAppViewModel(
     private suspend fun activateSession(session: ServerSession) {
         RemoteAuthHeaderStore.updateForSession(session)
         storage.saveSession(session)
+        serverAdmin.reset()
         val updatedSaved = (listOf(session) + _uiState.value.savedSessions.filterNot { it.profileKey() == session.profileKey() })
             .take(6)
         storage.saveSavedSessions(updatedSaved)
@@ -1037,11 +1049,31 @@ class EmbyAppViewModel(
                 isLoggingIn = false,
                 session = session,
                 savedSessions = updatedSaved,
+                isServerAdmin = false,
                 currentRoute = AppRoute.Home,
                 backStack = emptyList()
             )
         }
+        refreshAdminStatus(session)
         loadHome()
+    }
+
+    private fun refreshAdminStatus(session: ServerSession) {
+        scope.launch {
+            val isAdmin = runCatching {
+                apiClient.getUserById(session, session.userId).policy?.isAdministrator == true
+            }.getOrDefault(false)
+            if (_uiState.value.session?.profileKey() == session.profileKey()) {
+                _uiState.update { it.copy(isServerAdmin = isAdmin) }
+            }
+        }
+    }
+
+    fun openServerAdmin() {
+        if (!_uiState.value.isServerAdmin) return
+        requestParentalPin("Zadej rodičovský PIN pro správu serveru") {
+            navigateTo(AppRoute.ServerAdmin)
+        }
     }
 
     fun logout() {
@@ -1051,6 +1083,7 @@ class EmbyAppViewModel(
                 RemoteAuthHeaderStore.clear()
                 storage.saveSession(null)
                 pendingDeepLink = null
+                serverAdmin.reset()
                 onLoggedOut?.invoke()
                 _uiState.update {
                     EmbyAppUiState(
@@ -1178,6 +1211,7 @@ class EmbyAppViewModel(
                     )
                 }
                 onHomeDataUpdated?.invoke(session, libs, sections)
+                refreshAdminStatus(session)
             }.onFailure { err ->
                 // Automatic LAN <-> Remote failover on connection failure (e.g., Wi-Fi -> mobile data)
                 val hasBoth = session.effectiveLocalUrl().isNotBlank() && session.hasRemoteServer()
@@ -1663,6 +1697,9 @@ class EmbyAppViewModel(
             is AppRoute.Settings -> {
                 playerController.refreshAudioCapabilities()
                 refreshCacheStats()
+            }
+            is AppRoute.ServerAdmin -> {
+                serverAdmin.refreshCurrentTab()
             }
         }
     }
@@ -3264,6 +3301,7 @@ class EmbyAppViewModel(
                     is AppRoute.Detail -> "Detail ${currentState.detailItem?.name ?: ""}"
                     is AppRoute.Search -> "Hledání"
                     is AppRoute.Settings -> "Nastavení"
+                    is AppRoute.ServerAdmin -> "Správa serveru"
                 },
                 focusedItemId = currentFocusedItem(currentState)?.id,
                 focusedItemName = currentFocusedItem(currentState)?.name,

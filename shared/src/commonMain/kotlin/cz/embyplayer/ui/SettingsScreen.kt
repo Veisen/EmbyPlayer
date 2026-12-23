@@ -142,6 +142,8 @@ fun SettingsScreen(
     onTestRemoteConnection: (remoteUrl: String, headerName: String, token: String) -> Unit = { _, _, _ -> },
     onApplyImportedAiConfig: (SharedConfigBundle) -> Unit = {},
     onRequestParentalPin: (title: String, onUnlocked: () -> Unit) -> Unit = { _, action -> action() },
+    isServerAdmin: Boolean = false,
+    onOpenServerAdmin: () -> Unit = {},
     onRefreshCapabilities: () -> Unit,
     onClearCache: () -> Unit,
     onLogout: () -> Unit,
@@ -167,6 +169,21 @@ fun SettingsScreen(
             fontWeight = FontWeight.Bold,
             color = EstuaryColors.TextPrimary
         )
+
+        if (isServerAdmin) {
+            SettingsCard(title = "Správa Emby serveru (Účet správce)") {
+                Text(
+                    text = "Aktivní relace, skenování a správa knihoven, plánované úlohy, uživatelé a oprávnění, konfigurace serveru/transkódování/sítě, logy, pluginy a API klíče.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EstuaryColors.TextSecondary
+                )
+                EstuaryActionButton(
+                    text = "Otevřít správu serveru",
+                    isPrimary = true,
+                    onClick = onOpenServerAdmin
+                )
+            }
+        }
 
         // Kodi-style Audio & AVR Passthrough section
         SettingsCard(title = "Zvuk a průchod na zesilovač (Passthrough)") {
@@ -1149,7 +1166,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsCard(
+internal fun SettingsCard(
     title: String,
     content: @Composable () -> Unit
 ) {
@@ -1171,7 +1188,7 @@ private fun SettingsCard(
 }
 
 @Composable
-private fun SettingsToggleRow(
+internal fun SettingsToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
