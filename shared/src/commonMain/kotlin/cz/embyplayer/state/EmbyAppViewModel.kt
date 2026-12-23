@@ -196,6 +196,7 @@ data class EmbyAppUiState(
     val isTestingAi: Boolean = false,
     val aiAssistantState: AiAssistantUiState = AiAssistantUiState(),
     val nextQueueItem: EmbyItem? = null,
+    val stillWatchingPrompt: StillWatchingPrompt? = null,
     val pendingStreamSelectionItem: EmbyItem? = null,
     val pendingResumeSelection: PendingResumeChoice? = null,
     val contextMenuItem: EmbyItem? = null,
@@ -231,6 +232,12 @@ data class AiAssistantUiState(
 data class PendingResumeChoice(
     val item: EmbyItem,
     val mediaSourceId: String? = null
+)
+
+data class StillWatchingPrompt(
+    val nextItem: EmbyItem,
+    val autoPlayedCount: Int,
+    val remainingSeconds: Int = 60
 )
 
 enum class DownloadToastKind { STARTED, COMPLETED, FAILED }
@@ -291,6 +298,8 @@ class EmbyAppViewModel(
     private val activeDownloadJobs = mutableMapOf<String, Job>()
     private var downloadToastJob: Job? = null
     private var downloadToastCounter: Long = 0L
+    private var autoPlayStreakCount: Int = 0
+    private var stillWatchingCountdownJob: Job? = null
     var playerBackIntercept: (() -> Boolean)? = null
     var customKeyboardBackIntercept: (() -> Boolean)? = null
 
@@ -456,9 +465,9 @@ class EmbyAppViewModel(
 
                     if (pState.completedNaturally &&
                         _uiState.value.playbackSettings.autoPlayNextEpisode &&
-                        _uiState.value.nextQueueItem != null
+                        (_uiState.value.nextQueueItem != null || _uiState.value.stillWatchingPrompt != null)
                     ) {
-                        playNextInQueue()
+                        playNextInQueue(isAutomatic = true)
                     } else {
                         loadHome()
                     }
@@ -2985,6 +2994,8 @@ class EmbyAppViewModel(
 
     fun stopPlayback() {
         playerBackIntercept = null
+        autoPlayStreakCount = 0
+        clearStillWatchingPrompt()
         playbackQueue = emptyList()
         _uiState.update { it.copy(nextQueueItem = null) }
         playerController.stop()
@@ -3773,6 +3784,8 @@ class EmbyAppViewModel(
     }
 
     private fun stopPlaybackFromVoice() {
+        autoPlayStreakCount = 0
+        clearStillWatchingPrompt()
         playbackQueue = emptyList()
         _uiState.update { it.copy(nextQueueItem = null) }
         playerController.stop()
@@ -3958,6 +3971,8 @@ class EmbyAppViewModel(
         val session = _uiState.value.session ?: return
         val state = _uiState.value
         lastAutoTranscodeItemId = null
+        autoPlayStreakCount = 0
+        clearStillWatchingPrompt()
         scope.launch {
             activeStopReportJob?.join()
             _uiState.update {
@@ -3981,7 +3996,7 @@ class EmbyAppViewModel(
 
                 when {
                     fullItem.type.equals("Series", ignoreCase = true) -> {
-                        val allEps = apiClient.getEpisodes(session, fullItem.id)
+                        val allEps = sortSeriesEpisodes(apiClient.getEpisodes(session, fullItem.id))
                         val firstIdx = allEps.indexOfFirst { !(it.userData?.played ?: false) }.takeIf { it >= 0 } ?: 0
                         itemToPlay = allEps.getOrNull(firstIdx) ?: fullItem
                         queueAfter = if (firstIdx + 1 < allEps.size) allEps.drop(firstIdx + 1) else emptyList()
@@ -3993,9 +4008,12 @@ class EmbyAppViewModel(
                     }
                     fullItem.type.equals("Episode", ignoreCase = true) -> {
                         itemToPlay = fullItem
-                        val eps = state.seasonEpisodes.ifEmpty { state.detailEpisodes }.ifEmpty {
-                            fullItem.seriesId?.let { runCatching { apiClient.getEpisodes(session, it) }.getOrNull() }.orEmpty()
-                        }
+                        val allSeriesEps = fullItem.seriesId
+                            ?.let { runCatching { apiClient.getEpisodes(session, it) }.getOrNull() }
+                            ?.takeIf { it.isNotEmpty() }
+                        val eps = sortSeriesEpisodes(
+                            allSeriesEps ?: state.seasonEpisodes.ifEmpty { state.detailEpisodes }
+                        )
                         val idx = eps.indexOfFirst { it.id == fullItem.id }
                         queueAfter = if (idx >= 0 && idx + 1 < eps.size) eps.drop(idx + 1) else emptyList()
                     }
@@ -4058,9 +4076,85 @@ class EmbyAppViewModel(
         }
     }
 
-    fun playNextInQueue() {
+    private fun sortSeriesEpisodes(episodes: List<EmbyItem>): List<EmbyItem> {
+        return episodes.sortedWith(
+            compareBy<EmbyItem>(
+                { it.parentIndexNumber ?: Int.MAX_VALUE },
+                { it.indexNumber ?: Int.MAX_VALUE },
+                { it.name }
+            )
+        )
+    }
+
+    private fun clearStillWatchingPrompt() {
+        stillWatchingCountdownJob?.cancel()
+        stillWatchingCountdownJob = null
+        _uiState.update {
+            if (it.stillWatchingPrompt != null) it.copy(stillWatchingPrompt = null) else it
+        }
+    }
+
+    private fun showStillWatchingPrompt(nextItem: EmbyItem, autoPlayedCount: Int) {
+        stillWatchingCountdownJob?.cancel()
+        playerController.pause()
+        val initialSeconds = 60
+        _uiState.update {
+            it.copy(
+                stillWatchingPrompt = StillWatchingPrompt(
+                    nextItem = nextItem,
+                    autoPlayedCount = autoPlayedCount,
+                    remainingSeconds = initialSeconds
+                )
+            )
+        }
+        stillWatchingCountdownJob = scope.launch {
+            for (sec in (initialSeconds - 1) downTo 0) {
+                delay(1000L)
+                val current = _uiState.value.stillWatchingPrompt ?: return@launch
+                if (current.nextItem.id != nextItem.id) return@launch
+                if (sec == 0) {
+                    stopPlayback()
+                    return@launch
+                }
+                _uiState.update {
+                    val p = it.stillWatchingPrompt
+                    if (p != null && p.nextItem.id == nextItem.id) {
+                        it.copy(stillWatchingPrompt = p.copy(remainingSeconds = sec))
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
+    }
+
+    fun confirmStillWatching() {
+        val next = _uiState.value.stillWatchingPrompt?.nextItem ?: return
+        autoPlayStreakCount = 0
+        clearStillWatchingPrompt()
+        playNextItemNow(next)
+    }
+
+    fun playNextInQueue(isAutomatic: Boolean = false) {
+        if (isAutomatic && _uiState.value.stillWatchingPrompt != null) return
         val next = playbackQueue.firstOrNull() ?: return
-        val remaining = playbackQueue.drop(1)
+        if (isAutomatic) {
+            val limit = _uiState.value.playbackSettings.stillWatchingEpisodeLimit
+            if (limit > 0 && autoPlayStreakCount + 1 >= limit) {
+                showStillWatchingPrompt(nextItem = next, autoPlayedCount = autoPlayStreakCount)
+                return
+            }
+            autoPlayStreakCount += 1
+        } else {
+            autoPlayStreakCount = 0
+            clearStillWatchingPrompt()
+        }
+        playNextItemNow(next)
+    }
+
+    private fun playNextItemNow(next: EmbyItem) {
+        val idx = playbackQueue.indexOfFirst { it.id == next.id }
+        val remaining = if (idx >= 0) playbackQueue.drop(idx + 1) else playbackQueue.drop(1)
         playbackQueue = remaining
         _uiState.update { it.copy(nextQueueItem = remaining.firstOrNull()) }
         val session = _uiState.value.session ?: return

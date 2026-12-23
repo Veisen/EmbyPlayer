@@ -122,6 +122,7 @@ fun EstuaryPlayerScreen(
     voiceSearchSupported: Boolean = false,
     autoPlayNextEpisode: Boolean = true,
     autoSkipIntro: Boolean = false,
+    suppressUpNext: Boolean = false,
     videoSurface: @Composable (Modifier) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -132,6 +133,7 @@ fun EstuaryPlayerScreen(
     onAdjustSubtitleDelay: (Long) -> Unit,
     onSetPlaybackSpeed: (Float) -> Unit = {},
     onPlayNext: () -> Unit,
+    onPlayNextAutomatic: () -> Unit = onPlayNext,
     onVoiceSearch: () -> Unit = {},
     onRegisterBackIntercept: (((() -> Boolean)?) -> Unit) = {},
     onRetry: (Boolean) -> Unit = {},
@@ -653,6 +655,7 @@ fun EstuaryPlayerScreen(
 
         // Up Next countdown card during credits / final 20 seconds
         val inUpNextWindow = nextQueueItem != null &&
+            !suppressUpNext &&
             creditsStartMs != null &&
             playerState.positionMs >= creditsStartMs &&
             playerState.positionMs < durationMs &&
@@ -668,7 +671,7 @@ fun EstuaryPlayerScreen(
         LaunchedEffect(inUpNextWindow, remainingSeconds, autoPlayNextEpisode, playerState.isPlaying, item?.id) {
             if (inUpNextWindow && autoPlayNextEpisode && playerState.isPlaying && remainingSeconds == 0L && item != null && upNextTriggeredForItemId != item.id) {
                 upNextTriggeredForItemId = item.id
-                onPlayNext()
+                onPlayNextAutomatic()
             }
         }
         AnimatedVisibility(

@@ -1435,3 +1435,89 @@ fun KodiAiAssistantDialog(
         }
     }
 }
+
+@Composable
+fun StillWatchingDialog(
+    nextItemName: String,
+    remainingSeconds: Int,
+    onContinue: () -> Unit,
+    onStop: () -> Unit
+) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(nextItemName) {
+        runCatching { firstFocus.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xC8020912))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Escape || ev.key == Key.Back)) {
+                    onStop()
+                    true
+                } else {
+                    false
+                }
+            }
+            .pointerInput(Unit) { detectTapGestures { /* keep explicit choice */ } },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = EstuaryColors.SidebarBackground,
+            shape = EstuaryShapes.Dialog,
+            shadowElevation = 20.dp,
+            border = BorderStroke(1.5.dp, EstuaryColors.AccentBright),
+            modifier = Modifier
+                .widthIn(min = 300.dp, max = 460.dp)
+                .fillMaxWidth(0.84f)
+                .focusGroup()
+                .focusProperties { onExit = { cancelFocusChange() } }
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Stále sleduješ?",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = "Další díl: $nextItemName",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = EstuaryColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Pokud nepotvrdíš, přehrávání se automaticky vypne za $remainingSeconds s.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EstuaryColors.TextSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    EstuaryActionButton(
+                        text = "Ano, pokračovat",
+                        isPrimary = true,
+                        onClick = onContinue,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(firstFocus),
+                        leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                    )
+                    EstuaryActionButton(
+                        text = "Zastavit",
+                        isPrimary = false,
+                        onClick = onStop,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+

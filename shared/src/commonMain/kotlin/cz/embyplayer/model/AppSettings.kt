@@ -99,6 +99,7 @@ data class PlaybackSettings(
     val preferHevcInTranscode: Boolean = true,
     val autoSwitchDisplayMode: Boolean = true,
     val autoPlayNextEpisode: Boolean = true,
+    val stillWatchingEpisodeLimit: Int = 3, // 0 = Vypnuto, jinak počet po sobě jdoucích auto-přehrání před potvrzením
     val autoSkipIntro: Boolean = false,
     val subtitleFontScale: Float = 1.0f,
     val subtitleBackgroundOpacity: Float = 0.55f,

@@ -336,12 +336,47 @@ fun SettingsScreen(
 
                 SettingsToggleRow(
                     title = "Automaticky přehrát další díl seriálu",
-                    subtitle = "Před koncem epizody zobrazí odpočet a spustí následující díl ze sezóny",
+                    subtitle = "Před koncem epizody zobrazí odpočet a spustí následující díl (i přes konec série)",
                     checked = playbackSettings.autoPlayNextEpisode,
                     onCheckedChange = {
                         onUpdatePlaybackSettings(playbackSettings.copy(autoPlayNextEpisode = it))
                     }
                 )
+
+                if (playbackSettings.autoPlayNextEpisode) {
+                    Text(
+                        text = "Kontrola „Stále sleduješ?“ (ochrana před usnutím)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EstuaryColors.TextPrimary
+                    )
+                    Text(
+                        text = "Po zvoleném počtu automatických přechodů bez potvrzení se přehrávání pozastaví (jinak se po 60 s vypne).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EstuaryColors.TextSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            0 to "Vypnuto",
+                            2 to "2. díl",
+                            3 to "3. díl",
+                            4 to "4. díl",
+                            5 to "5. díl",
+                            6 to "6. díl"
+                        ).forEach { (limit, label) ->
+                            EstuaryFilterChip(
+                                selected = playbackSettings.stillWatchingEpisodeLimit == limit,
+                                onClick = {
+                                    onUpdatePlaybackSettings(playbackSettings.copy(stillWatchingEpisodeLimit = limit))
+                                },
+                                label = label
+                            )
+                        }
+                    }
+                }
 
                 SettingsToggleRow(
                     title = "Automaticky přeskakovat znělku (Intro)",

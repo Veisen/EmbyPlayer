@@ -193,7 +193,8 @@ fun EmbyApp(
         uiState.pendingResumeSelection != null ||
         uiState.contextMenuItem != null ||
         uiState.infoModalItem != null ||
-        uiState.pendingPinPromptTitle != null
+        uiState.pendingPinPromptTitle != null ||
+        uiState.stillWatchingPrompt != null
 
     var wasOverlayActive by remember { mutableStateOf(false) }
     LaunchedEffect(uiState.session?.userId, uiState.currentRoute, hasAnyModal, playerState.isActive) {
@@ -1252,6 +1253,7 @@ fun EmbyApp(
                     voiceSearchSupported = uiState.voiceSearchSupported,
                     autoPlayNextEpisode = uiState.playbackSettings.autoPlayNextEpisode,
                     autoSkipIntro = uiState.playbackSettings.autoSkipIntro,
+                    suppressUpNext = uiState.stillWatchingPrompt != null,
                     videoSurface = videoSurface,
                     onTogglePlayPause = viewModel.playerController::togglePlayPause,
                     onSeekTo = viewModel.playerController::seekTo,
@@ -1261,12 +1263,22 @@ fun EmbyApp(
                     onAdjustAudioDelay = viewModel.playerController::adjustAudioDelay,
                     onAdjustSubtitleDelay = viewModel.playerController::adjustSubtitleDelay,
                     onSetPlaybackSpeed = viewModel.playerController::setPlaybackSpeed,
-                    onPlayNext = viewModel::playNextInQueue,
+                    onPlayNext = { viewModel.playNextInQueue(isAutomatic = false) },
+                    onPlayNextAutomatic = { viewModel.playNextInQueue(isAutomatic = true) },
                     onVoiceSearch = viewModel::startVoiceSearch,
                     onRegisterBackIntercept = { handler -> viewModel.playerBackIntercept = handler },
                     onRetry = viewModel::retryCurrentPlayback,
                     onStop = { viewModel.stopPlayback() },
                     onClose = { viewModel.stopPlayback() }
+                )
+            }
+
+            uiState.stillWatchingPrompt?.let { prompt ->
+                StillWatchingDialog(
+                    nextItemName = prompt.nextItem.name,
+                    remainingSeconds = prompt.remainingSeconds,
+                    onContinue = viewModel::confirmStillWatching,
+                    onStop = viewModel::stopPlayback
                 )
             }
 
