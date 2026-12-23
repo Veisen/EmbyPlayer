@@ -34,9 +34,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subscriptions
@@ -74,6 +78,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,6 +94,7 @@ import cz.embyplayer.youtube.YouTubeComment
 import cz.embyplayer.youtube.YouTubeController
 import cz.embyplayer.youtube.YouTubeDeviceCodeInfo
 import cz.embyplayer.youtube.YouTubeDislikeInfo
+import cz.embyplayer.youtube.YouTubeLanSetupHandle
 import cz.embyplayer.youtube.YouTubePlaylistItem
 import cz.embyplayer.youtube.YouTubeQualityOption
 import cz.embyplayer.youtube.YouTubeSponsorSegment
@@ -95,9 +103,12 @@ import cz.embyplayer.youtube.YouTubeTab
 import cz.embyplayer.youtube.YouTubeTrendingCategory
 import cz.embyplayer.youtube.YouTubeUiState
 import cz.embyplayer.youtube.YouTubeVideoItem
+import cz.embyplayer.youtube.canPickOAuthJsonFile
 import cz.embyplayer.youtube.formatYouTubeCount
 import cz.embyplayer.youtube.formatYouTubeDuration
 import cz.embyplayer.youtube.formatYouTubeViews
+import cz.embyplayer.youtube.pickOAuthJsonFile
+import cz.embyplayer.youtube.startYouTubeOAuthLanServer
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1289,6 +1300,29 @@ private fun YouTubeGoogleAuthDialog(
     var clientId by remember(auth.clientId) { mutableStateOf(auth.clientId) }
     var clientSecret by remember(auth.clientSecret) { mutableStateOf(auth.clientSecret) }
     var showSecret by remember { mutableStateOf(false) }
+    var localHint by remember { mutableStateOf<String?>(null) }
+    var localError by remember { mutableStateOf<String?>(null) }
+    var codeCopied by remember(deviceCodeInfo?.userCode) { mutableStateOf(false) }
+    var lanHandle by remember { mutableStateOf<YouTubeLanSetupHandle?>(null) }
+
+    val uriHandler = LocalUriHandler.current
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+    val supportsJsonPicker = remember { canPickOAuthJsonFile() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            lanHandle?.stop()
+            lanHandle = null
+        }
+    }
+
+    LaunchedEffect(deviceCodeInfo, auth.isSignedIn) {
+        if (deviceCodeInfo != null || auth.isSignedIn) {
+            lanHandle?.stop()
+            lanHandle = null
+        }
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = EstuaryColors.AccentBright,
@@ -1355,6 +1389,30 @@ private fun YouTubeGoogleAuthDialog(
                                 letterSpacing = 4.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = EstuaryColors.TextPrimary
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            EstuaryActionButton(
+                                text = if (codeCopied) "Zkopírováno ✓" else "Zkopírovat kód",
+                                isPrimary = false,
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(deviceCodeInfo.userCode))
+                                    codeCopied = true
+                                },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
+                            )
+                            EstuaryActionButton(
+                                text = "Otevřít prohlížeč",
+                                isPrimary = true,
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(deviceCodeInfo.userCode))
+                                    codeCopied = true
+                                    runCatching { uriHandler.openUri(deviceCodeInfo.verificationUrl) }
+                                },
+                                leadingIcon = { Icon(Icons.Default.OpenInBrowser, contentDescription = null) }
                             )
                         }
                         QrCodeImage(
@@ -1445,36 +1503,146 @@ private fun YouTubeGoogleAuthDialog(
                         }
                     }
                     else -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(EstuaryColors.SurfaceElevated)
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        // Quick import / mobile QR helper buttons
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "Nastavení vlastního OAuth klienta (zdarma, 1×):",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = EstuaryColors.TextPrimary
+                            EstuaryActionButton(
+                                text = if (lanHandle != null) "Skrýt QR" else "Poslat z mobilu (QR)",
+                                isPrimary = lanHandle == null,
+                                onClick = {
+                                    localError = null
+                                    localHint = null
+                                    val existing = lanHandle
+                                    if (existing != null) {
+                                        existing.stop()
+                                        lanHandle = null
+                                    } else {
+                                        val started = startYouTubeOAuthLanServer { rxId, rxSecret ->
+                                            lanHandle = null
+                                            clientId = rxId
+                                            clientSecret = rxSecret
+                                            localError = null
+                                            localHint = "Údaje přijaty z mobilu – generuji přihlašovací kód…"
+                                            onStartLogin(rxId, rxSecret)
+                                        }
+                                        if (started != null) {
+                                            lanHandle = started
+                                        } else {
+                                            localError = "Nepodařilo se spustit lokální server na domácí síti."
+                                        }
+                                    }
+                                },
+                                leadingIcon = { Icon(Icons.Default.QrCode2, contentDescription = null) }
                             )
-                            Text(
-                                text = "1. Na console.cloud.google.com zapni „YouTube Data API v3“.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EstuaryColors.TextSecondary
-                            )
-                            Text(
-                                text = "2. Vytvoř OAuth 2.0 Client ID typu „TVs and Limited Input devices“.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EstuaryColors.TextSecondary
-                            )
-                            Text(
-                                text = "3. Údaje vlož níže (ukládají se pouze lokálně do tohoto zařízení).",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EstuaryColors.TextSecondary
+                            if (supportsJsonPicker) {
+                                EstuaryActionButton(
+                                    text = "Načíst JSON",
+                                    isPrimary = false,
+                                    onClick = {
+                                        localError = null
+                                        localHint = null
+                                        pickOAuthJsonFile(
+                                            onResult = { rxId, rxSecret ->
+                                                clientId = rxId
+                                                clientSecret = rxSecret
+                                                localHint = "JSON načten – generuji přihlašovací kód…"
+                                                onStartLogin(rxId, rxSecret)
+                                            },
+                                            onError = { err -> localError = err }
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.FileUpload, contentDescription = null) }
+                                )
+                            }
+                            EstuaryActionButton(
+                                text = "Cloud Console",
+                                isPrimary = false,
+                                onClick = {
+                                    runCatching { uriHandler.openUri("https://console.cloud.google.com/apis/credentials") }
+                                },
+                                leadingIcon = { Icon(Icons.Default.OpenInBrowser, contentDescription = null) }
                             )
                         }
+
+                        lanHandle?.let { handle ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(EstuaryColors.SurfaceElevated)
+                                    .padding(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Naskenuj mobilem (na stejné Wi-Fi) – můžeš rovnou nahrát soubor client_secret.json nebo vložit údaje:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EstuaryColors.TextPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+                                QrCodeImage(
+                                    content = handle.url,
+                                    size = 160.dp
+                                )
+                                Text(
+                                    text = handle.url,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EstuaryColors.AccentBright,
+                                    textAlign = TextAlign.Center
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = EstuaryColors.AccentBright
+                                    )
+                                    Text(
+                                        text = "Čekám na odeslání z mobilu…",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EstuaryColors.TextSecondary
+                                    )
+                                }
+                            }
+                        }
+
+                        if (lanHandle == null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(EstuaryColors.SurfaceElevated)
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "Jednorázové nastavení (zdarma, oficiální Google API):",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EstuaryColors.TextPrimary
+                                )
+                                Text(
+                                    text = "1. V Google Cloud Console zapni „YouTube Data API v3“.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EstuaryColors.TextSecondary
+                                )
+                                Text(
+                                    text = "2. Vytvoř OAuth 2.0 klienta typu „TVs and Limited Input devices“ a stáhni JSON.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EstuaryColors.TextSecondary
+                                )
+                                Text(
+                                    text = "3. Nahraj JSON výše, pošli z mobilu přes QR, nebo vlož údaje ručně níže.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EstuaryColors.TextSecondary
+                                )
+                            }
+                        }
+
                         EstuaryTextInput(
                             value = clientId,
                             onValueChange = { clientId = it },
@@ -1508,6 +1676,20 @@ private fun YouTubeGoogleAuthDialog(
                             style = MaterialTheme.typography.labelSmall,
                             color = EstuaryColors.TextSecondary
                         )
+                        if (!localHint.isNullOrBlank()) {
+                            Text(
+                                text = localHint.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EstuaryColors.Success
+                            )
+                        }
+                        if (!localError.isNullOrBlank()) {
+                            Text(
+                                text = localError.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EstuaryColors.Error
+                            )
+                        }
                         if (isLoading) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
