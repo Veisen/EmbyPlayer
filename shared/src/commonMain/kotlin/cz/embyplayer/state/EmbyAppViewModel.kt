@@ -37,6 +37,8 @@ import cz.embyplayer.storage.NoOpOfflineDownloadStorage
 import cz.embyplayer.storage.OfflineDownloadItem
 import cz.embyplayer.storage.OfflineDownloadStorage
 import cz.embyplayer.storage.PreferencesStorage
+import cz.embyplayer.system.SystemControls
+import cz.embyplayer.system.UnsupportedSystemControls
 import cz.embyplayer.voice.AiAssistantClient
 import cz.embyplayer.voice.AiChatTurn
 import cz.embyplayer.voice.AiDecisionDto
@@ -106,6 +108,7 @@ sealed interface AppRoute {
     data object Search : AppRoute
     data object Settings : AppRoute
     data object ServerAdmin : AppRoute
+    data object SystemControls : AppRoute
 }
 
 @Immutable
@@ -261,7 +264,8 @@ class EmbyAppViewModel(
     val platformKind: PlatformKind,
     private val cacheStorage: LibraryCacheStorage = NoOpLibraryCacheStorage,
     private val voiceSearchController: VoiceSearchController = UnsupportedVoiceSearchController,
-    private val downloadStorage: OfflineDownloadStorage = NoOpOfflineDownloadStorage
+    private val downloadStorage: OfflineDownloadStorage = NoOpOfflineDownloadStorage,
+    val systemControls: SystemControls = UnsupportedSystemControls
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -1700,6 +1704,9 @@ class EmbyAppViewModel(
             }
             is AppRoute.ServerAdmin -> {
                 serverAdmin.refreshCurrentTab()
+            }
+            is AppRoute.SystemControls -> {
+                systemControls.refreshAll()
             }
         }
     }
@@ -3302,6 +3309,7 @@ class EmbyAppViewModel(
                     is AppRoute.Search -> "Hledání"
                     is AppRoute.Settings -> "Nastavení"
                     is AppRoute.ServerAdmin -> "Správa serveru"
+                    is AppRoute.SystemControls -> "Nastavení systému (Linux/RPi)"
                 },
                 focusedItemId = currentFocusedItem(currentState)?.id,
                 focusedItemName = currentFocusedItem(currentState)?.name,

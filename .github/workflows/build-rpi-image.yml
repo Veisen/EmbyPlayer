@@ -1,0 +1,83 @@
+name: Build Raspberry Pi Kiosk Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      raspios_url:
+        description: 'URL obrazu Raspberry Pi OS Lite (64-bit) .img.xz'
+        required: false
+        default: 'https://downloads.raspberrypi.com/raspios_lite_arm64_latest'
+  push:
+    tags:
+      - 'rpi-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-rpi-image:
+    name: RPi 4/5 Kiosk Image (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (ARM64)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install host packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            curl \
+            xz-utils \
+            parted \
+            dosfstools \
+            e2fsprogs \
+            binutils \
+            fakeroot \
+            libfreetype6 \
+            libfontconfig1 \
+            libxi6 \
+            libxrender1 \
+            libxtst6 \
+            libasound2t64
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build EmbyPlayer Linux ARM64 distributable
+        run: |
+          chmod +x gradlew
+          ./gradlew :desktopApp:createDistributable --no-daemon --stacktrace
+
+      - name: Verify distributable output
+        run: |
+          ls -la desktopApp/build/compose/binaries/main/app/EmbyPlayer
+          ls -la desktopApp/build/compose/binaries/main/app/EmbyPlayer/bin
+
+      - name: Build Raspberry Pi OS Lite kiosk image (.img.xz)
+        env:
+          RASPIOS_IMAGE_URL: ${{ github.event.inputs.raspios_url || 'https://downloads.raspberrypi.com/raspios_lite_arm64_latest' }}
+        run: |
+          chmod +x rpi/build-image.sh rpi/install-on-rpi.sh rpi/embyplayer-kiosk.sh rpi/embyplayer-cec.py
+          sudo -E bash rpi/build-image.sh \
+            desktopApp/build/compose/binaries/main/app/EmbyPlayer \
+            EmbyPlayer-RPi-arm64.img.xz
+
+      - name: Upload RPi image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EmbyPlayer-RPi-arm64-img
+          path: EmbyPlayer-RPi-arm64.img.xz
+          if-no-files-found: error
+          retention-days: 14

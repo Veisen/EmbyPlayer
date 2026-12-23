@@ -1,0 +1,13 @@
+menu "EmbyPlayer Kiosk"
+
+config BR2_PACKAGE_EMBYPLAYER_KIOSK
+	bool "EmbyPlayer kiosk scripts and HDMI-CEC bridge"
+	depends on BR2_PACKAGE_LIBCEC
+	depends on BR2_PACKAGE_CAGE
+	depends on BR2_PACKAGE_NETWORK_MANAGER
+	help
+	  Installs EmbyPlayer kiosk launch script, uinput HDMI-CEC bridge
+	  and sudoers/polkit rules. The JVM/Compose distributable itself
+	  must be placed into /opt/embyplayer (see buildroot/README.md).
+
+endmenu

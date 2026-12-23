@@ -144,6 +144,8 @@ fun SettingsScreen(
     onRequestParentalPin: (title: String, onUnlocked: () -> Unit) -> Unit = { _, action -> action() },
     isServerAdmin: Boolean = false,
     onOpenServerAdmin: () -> Unit = {},
+    isSystemControlsSupported: Boolean = false,
+    onOpenSystemControls: () -> Unit = {},
     onRefreshCapabilities: () -> Unit,
     onClearCache: () -> Unit,
     onLogout: () -> Unit,
@@ -169,6 +171,21 @@ fun SettingsScreen(
             fontWeight = FontWeight.Bold,
             color = EstuaryColors.TextPrimary
         )
+
+        if (isSystemControlsSupported) {
+            SettingsCard(title = "Systém (Raspberry Pi / Linux)") {
+                Text(
+                    text = "Rozlišení a obnovovací frekvence displeje, Wi-Fi, zvukový výstup, Bluetooth, HDMI-CEC, SSH, časové pásmo a napájení zařízení.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EstuaryColors.TextSecondary
+                )
+                EstuaryActionButton(
+                    text = "Otevřít nastavení systému",
+                    isPrimary = true,
+                    onClick = onOpenSystemControls
+                )
+            }
+        }
 
         if (isServerAdmin) {
             SettingsCard(title = "Správa Emby serveru (Účet správce)") {

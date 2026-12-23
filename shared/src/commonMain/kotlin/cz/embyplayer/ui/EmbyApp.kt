@@ -929,6 +929,8 @@ fun EmbyApp(
                                         onRequestParentalPin = viewModel::requestParentalPin,
                                         isServerAdmin = uiState.isServerAdmin,
                                         onOpenServerAdmin = viewModel::openServerAdmin,
+                                        isSystemControlsSupported = viewModel.systemControls.isSupported,
+                                        onOpenSystemControls = { viewModel.navigateTo(AppRoute.SystemControls) },
                                         onRefreshCapabilities = viewModel.playerController::refreshAudioCapabilities,
                                         onClearCache = viewModel::clearLibraryCache,
                                         onLogout = viewModel::logout,
@@ -940,6 +942,16 @@ fun EmbyApp(
                                         ServerAdminScreen(
                                             state = adminState,
                                             controller = viewModel.serverAdmin,
+                                            onBack = { viewModel.navigateBack() },
+                                            onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                        )
+                                    }
+
+                                    is AppRoute.SystemControls -> {
+                                        val sysState by viewModel.systemControls.state.collectAsState()
+                                        SystemControlsScreen(
+                                            state = sysState,
+                                            controller = viewModel.systemControls,
                                             onBack = { viewModel.navigateBack() },
                                             onRegisterRecoverFocus = { screenRecoverFocus = it }
                                         )

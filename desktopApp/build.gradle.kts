@@ -40,7 +40,7 @@ dependencies {
             else runtimeOnly(libs.mediamp.mpv.runtime.macos.x64)
         }
         hostOs.contains("linux") -> {
-            runtimeOnly(libs.mediamp.mpv.runtime.linux.x64)
+            if (!isArm64) runtimeOnly(libs.mediamp.mpv.runtime.linux.x64)
         }
     }
     implementation(libs.vosk)

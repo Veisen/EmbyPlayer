@@ -1,0 +1,21 @@
+# --- EmbyPlayer Kiosk (Raspberry Pi 4 / 5) ---
+# Přidejte do /boot/firmware/config.txt (nebo /boot/config.txt na starších systémech)
+
+# KMS/DRM akcelerovaný video driver (vyžadováno pro cage/Wayland a HW dekódování)
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+
+# Povolit 4K60 na Raspberry Pi 4 (HDMI 0)
+hdmi_enable_4kp60=1
+
+# Zvuk přes HDMI / jack
+dtparam=audio=on
+
+# Vypnout overscan (černé okraje na TV)
+disable_overscan=1
+
+# Rychlejší start bez duhového splash screenu
+disable_splash=1
+
+# Pro RPi 4 2GB+: doporučený větší CMA pro 4K HEVC dekódování (pokud není v cmdline)
+# dtoverlay=vc4-kms-v3d,cma-512

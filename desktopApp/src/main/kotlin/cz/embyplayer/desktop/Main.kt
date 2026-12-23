@@ -54,6 +54,7 @@ fun main() = application {
     val playerController = remember { DesktopMediampPlayerController() }
     val voiceSearchController = remember { DesktopVoiceSearchController() }
     val downloadStorage = remember { DesktopOfflineDownloadStorage() }
+    val systemControls = remember { LinuxSystemControls() }
     val viewModel = EmbyAppViewModel(
         apiClient = EmbyApiClient(),
         storage = prefsStorage,
@@ -61,7 +62,8 @@ fun main() = application {
         platformKind = PlatformKind.DESKTOP,
         cacheStorage = DesktopLibraryCacheStorage(),
         voiceSearchController = voiceSearchController,
-        downloadStorage = downloadStorage
+        downloadStorage = downloadStorage,
+        systemControls = systemControls
     )
     var isFullscreen by remember { mutableStateOf(initialFullscreen) }
     var awtWindow by remember { mutableStateOf<AwtWindow?>(null) }
