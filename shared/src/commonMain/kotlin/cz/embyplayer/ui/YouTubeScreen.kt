@@ -99,6 +99,7 @@ fun YouTubeScreen(
     state: YouTubeUiState,
     controller: YouTubeController,
     voiceSearchSupported: Boolean = false,
+    isVoiceListening: Boolean = false,
     onVoiceSearch: (() -> Unit)? = null,
     onExitLeftToSidebar: () -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
@@ -354,9 +355,20 @@ fun YouTubeScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .estuaryFocusBorder(shape = EstuaryShapes.Button)
-                            .background(EstuaryColors.SurfaceElevated, EstuaryShapes.Button)
+                            .background(
+                                if (isVoiceListening) EstuaryColors.Accent else EstuaryColors.SurfaceElevated,
+                                EstuaryShapes.Button
+                            )
                     ) {
-                        Icon(Icons.Default.Mic, contentDescription = "Hlasem", tint = EstuaryColors.AccentBright)
+                        if (isVoiceListening) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                        } else {
+                            Icon(Icons.Default.Mic, contentDescription = "Hlasem", tint = EstuaryColors.AccentBright)
+                        }
                     }
                 }
             }

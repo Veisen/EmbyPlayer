@@ -1218,7 +1218,8 @@ fun EmbyApp(
                                             state = ytState,
                                             controller = viewModel.youTubeController,
                                             voiceSearchSupported = uiState.voiceSearchSupported,
-                                            onVoiceSearch = viewModel::startVoiceSearch,
+                                            isVoiceListening = uiState.isVoiceListening,
+                                            onVoiceSearch = viewModel::startYouTubeVoiceSearch,
                                             onExitLeftToSidebar = { focusActiveSidebar() },
                                             onRegisterRecoverFocus = { screenRecoverFocus = it }
                                         )

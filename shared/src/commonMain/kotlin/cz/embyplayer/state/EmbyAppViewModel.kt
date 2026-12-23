@@ -3144,6 +3144,14 @@ class EmbyAppViewModel(
     }
 
     fun startVoiceSearch() {
+        startVoiceSearchInternal(directYouTubeSearch = false)
+    }
+
+    fun startYouTubeVoiceSearch() {
+        startVoiceSearchInternal(directYouTubeSearch = true)
+    }
+
+    private fun startVoiceSearchInternal(directYouTubeSearch: Boolean) {
         if (!voiceSearchController.isSupported) {
             _uiState.update { it.copy(errorBanner = "Hlasové vyhledávání není na tomto zařízení dostupné.") }
             return
@@ -3158,7 +3166,13 @@ class EmbyAppViewModel(
         voiceSearchController.startVoiceSearch(
             onResult = { spokenText ->
                 _uiState.update { it.copy(isVoiceListening = false, voiceStatusMessage = null) }
-                if (_uiState.value.aiAssistantState.isOpen) {
+                if (directYouTubeSearch) {
+                    val query = stripYouTubeVoicePrefix(spokenText)
+                    if (query.isNotBlank()) {
+                        youTubeController.search(query)
+                        showVoiceNotice("YouTube: „$query“")
+                    }
+                } else if (_uiState.value.aiAssistantState.isOpen) {
                     val norm = VoiceCommandProcessor.normalizeCzech(spokenText)
                     if (norm in setOf("zavrit", "zpet", "konec")) {
                         dismissAiAssistantDialog()
@@ -3179,6 +3193,27 @@ class EmbyAppViewModel(
                 }
             }
         )
+    }
+
+    private fun stripYouTubeVoicePrefix(raw: String): String {
+        val trimmed = raw.trim().trimEnd('.', '!', '?')
+        val lower = VoiceCommandProcessor.normalizeCzech(trimmed)
+        val prefixes = listOf(
+            "vyhledej na youtube ",
+            "najdi na youtube ",
+            "hledej na youtube ",
+            "pust na youtube ",
+            "na youtube ",
+            "vyhledej ",
+            "najdi ",
+            "hledej "
+        )
+        for (prefix in prefixes) {
+            if (lower.startsWith(prefix) && trimmed.length > prefix.length) {
+                return trimmed.substring(prefix.length).trim()
+            }
+        }
+        return trimmed
     }
 
     private fun showVoiceNotice(message: String) {
@@ -3978,12 +4013,17 @@ class EmbyAppViewModel(
             }
 
             is VoiceAction.SearchQuery -> {
-                if (isPlayerActive) stopPlayback()
-                if (_uiState.value.currentRoute !is AppRoute.Search) {
-                    navigateTo(AppRoute.Search)
+                if (!isPlayerActive && _uiState.value.currentRoute is AppRoute.YouTube) {
+                    youTubeController.search(action.query)
+                    showVoiceNotice("YouTube: „${action.query}“")
+                } else {
+                    if (isPlayerActive) stopPlayback()
+                    if (_uiState.value.currentRoute !is AppRoute.Search) {
+                        navigateTo(AppRoute.Search)
+                    }
+                    search(action.query)
+                    showVoiceNotice("Hledám: „${action.query}“")
                 }
-                search(action.query)
-                showVoiceNotice("Hledám: „${action.query}“")
             }
         }
     }
