@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ServerSession
 
@@ -66,6 +67,8 @@ fun SearchScreen(
     onExitLeftToSidebar: () -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
+    val s = LocalAppStrings.current.search
+    val c = LocalAppStrings.current.common
     val focusManager = LocalFocusManager.current
     val searchFieldFocus = remember { FocusRequester() }
     var textState by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
@@ -102,9 +105,9 @@ fun SearchScreen(
                         onQueryChange(newVal)
                     }
                 },
-                label = "Hledat filmy, seriály, epizody nebo hudbu…",
-                placeholder = "Zadej název...",
-                confirmLabel = "Hledat",
+                label = s.inputLabel,
+                placeholder = s.inputPlaceholder,
+                confirmLabel = c.search,
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = EstuaryColors.AccentBright) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onQueryChange(query) }),
@@ -122,14 +125,14 @@ fun SearchScreen(
 
             if (voiceSearchSupported) {
                 EstuaryActionButton(
-                    text = if (isVoiceListening) "Poslouchám..." else "Hlasem",
+                    text = if (isVoiceListening) s.listening else s.voiceButton,
                     isPrimary = true,
                     onClick = onStartVoiceSearch,
                     leadingIcon = {
                         if (isVoiceListening) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
                         } else {
-                            Icon(Icons.Default.Mic, contentDescription = "Hlasové vyhledávání")
+                            Icon(Icons.Default.Mic, contentDescription = s.voiceContentDesc)
                         }
                     }
                 )
@@ -151,17 +154,13 @@ fun SearchScreen(
         } else if (query.trim().length < 2) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (voiceSearchSupported) {
-                        "Zadej alespoň 2 znaky nebo stiskni tlačítko „Hlasem“."
-                    } else {
-                        "Zadej alespoň 2 znaky pro vyhledávání na Emby serveru."
-                    },
+                    text = if (voiceSearchSupported) s.hintWithVoice else s.hintWithoutVoice,
                     color = EstuaryColors.TextSecondary
                 )
             }
         } else if (results.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Nic nenalezeno pro „$query“.", color = EstuaryColors.TextSecondary)
+                Text(s.noResults(query), color = EstuaryColors.TextSecondary)
             }
         } else {
             val resultsGridState = rememberLazyGridState()

@@ -1,5 +1,6 @@
 package cz.embyplayer.system
 
+import cz.embyplayer.i18n.AppStringsRegistry
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -85,33 +86,22 @@ actual object AppUpdateInstaller {
     }
 
     actual fun getSupport(info: AppUpdateInfo): UpdateInstallSupport {
+        val u = AppStringsRegistry.current.update
         val platform = detectPlatform()
         val asset = selectAsset(info, platform)
         return when (platform) {
             DesktopPlatform.WINDOWS -> {
                 if (asset != null) {
-                    UpdateInstallSupport(
-                        supported = true,
-                        buttonLabel = "Stáhnout a nainstalovat (.msi)"
-                    )
+                    UpdateInstallSupport(supported = true, buttonLabel = u.installButtonWindows)
                 } else {
-                    UpdateInstallSupport(
-                        supported = false,
-                        note = "V tomto vydání nebyl nalezen Windows instalátor (.msi)."
-                    )
+                    UpdateInstallSupport(supported = false, note = u.missingInstallerAsset(".msi"))
                 }
             }
             DesktopPlatform.LINUX_KIOSK -> {
                 if (asset != null) {
-                    UpdateInstallSupport(
-                        supported = true,
-                        buttonLabel = "Stáhnout a aktualizovat kiosk"
-                    )
+                    UpdateInstallSupport(supported = true, buttonLabel = u.installButtonLinuxKiosk)
                 } else {
-                    UpdateInstallSupport(
-                        supported = false,
-                        note = "Vydání neobsahuje balíček pro Raspberry Pi / Linux kiosk (.tar.gz)."
-                    )
+                    UpdateInstallSupport(supported = false, note = u.missingInstallerAsset(".tar.gz"))
                 }
             }
             DesktopPlatform.LINUX_DESKTOP -> {
@@ -119,26 +109,14 @@ actual object AppUpdateInstaller {
                 when {
                     isKioskWithoutHelper -> UpdateInstallSupport(
                         supported = false,
-                        note = "Tento starší kiosk obraz ještě nemá aktualizační skript ($RPI_UPDATE_SCRIPT). Aktualizujte jej novým obrazem nebo skriptem install-on-linux.sh."
+                        note = u.olderKioskNote(RPI_UPDATE_SCRIPT)
                     )
-                    asset != null -> UpdateInstallSupport(
-                        supported = true,
-                        buttonLabel = "Stáhnout a nainstalovat (.deb)"
-                    )
-                    else -> UpdateInstallSupport(
-                        supported = false,
-                        note = "V tomto vydání nebyl nalezen Linux balíček (.deb) pro vaši architekturu."
-                    )
+                    asset != null -> UpdateInstallSupport(supported = true, buttonLabel = u.installButtonLinuxDeb)
+                    else -> UpdateInstallSupport(supported = false, note = u.missingInstallerAsset(".deb"))
                 }
             }
-            DesktopPlatform.MACOS -> UpdateInstallSupport(
-                supported = false,
-                note = "Na macOS stáhněte nový DMG balíček z odkazu níže."
-            )
-            DesktopPlatform.OTHER -> UpdateInstallSupport(
-                supported = false,
-                note = "Automatická instalace není na tomto systému podporována."
-            )
+            DesktopPlatform.MACOS -> UpdateInstallSupport(supported = false, note = u.macosNote)
+            DesktopPlatform.OTHER -> UpdateInstallSupport(supported = false, note = u.unsupportedNote)
         }
     }
 
@@ -146,11 +124,12 @@ actual object AppUpdateInstaller {
         info: AppUpdateInfo,
         onProgress: (progress: Float?, status: String) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
+        val u = AppStringsRegistry.current.update
         val platform = detectPlatform()
         val asset = selectAsset(info, platform)
-            ?: return@withContext Result.failure(IllegalStateException("Nenalezen instalační balíček pro tuto platformu."))
+            ?: return@withContext Result.failure(IllegalStateException(u.missingPlatformAsset))
         if (!asset.downloadUrl.startsWith("https://")) {
-            return@withContext Result.failure(IllegalStateException("Neplatná adresa pro stažení (vyžadováno HTTPS)."))
+            return@withContext Result.failure(IllegalStateException(u.invalidHttpsUrl))
         }
 
         val safeVersion = info.latestVersion.replace(Regex("[^0-9A-Za-z._-]"), "_").ifBlank { "latest" }
@@ -161,13 +140,13 @@ actual object AppUpdateInstaller {
             }
             DesktopPlatform.LINUX_KIOSK -> File("/tmp", "embyplayer-update-$safeVersion.tar.gz")
             DesktopPlatform.LINUX_DESKTOP -> File("/tmp", "embyplayer-update-$safeVersion.deb")
-            else -> return@withContext Result.failure(UnsupportedOperationException("Platforma není podporována."))
+            else -> return@withContext Result.failure(UnsupportedOperationException(u.unsupportedNote))
         }
 
         runCatching {
             val client = HttpClient()
             try {
-                onProgress(0f, "Stahuji ${asset.name}…")
+                onProgress(0f, u.downloadingSimple(asset.name, "0.0"))
                 val expectedSha256 = info.findChecksumAssetFor(asset)?.let { sumAsset ->
                     runCatching {
                         val sumResp = client.get(sumAsset.downloadUrl) {
@@ -185,33 +164,33 @@ actual object AppUpdateInstaller {
                     val frac = if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
                     val mbDown = formatMb(downloaded)
                     val label = if (total > 0L) {
-                        "Stahuji ${asset.name}: $mbDown / ${formatMb(total)} MB (${((frac ?: 0f) * 100).toInt()} %)"
+                        u.downloadingProgress(asset.name, mbDown, formatMb(total), ((frac ?: 0f) * 100).toInt())
                     } else {
-                        "Stahuji ${asset.name}: $mbDown MB…"
+                        u.downloadingSimple(asset.name, mbDown)
                     }
                     onProgress(frac, label)
                 }
 
                 if (expectedSha256 != null) {
-                    onProgress(null, "Ověřuji kontrolní součet (SHA-256)…")
+                    onProgress(null, u.verifyingSha256)
                     val actualSha256 = computeSha256(targetFile)
                     if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
                         targetFile.delete()
-                        error("Stažený soubor neprošel ověřením SHA-256. Aktualizace byla zrušena.")
+                        error(u.sha256Mismatch)
                     }
                 }
 
                 when (platform) {
                     DesktopPlatform.WINDOWS -> {
-                        onProgress(null, "Spouštím Windows instalátor…")
+                        onProgress(null, u.startingWindowsInstaller)
                         ProcessBuilder("msiexec", "/i", targetFile.absolutePath, "/passive", "/norestart")
                             .start()
-                        onProgress(1f, "Instalátor spuštěn — ukončuji aplikaci pro dokončení aktualizace…")
+                        onProgress(1f, u.windowsInstallerStarted)
                         delay(800.milliseconds)
                         exitProcess(0)
                     }
                     DesktopPlatform.LINUX_KIOSK -> {
-                        onProgress(null, "Instaluji aktualizaci kiosku…")
+                        onProgress(null, u.installingKioskUpdate)
                         val shaArg = expectedSha256 ?: "none"
                         val proc = ProcessBuilder(
                             "sudo",
@@ -227,18 +206,18 @@ actual object AppUpdateInstaller {
                         if (exitCode != 0) {
                             error(
                                 output.lineSequence().lastOrNull()?.takeIf { it.isNotBlank() }
-                                    ?: "Aktualizační skript skončil chybou (exit $exitCode)."
+                                    ?: u.scriptFailed(exitCode)
                             )
                         }
-                        onProgress(1f, "Aktualizace dokončena — restartuji aplikaci…")
+                        onProgress(1f, u.kioskUpdateDone)
                         delay(900.milliseconds)
                         exitProcess(0)
                     }
                     DesktopPlatform.LINUX_DESKTOP -> {
                         if (!hasPkexec()) {
-                            return@runCatching "Balíček byl stažen do ${targetFile.absolutePath}. Nainstalujte jej příkazem: sudo apt install -y ${targetFile.absolutePath}"
+                            return@runCatching u.debDownloadedManual(targetFile.absolutePath)
                         }
-                        onProgress(null, "Čekám na potvrzení hesla správce (pkexec)…")
+                        onProgress(null, u.waitingForPkexec)
                         val proc = ProcessBuilder("pkexec", "apt", "install", "-y", targetFile.absolutePath)
                             .redirectErrorStream(true)
                             .start()
@@ -247,13 +226,13 @@ actual object AppUpdateInstaller {
                         if (exitCode != 0) {
                             error(
                                 output.lineSequence().lastOrNull()?.takeIf { it.isNotBlank() }
-                                    ?: "Instalace balíčku selhala nebo byla zrušena (exit $exitCode)."
+                                    ?: u.debInstallFailed(exitCode)
                             )
                         }
                         targetFile.delete()
-                        "Aktualizace byla nainstalována. Restartujte aplikaci pro načtení nové verze."
+                        u.debInstalledRestart
                     }
-                    else -> error("Platforma není podporována.")
+                    else -> error(u.unsupportedNote)
                 }
             } finally {
                 client.close()
@@ -275,7 +254,7 @@ actual object AppUpdateInstaller {
             header(HttpHeaders.UserAgent, "EmbyPlayer/${AppUpdateChecker.CURRENT_APP_VERSION}")
         }
         if (!response.status.isSuccess()) {
-            error("Stažení selhalo (HTTP ${response.status.value}).")
+            error(AppStringsRegistry.current.update.downloadFailedHttp(response.status.value))
         }
         val channel = response.bodyAsChannel()
         val total = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()?.takeIf { it > 0L }

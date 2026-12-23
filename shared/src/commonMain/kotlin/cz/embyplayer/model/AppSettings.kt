@@ -1,5 +1,6 @@
 package cz.embyplayer.model
 
+import cz.embyplayer.i18n.AppLanguage
 import kotlinx.serialization.Serializable
 
 enum class PlatformKind {
@@ -154,7 +155,8 @@ data class PlaybackSettings(
     val displaySleepStandbyTv: Boolean = true,
     val youtubeEnabled: Boolean = true,
     val alwaysUseOnScreenKeyboard: Boolean = false,
-    val onScreenKeyboardMode: String = "" // "" = odvodit z alwaysUseOnScreenKeyboard (zpětná kompatibilita)
+    val onScreenKeyboardMode: String = "", // "" = odvodit z alwaysUseOnScreenKeyboard (zpětná kompatibilita)
+    val appLanguage: String = AppLanguage.SYSTEM.code
 )
 
 enum class OnScreenKeyboardMode(

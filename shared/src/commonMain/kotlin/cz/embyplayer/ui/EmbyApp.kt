@@ -103,6 +103,11 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
 import io.ktor.client.request.header
+import cz.embyplayer.i18n.AppLanguage
+import cz.embyplayer.i18n.AppStringsRegistry
+import cz.embyplayer.i18n.LocalAppLanguage
+import cz.embyplayer.i18n.LocalAppStrings
+import cz.embyplayer.i18n.stringsFor
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.OnScreenKeyboardMode
 import cz.embyplayer.model.PlatformKind
@@ -191,16 +196,21 @@ fun EmbyApp(
         onRegisterDirectionalHandler(handleDirectionalArrow)
     }
 
+    val selectedLanguage = AppLanguage.fromCode(uiState.playbackSettings.appLanguage)
+    val resolvedLanguage = selectedLanguage.resolve()
+    val appStrings = remember(resolvedLanguage) { stringsFor(resolvedLanguage) }
+    AppStringsRegistry.update(selectedLanguage)
+
     var clockText by remember { mutableStateOf("") }
     var dateText by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        val czDays = listOf("pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota", "neděle")
+    LaunchedEffect(resolvedLanguage) {
+        val dayNames = appStrings.common.weekdayNames
         while (true) {
             val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
             val hh = now.hour.toString()
             val mm = now.minute.toString().padStart(2, '0')
             clockText = "$hh:$mm"
-            val dayName = czDays.getOrNull(now.dayOfWeek.ordinal).orEmpty()
+            val dayName = dayNames.getOrNull(now.dayOfWeek.ordinal).orEmpty()
             dateText = "$dayName ${now.day}. ${now.monthNumber}. ${now.year}"
             delay(15.seconds)
         }
@@ -454,7 +464,9 @@ fun EmbyApp(
 
     CompositionLocalProvider(
         LocalIsTv provides isTvLike,
-        LocalIsDesktop provides (viewModel.platformKind == PlatformKind.DESKTOP)
+        LocalIsDesktop provides (viewModel.platformKind == PlatformKind.DESKTOP),
+        LocalAppStrings provides appStrings,
+        LocalAppLanguage provides selectedLanguage
     ) {
     EstuaryTheme {
         CustomKeyboardHost(hostState = keyboardHostState) {
@@ -653,6 +665,11 @@ fun EmbyApp(
                         showPreLoginSystemControls = true
                         viewModel.systemControls.refreshAll()
                         viewModel.systemControls.refreshWifi(rescan = true)
+                    },
+                    onSelectLanguage = { lang ->
+                        viewModel.updatePlaybackSettings(
+                            uiState.playbackSettings.copy(appLanguage = lang.code)
+                        )
                     },
                     onRegisterRecoverFocus = { screenRecoverFocus = it }
                 )

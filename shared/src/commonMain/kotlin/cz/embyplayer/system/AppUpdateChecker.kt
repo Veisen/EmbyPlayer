@@ -1,6 +1,7 @@
 package cz.embyplayer.system
 
 import androidx.compose.runtime.Immutable
+import cz.embyplayer.i18n.AppStringsRegistry
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -92,7 +93,7 @@ object AppUpdateChecker {
                 }.orEmpty()
 
                 if (normalizedLatest.isEmpty()) {
-                    error("Vydání na GitHubu neobsahuje číslo verze.")
+                    error(AppStringsRegistry.current.update.releaseMissingVersion)
                 }
                 AppUpdateInfo(
                     currentVersion = CURRENT_APP_VERSION,
@@ -110,13 +111,14 @@ object AppUpdateChecker {
     }
 
     fun formatUpdateError(error: Throwable): String {
+        val u = AppStringsRegistry.current.update
         if (error is HttpStatusException) {
             return when (error.statusCode) {
-                404 -> "Repozitář Veisen/EmbyPlayer je privátní nebo neexistuje žádné publikované vydání na GitHub Releases (HTTP 404)."
-                403 -> "Překročen limit dotazů na GitHub API nebo byl odepřen přístup (HTTP 403). Zkuste to později."
-                401 -> "GitHub vyžaduje ověření přístupu (HTTP 401)."
-                in 500..599 -> "Server GitHub je dočasně nedostupný (HTTP ${error.statusCode})."
-                else -> "Server GitHub vrátil chybu HTTP ${error.statusCode}."
+                404 -> u.errHttp404
+                403 -> u.errHttp403
+                401 -> u.errHttp401
+                in 500..599 -> u.errHttp5xx(error.statusCode)
+                else -> u.errHttpOther(error.statusCode)
             }
         }
         val className = error::class.simpleName.orEmpty().lowercase()
@@ -130,18 +132,14 @@ object AppUpdateChecker {
                 msg.contains("network is unreachable") ||
                 msg.contains("no route to host") ||
                 msg.contains("failed to connect") ||
-                msg.contains("connection refused") -> {
-                "Zařízení není připojené k internetu nebo nefunguje DNS. Zkontrolujte Wi-Fi / síť."
-            }
-            className.contains("timeout") || msg.contains("timed out") || msg.contains("timeout") -> {
-                "Vypršel časový limit při připojování k GitHubu. Zkontrolujte připojení."
-            }
-            className.contains("ssl") || msg.contains("certificate") || msg.contains("pkix") -> {
-                "Chyba zabezpečeného spojení (SSL/TLS). Zkontrolujte systémový datum a čas zařízení."
-            }
+                msg.contains("connection refused") -> u.errNoNetwork
+            className.contains("timeout") || msg.contains("timed out") || msg.contains("timeout") -> u.errTimeout
+            className.contains("ssl") || msg.contains("certificate") || msg.contains("pkix") -> u.errSsl
             else -> {
-                val detail = error.message?.takeIf { it.isNotBlank() } ?: error::class.simpleName ?: "Neznámá chyba"
-                "Kontrola selhala: $detail"
+                val detail = error.message?.takeIf { it.isNotBlank() }
+                    ?: error::class.simpleName
+                    ?: AppStringsRegistry.current.common.unknownError
+                u.errGeneric(detail)
             }
         }
     }

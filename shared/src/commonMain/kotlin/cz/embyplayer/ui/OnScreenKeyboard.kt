@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cz.embyplayer.i18n.LocalAppStrings
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -308,7 +309,7 @@ fun EstuaryTextInput(
                 }
                 Icon(
                     imageVector = Icons.Default.Keyboard,
-                    contentDescription = "Otevřít klávesnici",
+                    contentDescription = LocalAppStrings.current.keyboard.openKeyboard,
                     tint = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
                     modifier = Modifier.size(20.dp)
                 )
@@ -339,7 +340,7 @@ fun EstuaryTextInput(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Keyboard,
-                                contentDescription = "Zobrazit dotykovou klávesnici",
+                                contentDescription = LocalAppStrings.current.keyboard.showTouchKeyboard,
                                 tint = EstuaryColors.TextSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -386,6 +387,9 @@ private fun OnScreenKeyboardOverlay(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
+    val k = strings.keyboard
+    val c = strings.common
     var text by remember(request) { mutableStateOf(request.initialValue) }
     var cursorIndex by remember(request) { mutableIntStateOf(request.initialValue.length) }
     var uppercase by remember { mutableStateOf(false) }
@@ -555,7 +559,7 @@ private fun OnScreenKeyboardOverlay(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = request.label.ifBlank { "Zadání textu" },
+                            text = request.label.ifBlank { k.textInputDefaultLabel },
                             color = EstuaryColors.AccentBright,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -564,7 +568,7 @@ private fun OnScreenKeyboardOverlay(
                         )
                         if (previewHasFocus) {
                             Text(
-                                text = "·  ◀ ▶ kurzor  •  OK / ▼ klávesy",
+                                text = k.cursorHint,
                                 color = EstuaryColors.TextSecondary,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -586,7 +590,7 @@ private fun OnScreenKeyboardOverlay(
                             }
                             .estuaryFocusBorder(shape = CircleShape)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = EstuaryColors.TextSecondary)
+                        Icon(Icons.Default.Close, contentDescription = c.close, tint = EstuaryColors.TextSecondary)
                     }
                 }
 
@@ -789,14 +793,14 @@ private fun OnScreenKeyboardOverlay(
                     val clearReq = remember { FocusRequester() }
 
                     OskKeyButton(
-                        label = if (uppercase) "⇧ VELKÁ" else "⇧ malá",
+                        label = if (uppercase) k.upperCase else k.lowerCase,
                         highlighted = uppercase,
                         modifier = Modifier.weight(1.3f).focusRequester(shiftReq),
                         onFocused = { lastKeyFocusRequester = shiftReq },
                         onClick = { uppercase = !uppercase }
                     )
                     OskKeyButton(
-                        label = if (mode == OskLayoutMode.CZECH) "ABC" else "ČŠŘŽ",
+                        label = if (mode == OskLayoutMode.CZECH) "ABC" else k.specialLettersLabel,
                         highlighted = mode == OskLayoutMode.CZECH,
                         modifier = Modifier.weight(1.1f).focusRequester(czReq),
                         onFocused = { lastKeyFocusRequester = czReq },
@@ -814,21 +818,21 @@ private fun OnScreenKeyboardOverlay(
                         }
                     )
                     OskKeyButton(
-                        label = "Mezerník",
-                        icon = { Icon(Icons.Default.SpaceBar, contentDescription = "Mezerník", tint = Color.White, modifier = Modifier.size(18.dp)) },
+                        label = k.space,
+                        icon = { Icon(Icons.Default.SpaceBar, contentDescription = k.space, tint = Color.White, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.weight(2.0f).focusRequester(spaceReq),
                         onFocused = { lastKeyFocusRequester = spaceReq },
                         onClick = { insertAtCursor(" ") }
                     )
                     OskKeyButton(
-                        label = "Smazat",
-                        icon = { Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Smazat znak", tint = Color.White, modifier = Modifier.size(18.dp)) },
+                        label = k.backspace,
+                        icon = { Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = k.backspace, tint = Color.White, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.weight(1.1f).focusRequester(backspaceReq),
                         onFocused = { lastKeyFocusRequester = backspaceReq },
                         onClick = deleteBeforeCursor
                     )
                     OskKeyButton(
-                        label = "Smazat vše",
+                        label = k.clearAll,
                         modifier = Modifier.weight(1.4f).focusRequester(clearReq),
                         onFocused = { lastKeyFocusRequester = clearReq },
                         onClick = {
@@ -921,7 +925,8 @@ private fun OskKeyButton(
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (icon != null && label.isNotBlank() && (label == "Smazat" || label == "Mezerník")) {
+        val k = LocalAppStrings.current.keyboard
+        if (icon != null && label.isNotBlank() && (label == k.backspace || label == k.space)) {
             icon()
         } else if (icon != null) {
             Row(

@@ -70,6 +70,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.embyplayer.emby.generateSecureRemoteToken
+import cz.embyplayer.i18n.AppLanguage
+import cz.embyplayer.i18n.LocalAppLanguage
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.AiAssistantSettings
 import cz.embyplayer.model.AiProviderPreset
 import cz.embyplayer.model.AudioCodec
@@ -629,6 +632,43 @@ fun SettingsScreen(
             }
 
             SettingsCategory.DISPLAY -> {
+                val strings = LocalAppStrings.current
+                val selectedLanguage = LocalAppLanguage.current
+                val resolvedLanguage = selectedLanguage.resolve()
+                SettingsCard(title = strings.settingsLang.cardTitle) {
+                    Text(
+                        text = strings.settingsLang.cardSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EstuaryColors.TextSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AppLanguage.entries.forEach { lang ->
+                            val label = if (lang == AppLanguage.SYSTEM) {
+                                strings.settingsLang.systemDefaultLabel
+                            } else {
+                                lang.nativeName
+                            }
+                            EstuaryFilterChip(
+                                selected = selectedLanguage == lang,
+                                onClick = {
+                                    onUpdatePlaybackSettings(playbackSettings.copy(appLanguage = lang.code))
+                                },
+                                label = label
+                            )
+                        }
+                    }
+                    if (selectedLanguage == AppLanguage.SYSTEM) {
+                        Text(
+                            text = strings.settingsLang.systemDefaultDescription(resolvedLanguage.nativeName),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EstuaryColors.TextSecondary
+                        )
+                    }
+                }
+
                 SettingsCard(title = "Spořič obrazovky") {
                     val activeTheme = ScreensaverTheme.fromId(playbackSettings.screensaverTheme)
                     Text(
@@ -960,10 +1000,11 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsCard(title = "Ovládání a klávesnice na obrazovce") {
+                val langUi = LocalAppStrings.current.settingsLang
+                SettingsCard(title = langUi.displayCardTitle) {
                     SettingsToggleRow(
-                        title = "Zobrazit YouTube v menu",
-                        subtitle = "Vestavěný přehrávač YouTube (Trendy, hledání, kanály, lokální odběry a historie) ve stejném vzhledu a vlastním přehrávači bez reklam",
+                        title = langUi.showYouTubeTitle,
+                        subtitle = langUi.showYouTubeSubtitle,
                         checked = playbackSettings.youtubeEnabled,
                         onCheckedChange = {
                             onUpdatePlaybackSettings(playbackSettings.copy(youtubeEnabled = it))
@@ -971,17 +1012,22 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = EstuaryColors.BorderSubtle)
                     val currentKeyboardMode = OnScreenKeyboardMode.fromSettings(playbackSettings)
+                    val currentKeyboardDesc = when (currentKeyboardMode) {
+                        OnScreenKeyboardMode.AUTO -> langUi.oskModeAutoDesc
+                        OnScreenKeyboardMode.ALWAYS -> langUi.oskModeAlwaysDesc
+                        OnScreenKeyboardMode.NEVER -> langUi.oskModeNeverDesc
+                    }
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Vyskakovací klávesnice na obrazovce",
+                            text = langUi.oskTitle,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = EstuaryColors.TextPrimary
                         )
                         Text(
-                            text = currentKeyboardMode.description,
+                            text = currentKeyboardDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = EstuaryColors.TextSecondary
                         )
@@ -990,6 +1036,11 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             OnScreenKeyboardMode.entries.forEach { mode ->
+                                val modeLabel = when (mode) {
+                                    OnScreenKeyboardMode.AUTO -> langUi.oskModeAutoLabel
+                                    OnScreenKeyboardMode.ALWAYS -> langUi.oskModeAlwaysLabel
+                                    OnScreenKeyboardMode.NEVER -> langUi.oskModeNeverLabel
+                                }
                                 EstuaryFilterChip(
                                     selected = currentKeyboardMode == mode,
                                     onClick = {
@@ -1000,7 +1051,7 @@ fun SettingsScreen(
                                             )
                                         )
                                     },
-                                    label = mode.label
+                                    label = modeLabel
                                 )
                             }
                         }
@@ -1938,13 +1989,16 @@ internal fun AppUpdateCard() {
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var copiedNotice by remember { mutableStateOf(false) }
 
-    val installSupport = remember(updateInfo) {
+    val strings = LocalAppStrings.current
+    val u = strings.update
+
+    val installSupport = remember(updateInfo, strings) {
         updateInfo?.let { AppUpdateInstaller.getSupport(it) }
     }
 
-    SettingsCard(title = "Aktualizace aplikace") {
+    SettingsCard(title = u.cardTitle) {
         Text(
-            text = "Aktuální verze: v${AppUpdateChecker.CURRENT_APP_VERSION} • Kontrola přes GitHub Releases (Veisen/EmbyPlayer).",
+            text = u.currentVersionLine(AppUpdateChecker.CURRENT_APP_VERSION),
             style = MaterialTheme.typography.bodySmall,
             color = EstuaryColors.TextSecondary
         )
@@ -1953,7 +2007,7 @@ internal fun AppUpdateCard() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             EstuaryActionButton(
-                text = if (isChecking) "Kontroluji…" else "Zkontrolovat aktualizace",
+                text = if (isChecking) u.checkingButton else u.checkButton,
                 isPrimary = false,
                 onClick = {
                     if (isChecking || isInstalling) return@EstuaryActionButton
@@ -1979,7 +2033,7 @@ internal fun AppUpdateCard() {
                 if (info.hasUpdate) {
                     if (installSupport?.supported == true) {
                         EstuaryActionButton(
-                            text = if (isInstalling) "Instaluji…" else installSupport.buttonLabel,
+                            text = if (isInstalling) u.installingButton else installSupport.buttonLabel,
                             isPrimary = true,
                             onClick = {
                                 if (isInstalling) return@EstuaryActionButton
@@ -1987,7 +2041,7 @@ internal fun AppUpdateCard() {
                                 errorMessage = null
                                 installSuccess = null
                                 installProgress = 0f
-                                installStatus = "Připravuji aktualizaci…"
+                                installStatus = u.preparingUpdate
                                 scope.launch {
                                     val res = AppUpdateInstaller.downloadAndInstall(info) { frac, status ->
                                         installProgress = frac
@@ -2011,7 +2065,7 @@ internal fun AppUpdateCard() {
                         )
                     }
                     EstuaryActionButton(
-                        text = "Kopírovat odkaz na stažení",
+                        text = u.copyLinkButton,
                         isPrimary = installSupport?.supported != true,
                         onClick = {
                             clipboard.setText(AnnotatedString(info.releaseUrl))
@@ -2059,7 +2113,7 @@ internal fun AppUpdateCard() {
         }
         if (copiedNotice) {
             Text(
-                text = "Odkaz na vydání zkopírován do schránky.",
+                text = u.linkCopiedNotice,
                 style = MaterialTheme.typography.labelSmall,
                 color = EstuaryColors.Success
             )
@@ -2082,9 +2136,9 @@ internal fun AppUpdateCard() {
             ) {
                 Text(
                     text = if (info.hasUpdate) {
-                        "Je dostupná nová verze: v${info.latestVersion} (${info.releaseName})"
+                        u.updateAvailableTitle(info.latestVersion, info.releaseName)
                     } else {
-                        "Máte nejnovější verzi (v${info.latestVersion})."
+                        u.upToDateTitle(info.latestVersion)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,

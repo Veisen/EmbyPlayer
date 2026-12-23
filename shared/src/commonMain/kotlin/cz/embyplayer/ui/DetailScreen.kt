@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.emby.RemoteSubtitleInfo
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.storage.DownloadStatus
@@ -107,6 +108,7 @@ fun DetailScreen(
     onPlay: (EmbyItem, Boolean) -> Unit,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
+    val d = LocalAppStrings.current.detail
     var showSubtitleSearch by remember(item?.id) { mutableStateOf(false) }
     var showPlaylistPanel by remember(item?.id) { mutableStateOf(false) }
     var newPlaylistName by remember(item?.id) { mutableStateOf("") }
@@ -231,14 +233,14 @@ fun DetailScreen(
                     ) {
                         if (item.resumePositionMs > 5_000L) {
                             EstuaryActionButton(
-                                text = "Pokračovat (${formatDurationMs(item.resumePositionMs)})",
+                                text = d.resume(formatDurationMs(item.resumePositionMs)),
                                 isPrimary = true,
                                 onClick = { onPlay(item, true) },
                                 modifier = Modifier.focusRequester(primaryActionFocus),
                                 leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
                             )
                             EstuaryActionButton(
-                                text = "Od začátku",
+                                text = d.playFromStart,
                                 isPrimary = false,
                                 onClick = { onPlay(item, false) },
                                 leadingIcon = { Icon(Icons.Default.Replay, contentDescription = null) }
@@ -246,9 +248,9 @@ fun DetailScreen(
                         } else {
                             EstuaryActionButton(
                                 text = when (item.type) {
-                                    "Series" -> "Přehrát další epizodu"
-                                    "MusicAlbum" -> "Přehrát album"
-                                    else -> "Přehrát"
+                                    "Series" -> d.playNextEpisode
+                                    "MusicAlbum" -> d.playAlbum
+                                    else -> d.play
                                 },
                                 isPrimary = true,
                                 onClick = { onPlay(item, true) },
@@ -258,7 +260,7 @@ fun DetailScreen(
                         }
 
                         EstuaryActionButton(
-                            text = if (isPlayed) "Shlédnuto" else "Označit shlédnuté",
+                            text = if (isPlayed) d.watched else d.markWatched,
                             isPrimary = false,
                             onClick = { onToggleWatched(item) },
                             leadingIcon = {
@@ -271,7 +273,7 @@ fun DetailScreen(
                         )
 
                         EstuaryActionButton(
-                            text = if (isFavorite) "V oblíbených" else "Oblíbené",
+                            text = if (isFavorite) d.inFavorites else d.favorite,
                             isPrimary = false,
                             onClick = { onToggleFavorite(item) },
                             leadingIcon = {
@@ -287,7 +289,7 @@ fun DetailScreen(
                         val remoteTrailerUrl = item.remoteTrailers.firstOrNull { it.url.isNotBlank() }?.url
                         if (hasLocalTrailer || !remoteTrailerUrl.isNullOrBlank()) {
                             EstuaryActionButton(
-                                text = "Trailer",
+                                text = d.trailer,
                                 isPrimary = false,
                                 onClick = {
                                     if (hasLocalTrailer) {
@@ -302,7 +304,7 @@ fun DetailScreen(
 
                         if (item.type != "Playlist") {
                             EstuaryActionButton(
-                                text = if (showPlaylistPanel) "Skrýt playlisty" else "+ Playlist",
+                                text = if (showPlaylistPanel) d.hidePlaylists else d.addPlaylist,
                                 isPrimary = false,
                                 onClick = {
                                     val next = !showPlaylistPanel

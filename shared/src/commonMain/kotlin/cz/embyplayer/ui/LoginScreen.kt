@@ -73,6 +73,9 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cz.embyplayer.emby.DiscoveredEmbyServer
 import cz.embyplayer.emby.generateSecureRemoteToken
+import cz.embyplayer.i18n.AppLanguage
+import cz.embyplayer.i18n.LocalAppLanguage
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.ConfigTransfer
 import cz.embyplayer.model.EmbyUser
 import cz.embyplayer.model.ServerSession
@@ -104,8 +107,13 @@ fun LoginScreen(
     systemHealthLoaded: Boolean = false,
     onOpenWifiSettings: () -> Unit = {},
     onOpenSystemControls: () -> Unit = {},
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
+    val strings = LocalAppStrings.current
+    val l = strings.login
+    val c = strings.common
+    val selectedLanguage = LocalAppLanguage.current
     val clipboard = LocalClipboardManager.current
     val initialRemoteSession = remember(savedSessions) {
         savedSessions.firstOrNull { it.hasRemoteServer() || it.hasRemoteToken() }
@@ -201,10 +209,33 @@ fun LoginScreen(
                             color = EstuaryColors.TextPrimary
                         )
                         Text(
-                            text = "Připojení k Emby Serveru",
+                            text = l.subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = EstuaryColors.TextSecondary
                         )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AppLanguage.entries.forEach { lang ->
+                            val isSelected = selectedLanguage == lang
+                            val pillShape = RoundedCornerShape(6.dp)
+                            Text(
+                                text = lang.shortCode,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else EstuaryColors.TextSecondary,
+                                modifier = Modifier
+                                    .clip(pillShape)
+                                    .estuaryFocusBorder(shape = pillShape, scaleOnFocus = 1.05f)
+                                    .background(
+                                        if (isSelected) EstuaryColors.Accent else EstuaryColors.SurfaceElevated
+                                    )
+                                    .clickable { onSelectLanguage(lang) }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                     if (isSystemControlsSupported) {
                         val isOffline = systemHealthLoaded && systemIpAddresses.isBlank()
@@ -229,7 +260,7 @@ fun LoginScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Wi-Fi / Systém",
+                                text = l.wifiSystemButton,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = EstuaryColors.TextPrimary,
@@ -257,19 +288,19 @@ fun LoginScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Zařízení není připojené k síti",
+                                text = l.offlineTitle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = EstuaryColors.TextPrimary
                             )
                             Text(
-                                text = "Nejprve nastav Wi-Fi, aby šlo najít Emby server a přihlásit se.",
+                                text = l.offlineSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = EstuaryColors.TextSecondary
                             )
                         }
                         EstuaryActionButton(
-                            text = "Nastavit Wi-Fi",
+                            text = l.setupWifiButton,
                             isPrimary = true,
                             onClick = onOpenWifiSettings,
                             leadingIcon = {
@@ -286,7 +317,7 @@ fun LoginScreen(
 
                 if (savedSessions.isNotEmpty()) {
                     Text(
-                        text = "Uložené profily",
+                        text = l.savedProfiles,
                         style = MaterialTheme.typography.labelLarge,
                         color = EstuaryColors.AccentBright
                     )
@@ -319,7 +350,7 @@ fun LoginScreen(
                                             color = EstuaryColors.TextPrimary
                                         )
                                         val tags = buildList {
-                                            if (saved.hasRemoteServer()) add("LAN + Vzdálená")
+                                            if (saved.hasRemoteServer()) add(l.lanPlusRemote)
                                             if (saved.hasRemoteToken()) add("Token")
                                         }.joinToString(" • ")
                                         Text(
@@ -336,7 +367,7 @@ fun LoginScreen(
                                         .estuaryFocusBorder(shape = CircleShape, scaleOnFocus = 1.05f)
                                         .background(EstuaryColors.SurfaceElevated, CircleShape)
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Odebrat", tint = EstuaryColors.TextSecondary)
+                                    Icon(Icons.Default.Close, contentDescription = c.close, tint = EstuaryColors.TextSecondary)
                                 }
                             }
                         }
@@ -351,7 +382,7 @@ fun LoginScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Lokální Emby servery v síti",
+                        text = l.localServers,
                         style = MaterialTheme.typography.labelLarge,
                         color = EstuaryColors.TextSecondary
                     )
@@ -420,9 +451,9 @@ fun LoginScreen(
                         hasUserEditedUrl = true
                         serverUrl = it
                     },
-                    label = "Lokální (LAN) adresa Emby serveru",
+                    label = l.localUrlLabel,
                     placeholder = "http://192.168.1.100:8096",
-                    confirmLabel = "Hotovo",
+                    confirmLabel = c.done,
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
@@ -459,7 +490,7 @@ fun LoginScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Vzdálená adresa a vlastní token (Cloudflare)",
+                            text = l.remoteSectionTitle,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = EstuaryColors.TextPrimary,
@@ -467,7 +498,7 @@ fun LoginScreen(
                         )
                         if (remoteActive) {
                             Text(
-                                text = "Aktivní",
+                                text = c.active,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = EstuaryColors.Success
                             )
@@ -484,9 +515,9 @@ fun LoginScreen(
                         EstuaryTextInput(
                             value = remoteServerUrl,
                             onValueChange = { remoteServerUrl = it },
-                            label = "Vzdálená adresa (např. https://emby.domena.cz)",
+                            label = l.remoteUrlLabel,
                             placeholder = "https://emby.domena.cz",
-                            confirmLabel = "Hotovo",
+                            confirmLabel = c.done,
                             colors = fieldColors,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                             onSubmitFromKeyboard = { },
@@ -495,9 +526,9 @@ fun LoginScreen(
                         EstuaryTextInput(
                             value = remoteAuthHeaderName,
                             onValueChange = { remoteAuthHeaderName = it },
-                            label = "Název HTTP hlavičky",
+                            label = l.headerNameLabel,
                             placeholder = ServerSession.DEFAULT_REMOTE_AUTH_HEADER,
-                            confirmLabel = "Hotovo",
+                            confirmLabel = c.done,
                             colors = fieldColors,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                             onSubmitFromKeyboard = { },
@@ -506,16 +537,16 @@ fun LoginScreen(
                         EstuaryTextInput(
                             value = remoteAuthToken,
                             onValueChange = { remoteAuthToken = it },
-                            label = "Vygenerovaný tajný token",
-                            placeholder = "Klikni na Vygenerovat...",
+                            label = l.secretTokenLabel,
+                            placeholder = l.generateToken,
                             isPassword = !showToken,
-                            confirmLabel = "Hotovo",
+                            confirmLabel = c.done,
                             colors = fieldColors,
                             trailingIcon = {
                                 IconButton(onClick = { showToken = !showToken }) {
                                     Icon(
                                         imageVector = if (showToken) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = if (showToken) "Skrýt token" else "Zobrazit token",
+                                        contentDescription = if (showToken) l.hideToken else l.showToken,
                                         tint = EstuaryColors.TextSecondary
                                     )
                                 }
@@ -529,33 +560,33 @@ fun LoginScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             EstuaryActionButton(
-                                text = "Vygenerovat",
+                                text = l.generateToken,
                                 isPrimary = false,
                                 onClick = {
                                     remoteAuthToken = generateSecureRemoteToken()
                                     showToken = true
-                                    copiedNotice = "Nový token vygenerován."
+                                    copiedNotice = l.tokenGeneratedNotice
                                 },
                                 leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             )
                             EstuaryActionButton(
-                                text = "Kopírovat token",
+                                text = l.copyToken,
                                 isPrimary = false,
                                 onClick = {
                                     if (remoteAuthToken.isNotBlank()) {
                                         clipboard.setText(AnnotatedString(remoteAuthToken.trim()))
-                                        copiedNotice = "Token zkopírován do schránky."
+                                        copiedNotice = l.tokenCopiedNotice
                                     }
                                 },
                                 leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             )
                             val wafExpression = ServerSession.buildCloudflareWafExpression(remoteAuthHeaderName, remoteAuthToken)
                             EstuaryActionButton(
-                                text = "Kopírovat CF WAF pravidlo",
+                                text = l.copyCfWafRule,
                                 isPrimary = false,
                                 onClick = {
                                     clipboard.setText(AnnotatedString(wafExpression))
-                                    copiedNotice = "CF WAF pravidlo zkopírováno."
+                                    copiedNotice = l.cfWafCopiedNotice
                                 },
                                 leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             )
@@ -584,8 +615,8 @@ fun LoginScreen(
                             EstuaryTextInput(
                                 value = importInput,
                                 onValueChange = { importInput = it },
-                                label = "Import konfigu (EMBYCFG:...)",
-                                placeholder = "Vlož kód z telefonu/PC",
+                                label = "Import (EMBYCFG:...)",
+                                placeholder = l.importConfigPlaceholder,
                                 colors = fieldColors,
                                 modifier = Modifier.weight(1f)
                             )
@@ -604,15 +635,15 @@ fun LoginScreen(
                                         if (parsed.remoteAuthToken.isNotBlank()) remoteAuthToken = parsed.remoteAuthToken
                                         onApplyImportedAiConfig(parsed)
                                         importInput = ""
-                                        copiedNotice = "Konfigurace importována."
+                                        copiedNotice = l.configImportedNotice
                                     } else {
-                                        copiedNotice = "Neplatný kód (musí začínat EMBYCFG:)."
+                                        copiedNotice = l.invalidConfigNotice
                                     }
                                 }
                             )
                         }
                         Text(
-                            text = "Aplikace nejdřív zkusí LAN (2 s); když není dostupná, automaticky přepne na vzdálenou adresu s touto hlavičkou. Token ověř v Cloudflare WAF (Custom rule → Block).",
+                            text = l.lanFailoverHint,
                             style = MaterialTheme.typography.labelSmall,
                             color = EstuaryColors.TextSecondary
                         )
@@ -626,12 +657,12 @@ fun LoginScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Uživatelé na serveru",
+                        text = l.serverUsers,
                         style = MaterialTheme.typography.labelLarge,
                         color = EstuaryColors.AccentBright
                     )
                     EstuaryActionButton(
-                        text = if (isLoadingPublicUsers) "Načítám..." else "Načíst uživatele",
+                        text = if (isLoadingPublicUsers) l.loadingUsers else l.loadUsers,
                         isPrimary = false,
                         onClick = {
                             if (!isLoadingPublicUsers) {
@@ -734,7 +765,7 @@ fun LoginScreen(
                     }
                 } else if (hasLoadedPublicUsers && !isLoadingPublicUsers) {
                     Text(
-                        text = "Server nevrátil žádné veřejné uživatele – zadej jméno ručně níže.",
+                        text = l.noPublicUsersHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
@@ -743,8 +774,8 @@ fun LoginScreen(
                 EstuaryTextInput(
                     value = username,
                     onValueChange = { username = it },
-                    label = "Uživatelské jméno",
-                    confirmLabel = "Další",
+                    label = l.usernameLabel,
+                    confirmLabel = c.next,
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(
@@ -759,9 +790,9 @@ fun LoginScreen(
                 EstuaryTextInput(
                     value = password,
                     onValueChange = { password = it },
-                    label = "Heslo (nepovinné u účtu bez hesla)",
+                    label = l.passwordLabel,
                     isPassword = true,
-                    confirmLabel = "Přihlásit",
+                    confirmLabel = l.signInConfirm,
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
@@ -803,13 +834,13 @@ fun LoginScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     EstuaryActionButton(
-                        text = "Ověřit server",
+                        text = l.verifyServer,
                         isPrimary = false,
                         onClick = { onTestServer(serverUrl, remoteServerUrl.trim(), remoteAuthHeaderName.trim(), remoteAuthToken.trim()) },
                         modifier = Modifier.weight(1f)
                     )
                     EstuaryActionButton(
-                        text = if (isLoggingIn) "Připojuji..." else "Přihlásit se",
+                        text = if (isLoggingIn) l.connecting else l.signIn,
                         isPrimary = true,
                         onClick = {
                             if (!isLoggingIn) {

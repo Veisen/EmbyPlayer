@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.HomeSection
@@ -95,7 +96,7 @@ fun HomeScreen(
     isLoading: Boolean,
     isCompactWidth: Boolean,
     firstTileFocusRequester: FocusRequester,
-    emptyText: String = "V knihovně zatím nejsou žádné položky.",
+    emptyText: String = LocalAppStrings.current.home.emptyLibrary,
     headerChips: List<HomeHeaderChip> = emptyList(),
     onHeaderChipClick: (String) -> Unit = {},
     onItemClick: (EmbyItem) -> Unit,
@@ -128,7 +129,7 @@ fun HomeScreen(
                     color = EstuaryColors.TextSecondary
                 )
                 EstuaryActionButton(
-                    text = "Obnovit",
+                    text = LocalAppStrings.current.common.refresh,
                     onClick = onRefresh,
                     modifier = Modifier
                         .focusRequester(refreshFocusRequester)
