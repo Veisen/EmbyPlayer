@@ -39,6 +39,8 @@ import cz.embyplayer.storage.OfflineDownloadStorage
 import cz.embyplayer.storage.PreferencesStorage
 import cz.embyplayer.system.SystemControls
 import cz.embyplayer.system.UnsupportedSystemControls
+import cz.embyplayer.youtube.YouTubeController
+import cz.embyplayer.youtube.createPlatformYouTubeService
 import cz.embyplayer.voice.AiAssistantClient
 import cz.embyplayer.voice.AiChatTurn
 import cz.embyplayer.voice.AiDecisionDto
@@ -110,6 +112,7 @@ sealed interface AppRoute {
     data object Settings : AppRoute
     data object ServerAdmin : AppRoute
     data object SystemControls : AppRoute
+    data object YouTube : AppRoute
 }
 
 @Immutable
@@ -288,6 +291,27 @@ class EmbyAppViewModel(
             onLibrariesChanged = { loadHome() }
         )
     }
+    val youTubeController: YouTubeController by lazy {
+        YouTubeController(
+            service = createPlatformYouTubeService(),
+            storage = storage,
+            scope = scope,
+            onPlayResolved = { resolved ->
+                val session = _uiState.value.session ?: ServerSession(
+                    serverUrl = "http://localhost",
+                    userId = "youtube",
+                    username = "YouTube",
+                    accessToken = ""
+                )
+                playerController.play(
+                    resolved = resolved,
+                    session = session.copy(isUsingRemoteUrl = false, remoteAuthToken = ""),
+                    audioSettings = _uiState.value.audioSettings,
+                    playbackSettings = _uiState.value.playbackSettings
+                )
+            }
+        )
+    }
 
     private var progressJob: Job? = null
     private var libraryLoadJob: Job? = null
@@ -394,6 +418,9 @@ class EmbyAppViewModel(
             playerState.collect { pState ->
                 val session = _uiState.value.session ?: return@collect
                 if (pState.isActive && pState.currentItem != null && pState.resolvedPlayback != null) {
+                    if (pState.currentItem.id.startsWith("yt:")) {
+                        return@collect
+                    }
                     val resolved = pState.resolvedPlayback
                     if (pState.decodeFallbackRequested && lastAutoTranscodeItemId != pState.currentItem.id) {
                         lastAutoTranscodeItemId = pState.currentItem.id
@@ -1710,6 +1737,9 @@ class EmbyAppViewModel(
             is AppRoute.SystemControls -> {
                 systemControls.refreshAll()
             }
+            is AppRoute.YouTube -> {
+                youTubeController.ensureLoaded()
+            }
         }
     }
 
@@ -1721,6 +1751,9 @@ class EmbyAppViewModel(
             return true
         }
         val state = _uiState.value
+        if (state.currentRoute is AppRoute.YouTube && !playerState.value.isActive && youTubeController.handleBack()) {
+            return true
+        }
         if (state.aiAssistantState.isOpen) {
             dismissAiAssistantDialog()
             return true
@@ -3315,6 +3348,7 @@ class EmbyAppViewModel(
                     is AppRoute.Settings -> "Nastavení"
                     is AppRoute.ServerAdmin -> "Správa serveru"
                     is AppRoute.SystemControls -> "Nastavení systému (Linux/RPi)"
+                    is AppRoute.YouTube -> "YouTube"
                 },
                 focusedItemId = currentFocusedItem(currentState)?.id,
                 focusedItemName = currentFocusedItem(currentState)?.name,

@@ -960,6 +960,15 @@ fun SettingsScreen(
 
                 SettingsCard(title = "Ovládání a klávesnice na obrazovce") {
                     SettingsToggleRow(
+                        title = "Zobrazit YouTube v menu",
+                        subtitle = "Vestavěný přehrávač YouTube (Trendy, hledání, kanály, lokální odběry a historie) ve stejném vzhledu a vlastním přehrávači bez reklam",
+                        checked = playbackSettings.youtubeEnabled,
+                        onCheckedChange = {
+                            onUpdatePlaybackSettings(playbackSettings.copy(youtubeEnabled = it))
+                        }
+                    )
+                    HorizontalDivider(color = EstuaryColors.BorderSubtle)
+                    SettingsToggleRow(
                         title = "Vždy používat obrazovkovou klávesnici",
                         subtitle = "Při kliknutí na textové pole (přihlášení, heslo Wi-Fi, hledání) vždy otevře klávesnici pro D-pad/ovladač. Na Raspberry Pi bez fyzické klávesnice se zapíná automaticky.",
                         checked = playbackSettings.alwaysUseOnScreenKeyboard,

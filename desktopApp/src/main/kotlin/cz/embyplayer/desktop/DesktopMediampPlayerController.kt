@@ -331,9 +331,14 @@ class DesktopMediampPlayerController : PlayerController {
 
             loadJob = scope.launch {
                 try {
+                    val headers = if (resolved.extraHttpHeaders.isEmpty()) {
+                        session.activeRemoteAuthHeaders()
+                    } else {
+                        resolved.extraHttpHeaders
+                    }
                     val mediaData = UriMediaData(
                         uri = resolved.streamUrl,
-                        headers = session.activeRemoteAuthHeaders()
+                        headers = headers
                     )
                     player.setMediaData(
                         data = mediaData,
@@ -345,6 +350,10 @@ class DesktopMediampPlayerController : PlayerController {
                     val loadedHandle = handleOf(player)
                     val requestedStartMs = resolved.startPositionMs.coerceAtLeast(0L)
                     if (loadedHandle != null) {
+                        val separateAudio = resolved.separateAudioUrl
+                        if (!separateAudio.isNullOrBlank()) {
+                            loadedHandle.command("audio-add", separateAudio, "select", "Audio")
+                        }
                         resolved.externalSubtitles.forEach { sub ->
                             val title = sub.label.ifBlank { sub.language ?: "Subtitle" }
                             loadedHandle.command("sub-add", sub.url, "auto", title, sub.language ?: "")

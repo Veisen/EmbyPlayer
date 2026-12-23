@@ -146,8 +146,17 @@ class DesktopMpvPlayerController : PlayerController {
             if (passthroughList.isNotEmpty()) {
                 add("--audio-spdif=${passthroughList.joinToString(",")}")
             }
-            session.activeRemoteAuthHeaders().forEach { (key, value) ->
+            val headers = if (resolved.extraHttpHeaders.isEmpty()) {
+                session.activeRemoteAuthHeaders()
+            } else {
+                resolved.extraHttpHeaders
+            }
+            headers.forEach { (key, value) ->
                 add("--http-header-fields-append=$key: $value")
+            }
+            val separateAudio = resolved.separateAudioUrl
+            if (!separateAudio.isNullOrBlank()) {
+                add("--audio-file=$separateAudio")
             }
             resolved.externalSubtitles.forEach { sub ->
                 add("--sub-file=${sub.url}")

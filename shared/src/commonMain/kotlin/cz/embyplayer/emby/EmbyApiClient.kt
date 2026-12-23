@@ -77,7 +77,9 @@ data class ResolvedPlayback(
     val audioCodec: String?,
     val videoCodec: String?,
     val externalSubtitles: List<ExternalSubtitle> = emptyList(),
-    val startPositionMs: Long = 0L
+    val startPositionMs: Long = 0L,
+    val separateAudioUrl: String? = null,
+    val extraHttpHeaders: Map<String, String> = emptyMap()
 )
 
 class EmbyApiClient {

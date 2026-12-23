@@ -9,6 +9,7 @@ import cz.embyplayer.model.AudioPassthroughSettings
 import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.storage.PreferencesStorage
+import cz.embyplayer.youtube.YouTubeLocalState
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 
@@ -26,6 +27,7 @@ class AndroidPreferencesStorage(private val context: Context) : PreferencesStora
     private val keyAudio = stringPreferencesKey("audio_settings_json")
     private val keyPlayback = stringPreferencesKey("playback_settings_json")
     private val keyAi = stringPreferencesKey("ai_settings_json")
+    private val keyYouTube = stringPreferencesKey("youtube_local_state_json")
 
     override suspend fun loadSession(): ServerSession? {
         val raw = context.embyDataStore.data.first()[keySession] ?: return null
@@ -86,6 +88,18 @@ class AndroidPreferencesStorage(private val context: Context) : PreferencesStora
     override suspend fun saveAiSettings(settings: AiAssistantSettings) {
         context.embyDataStore.edit { prefs ->
             prefs[keyAi] = json.encodeToString(settings)
+        }
+    }
+
+    override suspend fun loadYouTubeState(): YouTubeLocalState {
+        val raw = context.embyDataStore.data.first()[keyYouTube] ?: return YouTubeLocalState()
+        return runCatching { json.decodeFromString<YouTubeLocalState>(raw) }
+            .getOrDefault(YouTubeLocalState())
+    }
+
+    override suspend fun saveYouTubeState(state: YouTubeLocalState) {
+        context.embyDataStore.edit { prefs ->
+            prefs[keyYouTube] = json.encodeToString(state)
         }
     }
 }

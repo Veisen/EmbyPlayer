@@ -1,0 +1,319 @@
+package cz.embyplayer.youtube
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.Image
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
+import org.schabi.newpipe.extractor.stream.VideoStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+actual fun createPlatformYouTubeService(): YouTubeService = DesktopNewPipeYouTubeService()
+
+private object DesktopNewPipeBootstrap {
+    @Volatile
+    private var initialized = false
+
+    fun ensureInitialized() {
+        if (initialized) return
+        synchronized(this) {
+            if (!initialized) {
+                NewPipe.init(
+                    DesktopHttpUrlConnDownloader(),
+                    Localization("cs", "CZ"),
+                    ContentCountry("CZ")
+                )
+                initialized = true
+            }
+        }
+    }
+}
+
+private class DesktopHttpUrlConnDownloader : Downloader() {
+    companion object {
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0"
+    }
+
+    override fun execute(request: Request): Response {
+        val method = request.httpMethod()
+        val url = request.url()
+        val headers = request.headers()
+        val dataToSend = request.dataToSend()
+
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 12_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", USER_AGENT)
+            headers.forEach { (key, values) ->
+                if (values.isNotEmpty() && !key.equals("Accept-Encoding", ignoreCase = true)) {
+                    setRequestProperty(key, values.joinToString(", "))
+                }
+            }
+        }
+
+        try {
+            if (dataToSend != null && dataToSend.isNotEmpty()) {
+                conn.doOutput = true
+                conn.outputStream.use { it.write(dataToSend) }
+            }
+
+            val status = conn.responseCode
+            if (status == 429) {
+                throw ReCaptchaException("reCaptcha Challenge requested (HTTP 429)", url)
+            }
+
+            val stream = if (status in 200..399) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val responseHeaders = conn.headerFields.filterKeys { it != null }
+            return Response(status, conn.responseMessage, responseHeaders, body, conn.url.toString())
+        } catch (e: IOException) {
+            throw e
+        } finally {
+            conn.disconnect()
+        }
+    }
+}
+
+private class DesktopNewPipeYouTubeService : YouTubeService {
+
+    override suspend fun getTrending(): Result<List<YouTubeVideoItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            DesktopNewPipeBootstrap.ensureInitialized()
+            val service = ServiceList.YouTube
+            val kioskList = service.kioskList
+            val extractor = runCatching { kioskList.getExtractorById("Trending", null) }
+                .getOrElse { kioskList.defaultKioskExtractor }
+            extractor.fetchPage()
+            extractor.initialPage.items
+                .filterIsInstance<StreamInfoItem>()
+                .map { it.toModel() }
+        }
+    }
+
+    override suspend fun searchVideos(query: String): Result<List<YouTubeVideoItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return@runCatching emptyList()
+            DesktopNewPipeBootstrap.ensureInitialized()
+            val extractor = ServiceList.YouTube.getSearchExtractor(trimmed, listOf("videos"), "")
+            extractor.fetchPage()
+            extractor.initialPage.items
+                .filterIsInstance<StreamInfoItem>()
+                .map { it.toModel() }
+        }
+    }
+
+    override suspend fun getChannelVideos(
+        channelUrl: String
+    ): Result<Pair<YouTubeChannelItem, List<YouTubeVideoItem>>> = withContext(Dispatchers.IO) {
+        runCatching {
+            DesktopNewPipeBootstrap.ensureInitialized()
+            val info = ChannelInfo.getInfo(ServiceList.YouTube, channelUrl)
+            val channel = YouTubeChannelItem(
+                url = info.url.ifBlank { channelUrl },
+                name = info.name.orEmpty(),
+                avatarUrl = info.avatars.bestUrl(),
+                subscriberCount = info.subscriberCount,
+                description = info.description.orEmpty()
+            )
+            val videosTab = info.tabs.firstOrNull { tab ->
+                tab.contentFilters.any { it.equals("videos", ignoreCase = true) }
+            } ?: info.tabs.firstOrNull()
+            val videos = if (videosTab != null) {
+                val tabInfo = ChannelTabInfo.getInfo(ServiceList.YouTube, videosTab)
+                tabInfo.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toModel() }
+            } else {
+                emptyList()
+            }
+            channel to videos
+        }
+    }
+
+    override suspend fun resolveVideo(
+        videoUrl: String,
+        maxHeight: Int
+    ): Result<YouTubeStreamInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            DesktopNewPipeBootstrap.ensureInitialized()
+            val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+            val videoItem = YouTubeVideoItem(
+                id = info.id.orEmpty().ifBlank { extractVideoId(videoUrl) },
+                url = info.url.ifBlank { videoUrl },
+                title = info.name.orEmpty(),
+                uploaderName = info.uploaderName.orEmpty(),
+                uploaderUrl = info.uploaderUrl.orEmpty(),
+                uploaderAvatarUrl = info.uploaderAvatars.bestUrl(),
+                thumbnailUrl = info.thumbnails.bestUrl(),
+                durationSeconds = info.duration.coerceAtLeast(0L),
+                viewCount = info.viewCount,
+                uploadDateText = info.textualUploadDate.orEmpty(),
+                isLive = info.streamType == StreamType.LIVE_STREAM || info.streamType == StreamType.AUDIO_LIVE_STREAM,
+                isShort = info.url.contains("/shorts/", ignoreCase = true)
+            )
+
+            val bestAudio = pickBestAudio(info.audioStreams)
+            val qualityOptions = buildQualityOptions(info.videoStreams, info.videoOnlyStreams, bestAudio)
+            val hlsUrl = info.hlsUrl.orEmpty()
+
+            val selected = qualityOptions.firstOrNull { it.height in 1..maxHeight }
+                ?: qualityOptions.lastOrNull()
+
+            val useHls = (videoItem.isLive && hlsUrl.isNotBlank()) || (selected == null && hlsUrl.isNotBlank())
+
+            val subs = info.subtitles.mapNotNull { sub ->
+                val subUrl = sub.content.orEmpty()
+                if (subUrl.isBlank()) return@mapNotNull null
+                YouTubeSubtitleTrack(
+                    url = subUrl,
+                    languageCode = sub.languageTag.orEmpty(),
+                    languageName = sub.displayLanguageName.orEmpty().ifBlank { sub.languageTag.orEmpty() },
+                    isAutoGenerated = sub.isAutoGenerated,
+                    format = sub.format?.suffix.orEmpty().ifBlank { "vtt" }
+                )
+            }
+
+            val related = info.relatedItems
+                .filterIsInstance<StreamInfoItem>()
+                .map { it.toModel() }
+
+            val chapters = info.streamSegments.map { seg ->
+                YouTubeChapter(
+                    title = seg.title.orEmpty(),
+                    startSeconds = seg.startTimeSeconds,
+                    thumbnailUrl = seg.previewUrl.orEmpty()
+                )
+            }
+
+            YouTubeStreamInfo(
+                video = videoItem,
+                description = info.description?.content.orEmpty(),
+                likeCount = info.likeCount,
+                videoUrl = if (useHls) hlsUrl else (selected?.videoUrl ?: error("Nebyl nalezen žádný přehratelný stream")),
+                audioUrl = if (useHls) null else selected?.audioUrl,
+                videoCodec = if (useHls) "HLS" else selected?.videoCodec.orEmpty(),
+                audioCodec = if (useHls) "" else selected?.audioCodec.orEmpty(),
+                width = 0,
+                height = if (useHls) 0 else (selected?.height ?: 0),
+                fps = if (useHls) 0f else (selected?.fps ?: 0f),
+                isHls = useHls,
+                availableQualities = qualityOptions,
+                subtitles = subs,
+                relatedVideos = related,
+                chapters = chapters
+            )
+        }
+    }
+
+    private fun pickBestAudio(audioStreams: List<AudioStream>): AudioStream? {
+        return audioStreams
+            .filter { it.content.isNotBlank() }
+            .sortedWith(
+                compareByDescending<AudioStream> {
+                    val mime = it.format?.mimeType.orEmpty().lowercase()
+                    mime.contains("mp4") || mime.contains("m4a") || mime.contains("aac")
+                }.thenByDescending { it.averageBitrate }
+            )
+            .firstOrNull()
+    }
+
+    private fun buildQualityOptions(
+        muxed: List<VideoStream>,
+        videoOnly: List<VideoStream>,
+        bestAudio: AudioStream?
+    ): List<YouTubeQualityOption> {
+        val byHeight = linkedMapOf<Int, YouTubeQualityOption>()
+
+        val sortedVideoOnly = if (bestAudio != null) {
+            videoOnly
+                .filter { it.content.isNotBlank() && it.height > 0 }
+                .sortedWith(
+                    compareByDescending<VideoStream> { it.height }
+                        .thenByDescending { it.format?.mimeType.orEmpty().contains("mp4", ignoreCase = true) }
+                        .thenByDescending { it.fps }
+                )
+        } else emptyList()
+
+        for (vs in sortedVideoOnly) {
+            if (vs.height !in byHeight) {
+                val fpsLabel = if (vs.fps > 30) " ${vs.fps}fps" else ""
+                byHeight[vs.height] = YouTubeQualityOption(
+                    height = vs.height,
+                    label = "${vs.height}p$fpsLabel",
+                    videoUrl = vs.content,
+                    audioUrl = bestAudio?.content,
+                    videoCodec = vs.codec.orEmpty().ifBlank { vs.format?.name.orEmpty() },
+                    audioCodec = bestAudio?.codec.orEmpty().ifBlank { bestAudio?.format?.name.orEmpty() },
+                    fps = vs.fps.toFloat(),
+                    isVideoOnly = true
+                )
+            }
+        }
+
+        val sortedMuxed = muxed
+            .filter { it.content.isNotBlank() && it.height > 0 }
+            .sortedWith(
+                compareByDescending<VideoStream> { it.height }
+                    .thenByDescending { it.format?.mimeType.orEmpty().contains("mp4", ignoreCase = true) }
+            )
+
+        for (vs in sortedMuxed) {
+            if (vs.height !in byHeight) {
+                val fpsLabel = if (vs.fps > 30) " ${vs.fps}fps" else ""
+                byHeight[vs.height] = YouTubeQualityOption(
+                    height = vs.height,
+                    label = "${vs.height}p$fpsLabel",
+                    videoUrl = vs.content,
+                    audioUrl = null,
+                    videoCodec = vs.codec.orEmpty().ifBlank { vs.format?.name.orEmpty() },
+                    audioCodec = "",
+                    fps = vs.fps.toFloat(),
+                    isVideoOnly = false
+                )
+            }
+        }
+
+        return byHeight.values.sortedByDescending { it.height }
+    }
+
+    private fun StreamInfoItem.toModel(): YouTubeVideoItem = YouTubeVideoItem(
+        id = extractVideoId(url.orEmpty()),
+        url = url.orEmpty(),
+        title = name.orEmpty(),
+        uploaderName = uploaderName.orEmpty(),
+        uploaderUrl = uploaderUrl.orEmpty(),
+        uploaderAvatarUrl = uploaderAvatars.bestUrl(),
+        thumbnailUrl = thumbnails.bestUrl(),
+        durationSeconds = duration.coerceAtLeast(0L),
+        viewCount = viewCount,
+        uploadDateText = textualUploadDate.orEmpty(),
+        isLive = streamType == StreamType.LIVE_STREAM || streamType == StreamType.AUDIO_LIVE_STREAM,
+        isShort = isShortFormContent || url.orEmpty().contains("/shorts/", ignoreCase = true)
+    )
+
+    private fun List<Image>?.bestUrl(): String =
+        this?.maxByOrNull { it.width }?.url.orEmpty()
+
+    private fun extractVideoId(url: String): String {
+        val vMatch = Regex("""[?&]v=([A-Za-z0-9_-]{11})""").find(url)
+        if (vMatch != null) return vMatch.groupValues[1]
+        val shortMatch = Regex("""(?:youtu\.be/|/shorts/|/live/)([A-Za-z0-9_-]{11})""").find(url)
+        return shortMatch?.groupValues?.get(1) ?: url.hashCode().toString()
+    }
+}

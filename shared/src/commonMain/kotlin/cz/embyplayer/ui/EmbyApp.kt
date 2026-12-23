@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Warning
@@ -1210,6 +1211,18 @@ fun EmbyApp(
                                             onRegisterRecoverFocus = { screenRecoverFocus = it }
                                         )
                                     }
+
+                                    is AppRoute.YouTube -> {
+                                        val ytState by viewModel.youTubeController.state.collectAsState()
+                                        YouTubeScreen(
+                                            state = ytState,
+                                            controller = viewModel.youTubeController,
+                                            voiceSearchSupported = uiState.voiceSearchSupported,
+                                            onVoiceSearch = viewModel::startVoiceSearch,
+                                            onExitLeftToSidebar = { focusActiveSidebar() },
+                                            onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1307,7 +1320,8 @@ fun EmbyApp(
                                 },
                                 onLogout = viewModel::logout,
                                 showPowerButton = viewModel.systemControls.isSupported,
-                                onOpenPowerMenu = { showPowerMenuDialog = true }
+                                onOpenPowerMenu = { showPowerMenuDialog = true },
+                                showYouTubeButton = uiState.playbackSettings.youtubeEnabled
                             )
                             Box(
                                 modifier = Modifier
@@ -1895,7 +1909,8 @@ private fun EstuarySidebar(
     onExitRightToContent: () -> Unit,
     onLogout: () -> Unit,
     showPowerButton: Boolean = false,
-    onOpenPowerMenu: () -> Unit = {}
+    onOpenPowerMenu: () -> Unit = {},
+    showYouTubeButton: Boolean = true
 ) {
     Box(
         modifier = Modifier
@@ -2038,6 +2053,18 @@ private fun EstuarySidebar(
             onFocused = { onSidebarItemFocused(aiReq, SidebarPreviewTarget.AiAssistant) },
             onClick = onOpenAiAssistant
         )
+
+        if (showYouTubeButton) {
+            val ytReq = remember { FocusRequester() }
+            SidebarItem(
+                label = "YouTube",
+                icon = Icons.Default.SmartDisplay,
+                selected = currentRoute is AppRoute.YouTube,
+                focusRequester = ytReq,
+                onFocused = { onSidebarItemFocused(ytReq, SidebarPreviewTarget.Search) },
+                onClick = { onNavigate(AppRoute.YouTube) }
+            )
+        }
 
         Spacer(modifier = Modifier.weight(1f, fill = false))
         HorizontalDivider(

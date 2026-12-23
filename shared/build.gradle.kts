@@ -57,6 +57,7 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
             implementation(libs.zxing.core)
+            implementation(libs.newpipe.extractor)
         }
 
         val desktopMain by getting {
@@ -64,6 +65,7 @@ kotlin {
                 implementation(libs.ktor.client.cio)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.zxing.core)
+                implementation(libs.newpipe.extractor)
             }
         }
 

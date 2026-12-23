@@ -26,6 +26,7 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -325,7 +326,14 @@ class AndroidExoPlayerController(
         currentAudioSettings = audioSettings
         // Recreate sink if passthrough configuration changed
         releasePlayer()
-        val exo = ensurePlayer(audioSettings, session.activeRemoteAuthHeaders())
+        val combinedHeaders = buildMap {
+            if (resolved.extraHttpHeaders.isEmpty()) {
+                putAll(session.activeRemoteAuthHeaders())
+            } else {
+                putAll(resolved.extraHttpHeaders)
+            }
+        }
+        val exo = ensurePlayer(audioSettings, combinedHeaders)
 
         val startMs = resolved.startPositionMs.coerceAtLeast(0L)
         val subtitleConfigs = resolved.externalSubtitles.map { sub ->
@@ -404,7 +412,24 @@ class AndroidExoPlayerController(
 
         pendingInitialResolved = resolved
         appliedInitialTracks = false
-        exo.setMediaItem(mediaItem, startMs)
+        val separateAudio = resolved.separateAudioUrl
+        if (!separateAudio.isNullOrBlank()) {
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(25_000)
+                .setAllowCrossProtocolRedirects(true)
+                .apply {
+                    if (combinedHeaders.isNotEmpty()) {
+                        setDefaultRequestProperties(combinedHeaders)
+                    }
+                }
+            val msFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory)
+            val videoSource = msFactory.createMediaSource(mediaItem)
+            val audioSource = msFactory.createMediaSource(MediaItem.fromUri(separateAudio))
+            exo.setMediaSource(MergingMediaSource(videoSource, audioSource), startMs)
+        } else {
+            exo.setMediaItem(mediaItem, startMs)
+        }
         exo.prepare()
         exo.playWhenReady = true
         applyInitialTrackPreferences(resolved)

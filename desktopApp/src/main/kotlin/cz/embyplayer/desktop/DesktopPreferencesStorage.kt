@@ -5,6 +5,7 @@ import cz.embyplayer.model.AudioPassthroughSettings
 import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.storage.PreferencesStorage
+import cz.embyplayer.youtube.YouTubeLocalState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -18,6 +19,7 @@ private data class DesktopConfigFile(
     val audioSettings: AudioPassthroughSettings = AudioPassthroughSettings(),
     val playbackSettings: PlaybackSettings = PlaybackSettings(),
     val aiSettings: AiAssistantSettings = AiAssistantSettings(),
+    val youTubeState: YouTubeLocalState = YouTubeLocalState(),
     val startFullscreen: Boolean = true
 )
 
@@ -97,5 +99,11 @@ class DesktopPreferencesStorage : PreferencesStorage {
 
     override suspend fun saveAiSettings(settings: AiAssistantSettings) {
         writeConfig { it.copy(aiSettings = settings) }
+    }
+
+    override suspend fun loadYouTubeState(): YouTubeLocalState = readConfig().youTubeState
+
+    override suspend fun saveYouTubeState(state: YouTubeLocalState) {
+        writeConfig { it.copy(youTubeState = state) }
     }
 }

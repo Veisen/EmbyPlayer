@@ -4,6 +4,7 @@ import cz.embyplayer.model.AiAssistantSettings
 import cz.embyplayer.model.AudioPassthroughSettings
 import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.ServerSession
+import cz.embyplayer.youtube.YouTubeLocalState
 
 interface PreferencesStorage {
     suspend fun loadSession(): ServerSession?
@@ -20,4 +21,7 @@ interface PreferencesStorage {
 
     suspend fun loadAiSettings(): AiAssistantSettings = AiAssistantSettings()
     suspend fun saveAiSettings(settings: AiAssistantSettings) {}
+
+    suspend fun loadYouTubeState(): YouTubeLocalState = YouTubeLocalState()
+    suspend fun saveYouTubeState(state: YouTubeLocalState) {}
 }
