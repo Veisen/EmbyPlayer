@@ -1218,20 +1218,28 @@ class EmbyAppViewModel(
             if (!hasDisplayedData) {
                 val cached = cacheStorage.loadPreview(cacheKey)
                 if (cached != null && cached.sections.isNotEmpty()) {
-                    val cachedSections = cached.sections.map {
-                        HomeSection(it.id, it.title, it.items, it.isLandscape)
+                    val isMoviesPreview = collectionType.equals("movies", ignoreCase = true)
+                    val cachedSections = cached.sections.mapNotNull { sec ->
+                        val items = if (isMoviesPreview) {
+                            sec.items.filterNot { it.type.equals("BoxSet", ignoreCase = true) }
+                        } else {
+                            sec.items
+                        }
+                        if (items.isEmpty()) null else HomeSection(sec.id, sec.title, items, sec.isLandscape)
                     }
-                    hasDisplayedData = true
-                    _uiState.update { state ->
-                        state.copy(
-                            previewSectionsByLibraryId = state.previewSectionsByLibraryId + (libraryId to cachedSections),
-                            loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == libraryId) null else state.loadingPreviewLibraryId
-                        )
-                    }
-                    val ageMs = Clock.System.now().toEpochMilliseconds() - cached.savedAtEpochMs
-                    if (!forceRefresh && ageMs < PREVIEW_CACHE_TTL_MS) {
-                        previewLoadedAtMs[libraryId] = cached.savedAtEpochMs
-                        return@launch
+                    if (cachedSections.isNotEmpty()) {
+                        hasDisplayedData = true
+                        _uiState.update { state ->
+                            state.copy(
+                                previewSectionsByLibraryId = state.previewSectionsByLibraryId + (libraryId to cachedSections),
+                                loadingPreviewLibraryId = if (state.loadingPreviewLibraryId == libraryId) null else state.loadingPreviewLibraryId
+                            )
+                        }
+                        val ageMs = Clock.System.now().toEpochMilliseconds() - cached.savedAtEpochMs
+                        if (!forceRefresh && ageMs < PREVIEW_CACHE_TTL_MS) {
+                            previewLoadedAtMs[libraryId] = cached.savedAtEpochMs
+                            return@launch
+                        }
                     }
                 }
             }
@@ -1268,7 +1276,7 @@ class EmbyAppViewModel(
 
             // Fast parallel Emby queries (12 items max) so sidebar hovering never parses full-library JSON caches
             val itemTypes = when (collectionType?.lowercase()) {
-                "movies" -> "Movie,BoxSet"
+                "movies" -> "Movie"
                 "tvshows" -> "Series"
                 "music" -> "MusicAlbum"
                 else -> null
@@ -1535,17 +1543,22 @@ class EmbyAppViewModel(
         homeSections: List<HomeSection>
     ): List<HomeSection> {
         val cType = collectionType?.lowercase()
-        val resumeFromItems = items.filter { it.resumePositionMs > 5_000L }.take(14)
+        val effectiveItems = if (cType == "movies") {
+            items.filterNot { it.type.equals("BoxSet", ignoreCase = true) }
+        } else {
+            items
+        }
+        val resumeFromItems = effectiveItems.filter { it.resumePositionMs > 5_000L }.take(14)
         val homeResume = if (cType == "tvshows") {
             homeSections.firstOrNull { it.id == "nextup" }?.items.orEmpty()
         } else {
             emptyList()
         }
-        val latest = items.sortedByDescending { it.dateCreated.orEmpty() }.take(14)
-        val topRated = items.filter { (it.communityRating ?: 0f) > 0f }
+        val latest = effectiveItems.sortedByDescending { it.dateCreated.orEmpty() }.take(14)
+        val topRated = effectiveItems.filter { (it.communityRating ?: 0f) > 0f }
             .sortedByDescending { it.communityRating ?: 0f }
             .take(14)
-        val unwatched = items.filter { it.userData?.played != true }.take(14)
+        val unwatched = effectiveItems.filter { it.userData?.played != true }.take(14)
 
         return buildList {
             if (resumeFromItems.isNotEmpty()) {
@@ -1561,8 +1574,8 @@ class EmbyAppViewModel(
             } else if (unwatched.isNotEmpty()) {
                 add(HomeSection("prev-$libraryId-unwatched", "Neshlédnuté: $title", unwatched, true))
             }
-            if (isEmpty() && items.isNotEmpty()) {
-                add(HomeSection("prev-$libraryId-all", title, items.take(16), true))
+            if (isEmpty() && effectiveItems.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-all", title, effectiveItems.take(16), true))
             }
         }
     }
@@ -1578,27 +1591,32 @@ class EmbyAppViewModel(
         homeSections: List<HomeSection>
     ): List<HomeSection> {
         val cType = collectionType?.lowercase()
+        val isMovies = cType == "movies"
+        val cleanResume = if (isMovies) resumeItems.filterNot { it.type.equals("BoxSet", ignoreCase = true) } else resumeItems
+        val cleanLatest = if (isMovies) latest.filterNot { it.type.equals("BoxSet", ignoreCase = true) } else latest
+        val cleanTopRated = if (isMovies) topRated.filterNot { it.type.equals("BoxSet", ignoreCase = true) } else topRated
+        val cleanFallback = if (isMovies) fallbackItems.filterNot { it.type.equals("BoxSet", ignoreCase = true) } else fallbackItems
         val homeNextUp = if (cType == "tvshows") {
             homeSections.firstOrNull { it.id == "nextup" }?.items.orEmpty()
         } else {
             emptyList()
         }
         return buildList {
-            if (resumeItems.isNotEmpty()) {
-                add(HomeSection("prev-$libraryId-resume", "Rozkoukané: $title", resumeItems, true))
+            if (cleanResume.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-resume", "Rozkoukané: $title", cleanResume, true))
             }
             if (homeNextUp.isNotEmpty()) {
                 add(HomeSection("prev-$libraryId-nextup", "Další epizody (Next Up)", homeNextUp, true))
             }
-            if (latest.isNotEmpty()) {
-                add(HomeSection("prev-$libraryId-latest", "Nedávno přidané: $title", latest, true))
+            if (cleanLatest.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-latest", "Nedávno přidané: $title", cleanLatest, true))
             }
-            if (topRated.isNotEmpty()) {
+            if (cleanTopRated.isNotEmpty()) {
                 val topLabel = if (cType == "music") "Doporučená alba" else "Nejlépe hodnocené: $title"
-                add(HomeSection("prev-$libraryId-top", topLabel, topRated, true))
+                add(HomeSection("prev-$libraryId-top", topLabel, cleanTopRated, true))
             }
-            if (isEmpty() && fallbackItems.isNotEmpty()) {
-                add(HomeSection("prev-$libraryId-all", title, fallbackItems, true))
+            if (isEmpty() && cleanFallback.isNotEmpty()) {
+                add(HomeSection("prev-$libraryId-all", title, cleanFallback, true))
             }
         }
     }
@@ -1848,8 +1866,9 @@ class EmbyAppViewModel(
         initialFilterPreset: LibraryFilterPreset = LibraryFilterPreset.NONE
     ) {
         val session = _uiState.value.session ?: return
+        val isMoviesLib = collectionType.equals("movies", ignoreCase = true)
         val itemTypes = when (collectionType?.lowercase()) {
-            "movies" -> "Movie,BoxSet"
+            "movies" -> "Movie"
             "tvshows" -> "Series"
             "music" -> "MusicAlbum,Audio"
             else -> null
@@ -1923,14 +1942,20 @@ class EmbyAppViewModel(
             val cached = cacheStorage.loadLibrary(cacheKey)
             if (_uiState.value.activeLibraryId != libraryId) return@launch
 
+            val cachedItems = if (cached != null && isMoviesLib) {
+                cached.items.filterNot { it.type.equals("BoxSet", ignoreCase = true) }
+            } else {
+                cached?.items.orEmpty()
+            }
+            val hadStaleBoxSets = cached != null && cachedItems.size != cached.items.size
             val ageMs = if (cached != null) Clock.System.now().toEpochMilliseconds() - cached.savedAtEpochMs else Long.MAX_VALUE
-            val needsNetworkSync = cached == null || cached.items.isEmpty() || forceRefresh || ageMs >= LIBRARY_CACHE_TTL_MS
+            val needsNetworkSync = cached == null || cachedItems.isEmpty() || hadStaleBoxSets || forceRefresh || ageMs >= LIBRARY_CACHE_TTL_MS
 
-            if (cached != null && cached.items.isNotEmpty()) {
+            if (cached != null && cachedItems.isNotEmpty()) {
                 val snap = _uiState.value
                 val filtered = withContext(Dispatchers.Default) {
                     applyLibrarySortAndFilter(
-                        items = cached.items,
+                        items = cachedItems,
                         sortBy = snap.librarySortBy,
                         onlyFavorites = snap.libraryOnlyFavorites,
                         onlyUnwatched = snap.libraryOnlyUnwatched,
@@ -1946,9 +1971,9 @@ class EmbyAppViewModel(
                         state
                     } else {
                         state.copy(
-                            allLibraryItems = cached.items,
+                            allLibraryItems = cachedItems,
                             libraryItems = filtered,
-                            libraryTotalCount = cached.totalCount.coerceAtLeast(cached.items.size),
+                            libraryTotalCount = if (hadStaleBoxSets) cachedItems.size else cached.totalCount.coerceAtLeast(cachedItems.size),
                             isLibraryLoading = false,
                             isLibrarySyncing = needsNetworkSync,
                             focusedItem = filtered.firstOrNull()
