@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.EmbyMediaSource
 import cz.embyplayer.model.ServerSession
@@ -173,7 +174,7 @@ fun KodiStreamSelectionDialog(
                         onClick = onDismiss,
                         modifier = Modifier.estuaryFocusBorder()
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = Color.White)
+                        Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = Color.White)
                     }
                 }
 
@@ -291,6 +292,8 @@ fun KodiResumeChoiceDialog(
                 .focusProperties { onExit = { cancelFocusChange() } }
         ) {
             Column {
+                val m = LocalAppStrings.current.modals
+                val c = LocalAppStrings.current.common
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -302,7 +305,7 @@ fun KodiResumeChoiceDialog(
                         .padding(horizontal = 18.dp, vertical = 12.dp)
                 ) {
                     Text(
-                        text = "Pokračovat ve sledování?",
+                        text = m.resumeTitle,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
@@ -318,19 +321,19 @@ fun KodiResumeChoiceDialog(
 
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     KodiContextMenuRow(
-                        label = "Pokračovat od $timeLabel",
+                        label = m.resumeFrom(timeLabel),
                         icon = Icons.Default.PlayArrow,
                         modifier = Modifier.focusRequester(firstFocus),
                         onClick = onResume
                     )
                     KodiContextMenuRow(
-                        label = "Přehrát od začátku",
+                        label = m.playFromStart,
                         icon = Icons.Default.Replay,
                         onClick = onRestart
                     )
                     HorizontalDivider(color = EstuaryColors.BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
                     KodiContextMenuRow(
-                        label = "Zrušit",
+                        label = c.cancel,
                         icon = Icons.Default.Close,
                         onClick = onDismiss
                     )
@@ -436,6 +439,9 @@ fun KodiContextMenuDialog(
                 .focusProperties { onExit = { cancelFocusChange() } }
         ) {
             Column {
+                val strings = LocalAppStrings.current
+                val m = strings.modals
+                val d = strings.detail
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -457,7 +463,7 @@ fun KodiContextMenuDialog(
                     val subtitle = listOfNotNull(
                         item.seriesName,
                         item.productionYear?.toString(),
-                        if (item.resumePositionMs > 5_000L) "Rozkoukáno: ${formatDurationMs(item.resumePositionMs)}" else null
+                        if (item.resumePositionMs > 5_000L) m.inProgressAt(formatDurationMs(item.resumePositionMs)) else null
                     ).joinToString(" • ")
                     if (subtitle.isNotBlank()) {
                         Text(
@@ -473,19 +479,19 @@ fun KodiContextMenuDialog(
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     if (item.resumePositionMs > 5_000L && isPlayable) {
                         KodiContextMenuRow(
-                            label = "Pokračovat (${formatDurationMs(item.resumePositionMs)})",
+                            label = d.resume(formatDurationMs(item.resumePositionMs)),
                             icon = Icons.Default.PlayArrow,
                             modifier = Modifier.focusRequester(firstFocus),
                             onClick = { onPlay(true) }
                         )
                         KodiContextMenuRow(
-                            label = "Přehrát od začátku",
+                            label = m.playFromStart,
                             icon = Icons.Default.Replay,
                             onClick = { onPlay(false) }
                         )
                     } else {
                         KodiContextMenuRow(
-                            label = if (item.type.equals("Series", true)) "Přehrát další epizodu" else "Přehrát",
+                            label = if (item.type.equals("Series", true)) d.playNextEpisode else d.play,
                             icon = Icons.Default.PlayArrow,
                             modifier = Modifier.focusRequester(firstFocus),
                             onClick = { onPlay(true) }
@@ -494,7 +500,7 @@ fun KodiContextMenuDialog(
 
                     if (onSelectStream != null) {
                         KodiContextMenuRow(
-                            label = "Vybrat stream / verzi (${item.mediaSources.size})",
+                            label = m.selectStreamVersion(item.mediaSources.size),
                             icon = Icons.Default.Layers,
                             onClick = onSelectStream
                         )
@@ -502,14 +508,14 @@ fun KodiContextMenuDialog(
 
                     if (onOpenSeriesFolder != null) {
                         KodiContextMenuRow(
-                            label = "Otevřít seriál ve složce",
+                            label = m.openSeriesFolder,
                             icon = Icons.Default.Folder,
                             onClick = onOpenSeriesFolder
                         )
                     }
 
                     KodiContextMenuRow(
-                        label = if (isPlayed) "Označit jako neshlédnuté" else "Označit jako shlédnuté",
+                        label = if (isPlayed) m.markUnwatched else m.markWatched,
                         icon = if (isPlayed) Icons.Default.RadioButtonUnchecked else Icons.Default.CheckCircle,
                         onClick = {
                             onToggleWatched()
@@ -518,7 +524,7 @@ fun KodiContextMenuDialog(
                     )
 
                     KodiContextMenuRow(
-                        label = if (isFavorite) "Odebrat z oblíbených" else "Přidat do oblíbených",
+                        label = if (isFavorite) m.removeFromFavorites else m.addToFavorites,
                         icon = if (isFavorite) Icons.Default.FavoriteBorder else Icons.Default.Favorite,
                         onClick = {
                             onToggleFavorite()
@@ -527,7 +533,7 @@ fun KodiContextMenuDialog(
                     )
 
                     KodiContextMenuRow(
-                        label = "Podrobné informace",
+                        label = m.detailedInfo,
                         icon = Icons.Default.Info,
                         onClick = onShowDetailedInfo
                     )
@@ -537,7 +543,7 @@ fun KodiContextMenuDialog(
                             DownloadStatus.DOWNLOADING -> if (onCancelOrDeleteDownload != null) {
                                 val pct = (offlineDownload.progressFraction * 100).toInt()
                                 KodiContextMenuRow(
-                                    label = if (offlineDownload.totalBytes > 0L) "Stahuji $pct % (zrušit)" else "Stahuji… (zrušit)",
+                                    label = if (offlineDownload.totalBytes > 0L) d.downloadingCancelPct(pct) else d.downloadingCancel,
                                     icon = Icons.Default.Download,
                                     onClick = {
                                         onCancelOrDeleteDownload()
@@ -548,7 +554,7 @@ fun KodiContextMenuDialog(
                             DownloadStatus.COMPLETED -> {
                                 if (onPlayOfflineDownload != null) {
                                     KodiContextMenuRow(
-                                        label = "Přehrát offline",
+                                        label = d.playOffline,
                                         icon = Icons.Default.CheckCircle,
                                         onClick = {
                                             onPlayOfflineDownload()
@@ -558,7 +564,7 @@ fun KodiContextMenuDialog(
                                 }
                                 if (onCancelOrDeleteDownload != null) {
                                     KodiContextMenuRow(
-                                        label = "Smazat stažené",
+                                        label = d.deleteDownloaded,
                                         icon = Icons.Default.DeleteOutline,
                                         onClick = {
                                             onCancelOrDeleteDownload()
@@ -569,7 +575,7 @@ fun KodiContextMenuDialog(
                             }
                             else -> if (onStartDownload != null) {
                                 KodiContextMenuRow(
-                                    label = "Stáhnout offline",
+                                    label = d.downloadOffline,
                                     icon = Icons.Default.Download,
                                     onClick = {
                                         onStartDownload()
@@ -583,7 +589,7 @@ fun KodiContextMenuDialog(
                     HorizontalDivider(color = EstuaryColors.BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
 
                     KodiContextMenuRow(
-                        label = "Zavřít",
+                        label = strings.common.close,
                         icon = Icons.Default.Close,
                         onClick = onDismiss
                     )
@@ -729,7 +735,7 @@ fun KodiDetailedInfoDialog(
                                 .focusRequester(closeFocus)
                                 .estuaryFocusBorder(shape = CircleShape)
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = Color.White)
+                            Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = Color.White)
                         }
                     }
                 }
@@ -777,8 +783,11 @@ fun KodiDetailedInfoDialog(
                             )
                         }
 
+                        val strings = LocalAppStrings.current
+                        val m = strings.modals
+                        val d = strings.detail
                         AutoScrollingOverviewText(
-                            text = item.overview?.takeIf { it.isNotBlank() } ?: "Nejsou dostupné žádné podrobnější informace.",
+                            text = item.overview?.takeIf { it.isNotBlank() } ?: m.noMoreInfo,
                             resetKey = item.id,
                             color = EstuaryColors.TextPrimary,
                             fontSize = 14.sp,
@@ -793,20 +802,20 @@ fun KodiDetailedInfoDialog(
                         ) {
                             if (item.resumePositionMs > 5_000L) {
                                 EstuaryActionButton(
-                                    text = "Pokračovat (${formatDurationMs(item.resumePositionMs)})",
+                                    text = d.resume(formatDurationMs(item.resumePositionMs)),
                                     isPrimary = true,
                                     onClick = { onPlay(item, true) },
                                     leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
                                 )
                                 EstuaryActionButton(
-                                    text = "Od začátku",
+                                    text = d.playFromStart,
                                     isPrimary = false,
                                     onClick = { onPlay(item, false) },
                                     leadingIcon = { Icon(Icons.Default.Replay, contentDescription = null) }
                                 )
                             } else {
                                 EstuaryActionButton(
-                                    text = "Přehrát",
+                                    text = d.play,
                                     isPrimary = true,
                                     onClick = { onPlay(item, true) },
                                     leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
@@ -814,7 +823,7 @@ fun KodiDetailedInfoDialog(
                             }
 
                             EstuaryActionButton(
-                                text = if (isPlayed) "Shlédnuto" else "Označit shlédnuté",
+                                text = if (isPlayed) d.watched else d.markWatched,
                                 isPrimary = false,
                                 onClick = { onToggleWatched(item) },
                                 leadingIcon = {
@@ -827,7 +836,7 @@ fun KodiDetailedInfoDialog(
                             )
 
                             EstuaryActionButton(
-                                text = if (isFavorite) "V oblíbených" else "Oblíbené",
+                                text = if (isFavorite) d.inFavorites else d.favorite,
                                 isPrimary = false,
                                 onClick = { onToggleFavorite(item) },
                                 leadingIcon = {
@@ -843,7 +852,7 @@ fun KodiDetailedInfoDialog(
                         if (item.mediaSources.isNotEmpty()) {
                             HorizontalDivider(color = EstuaryColors.BorderSubtle)
                             Text(
-                                text = "Dostupné streamy a stopy (${item.mediaSources.size})",
+                                text = m.availableStreamsTitle(item.mediaSources.size),
                                 color = EstuaryColors.AccentBright,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
@@ -874,7 +883,7 @@ fun KodiDetailedInfoDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = src.name.ifBlank { "Verze #${idx + 1}" },
+                                            text = src.name.ifBlank { LocalAppStrings.current.modals.versionNumber(idx + 1) },
                                             color = Color.White,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 14.sp,
@@ -884,7 +893,7 @@ fun KodiDetailedInfoDialog(
                                         )
                                         if (item.mediaSources.size > 1) {
                                             EstuaryActionButton(
-                                                text = "Přehrát tuto verzi",
+                                                text = LocalAppStrings.current.modals.playThisVersion,
                                                 isPrimary = false,
                                                 onClick = { onSelectMediaSourceAndPlay(item, src.id) }
                                             )
@@ -945,7 +954,7 @@ fun KodiDetailedInfoDialog(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "Obsazení a štáb",
+                                    text = LocalAppStrings.current.modals.castAndCrewTitle,
                                     color = EstuaryColors.AccentBright,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
@@ -1060,12 +1069,9 @@ fun KodiAiAssistantDialog(
         runCatching { inputFocusRequester.requestFocus() }
     }
 
-    val quickPrompts = listOf(
-        "Doporuč napínavý sci-fi film ze serveru",
-        "Chci něco vtipného co jsem ještě neviděl",
-        "Nějaký film kde se cestuje časem",
-        "Nějakou pěknou pohádku pro děti"
-    )
+    val strings = LocalAppStrings.current
+    val ai = strings.ai
+    val quickPrompts = ai.quickPrompts
 
     Box(
         modifier = Modifier
@@ -1123,13 +1129,13 @@ fun KodiAiAssistantDialog(
                         )
                         Column {
                             Text(
-                                text = "Chytrý AI Asistent & Doporučení",
+                                text = ai.title,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp
                             )
                             Text(
-                                text = state.providerLabel.ifBlank { "Lokální vyhledávání podle děje" },
+                                text = state.providerLabel.ifBlank { ai.localSearchSubtitle },
                                 color = Color(0xFFE0F2FE),
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -1146,20 +1152,20 @@ fun KodiAiAssistantDialog(
                             EstuaryFilterChip(
                                 selected = false,
                                 onClick = onOpenSettings,
-                                label = "Nastavit AI API"
+                                label = ai.setupAiApi
                             )
                         }
                         IconButton(
                             onClick = onClear,
                             modifier = Modifier.estuaryFocusBorder()
                         ) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = "Vymazat chat", tint = Color.White)
+                            Icon(Icons.Default.DeleteOutline, contentDescription = ai.clearChat, tint = Color.White)
                         }
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier.estuaryFocusBorder()
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = Color.White)
+                            Icon(Icons.Default.Close, contentDescription = strings.common.close, tint = Color.White)
                         }
                     }
                 }
@@ -1177,7 +1183,7 @@ fun KodiAiAssistantDialog(
                 ) {
                     if (state.messages.isEmpty() && !state.isThinking) {
                         Text(
-                            text = "Popiš děj, žánr, herce nebo řekni kam chceš přejít. Můžeš zkusit třeba:",
+                            text = ai.introPrompt,
                             color = EstuaryColors.TextSecondary,
                             fontSize = 14.sp
                         )
@@ -1246,7 +1252,7 @@ fun KodiAiAssistantDialog(
                                 color = EstuaryColors.AccentBright
                             )
                             Text(
-                                text = state.thinkingStatus ?: "Prohledávám knihovnu na serveru a přemýšlím…",
+                                text = state.thinkingStatus ?: ai.thinkingFallback,
                                 color = EstuaryColors.AccentBright,
                                 fontSize = 13.sp
                             )
@@ -1271,7 +1277,7 @@ fun KodiAiAssistantDialog(
                     if (state.recommendations.isNotEmpty()) {
                         HorizontalDivider(color = EstuaryColors.BorderSubtle)
                         Text(
-                            text = "Návrhy z vašeho Emby serveru (${state.recommendations.size})",
+                            text = ai.recommendationsTitle(state.recommendations.size),
                             color = EstuaryColors.AccentBright,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
@@ -1354,13 +1360,13 @@ fun KodiAiAssistantDialog(
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         EstuaryActionButton(
-                                            text = "Přehrát",
+                                            text = strings.common.play,
                                             isPrimary = true,
                                             onClick = { onPlayItem(item) },
                                             leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp)) }
                                         )
                                         EstuaryActionButton(
-                                            text = "Podrobnosti",
+                                            text = ai.detailsButton,
                                             isPrimary = false,
                                             onClick = { onOpenDetail(item) },
                                             leadingIcon = { Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp)) }
@@ -1386,8 +1392,8 @@ fun KodiAiAssistantDialog(
                         value = inputText,
                         onValueChange = { inputText = it },
                         label = "",
-                        placeholder = "Napiš přání nebo upřesni (např. „raději bez hororu“)...",
-                        confirmLabel = "Odeslat",
+                        placeholder = ai.inputPlaceholder,
+                        confirmLabel = ai.sendButton,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(
                             onSend = {
@@ -1409,7 +1415,7 @@ fun KodiAiAssistantDialog(
                     )
 
                     EstuaryActionButton(
-                        text = "Odeslat",
+                        text = ai.sendButton,
                         isPrimary = true,
                         onClick = {
                             if (inputText.isNotBlank()) {
@@ -1423,7 +1429,7 @@ fun KodiAiAssistantDialog(
 
                     if (voiceSearchSupported) {
                         EstuaryActionButton(
-                            text = if (isVoiceListening) "Poslouchám..." else "Hlasem",
+                            text = if (isVoiceListening) ai.listening else ai.voiceButton,
                             isPrimary = false,
                             onClick = onStartVoice,
                             leadingIcon = {
@@ -1483,21 +1489,22 @@ fun StillWatchingDialog(
                 modifier = Modifier.padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val m = LocalAppStrings.current.modals
                 Text(
-                    text = "Stále sleduješ?",
+                    text = m.stillWatchingTitle,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
                 Text(
-                    text = "Další díl: $nextItemName",
+                    text = m.nextEpisodeLabel(nextItemName),
                     style = MaterialTheme.typography.bodyMedium,
                     color = EstuaryColors.TextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Pokud nepotvrdíš, přehrávání se automaticky vypne za $remainingSeconds s.",
+                    text = m.stillWatchingCountdown(remainingSeconds),
                     style = MaterialTheme.typography.bodySmall,
                     color = EstuaryColors.TextSecondary
                 )
@@ -1506,7 +1513,7 @@ fun StillWatchingDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     EstuaryActionButton(
-                        text = "Ano, pokračovat",
+                        text = m.yesContinue,
                         isPrimary = true,
                         onClick = onContinue,
                         modifier = Modifier
@@ -1515,7 +1522,7 @@ fun StillWatchingDialog(
                         leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp)) }
                     )
                     EstuaryActionButton(
-                        text = "Zastavit",
+                        text = m.stop,
                         isPrimary = false,
                         onClick = onStop,
                         modifier = Modifier.weight(1f)

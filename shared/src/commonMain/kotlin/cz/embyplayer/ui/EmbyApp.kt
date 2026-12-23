@@ -1802,7 +1802,7 @@ fun EmbyApp(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Zavřít",
+                                    contentDescription = appStrings.common.close,
                                     tint = EstuaryColors.TextSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )

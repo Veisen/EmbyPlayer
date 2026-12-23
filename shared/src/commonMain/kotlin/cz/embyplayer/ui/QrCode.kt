@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cz.embyplayer.i18n.LocalAppStrings
 
 data class QrMatrix(
     val size: Int,
@@ -41,7 +42,7 @@ fun QrCodeImage(
         contentAlignment = Alignment.Center
     ) {
         if (matrix == null) {
-            Text("QR nelze vytvořit", color = Color.Black)
+            Text(LocalAppStrings.current.common.qrError, color = Color.Black)
         } else {
             Canvas(modifier = Modifier.size(size)) {
                 val cellW = this.size.width / matrix.size

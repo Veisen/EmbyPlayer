@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyChapterInfo
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.EmbyMediaStream
@@ -140,6 +141,8 @@ fun EstuaryPlayerScreen(
     onStop: () -> Unit = {},
     onClose: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
+    val p = strings.player
     val effectiveStop: () -> Unit = {
         onStop()
         onClose()
@@ -278,13 +281,13 @@ fun EstuaryPlayerScreen(
                 val chap = chapters[targetIdx]
                 onSeekTo(chap.startPositionMs)
                 lastChapterJumpIdx = targetIdx
-                val chapLabel = chap.name?.takeIf { it.isNotBlank() } ?: "Kapitola ${targetIdx + 1}"
+                val chapLabel = chap.name?.takeIf { it.isNotBlank() } ?: p.chapterFallback(targetIdx + 1)
                 chapterFeedbackText = "${targetIdx + 1}/${chapters.size} • $chapLabel (${formatPlayerHms(chap.startPositionMs)})"
             } else {
                 val lastIdx = chapters.lastIndex
                 val chap = chapters[lastIdx]
-                val chapLabel = chap.name?.takeIf { it.isNotBlank() } ?: "Kapitola ${lastIdx + 1}"
-                chapterFeedbackText = "Poslední kapitola • ${lastIdx + 1}/${chapters.size} • $chapLabel"
+                val chapLabel = chap.name?.takeIf { it.isNotBlank() } ?: p.chapterFallback(lastIdx + 1)
+                chapterFeedbackText = p.lastChapter(lastIdx + 1, chapters.size, chapLabel)
             }
         } else {
             val curStart = chapters[baseIdx].startPositionMs
@@ -295,9 +298,9 @@ fun EstuaryPlayerScreen(
             val chap = chapters[targetIdx]
             onSeekTo(chap.startPositionMs)
             lastChapterJumpIdx = targetIdx
-            val chapLabel = chap.name?.takeIf { it.isNotBlank() } ?: "Kapitola ${targetIdx + 1}"
+            val chapLabel = chap.name?.takeIf { it.isNotBlank() } ?: p.chapterFallback(targetIdx + 1)
             chapterFeedbackText = if (alreadyAtFirst) {
-                "První kapitola • 1/${chapters.size} • $chapLabel"
+                p.firstChapter(chapters.size, chapLabel)
             } else {
                 "${targetIdx + 1}/${chapters.size} • $chapLabel (${formatPlayerHms(chap.startPositionMs)})"
             }
@@ -520,7 +523,7 @@ fun EstuaryPlayerScreen(
                     modifier = Modifier.padding(24.dp)
                 ) {
                     Text(
-                        text = "Přehrávání běží v okně MPV",
+                        text = p.mpvWindowTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = EstuaryColors.AccentBright
                     )
@@ -558,14 +561,14 @@ fun EstuaryPlayerScreen(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Načítám video do bufferu…",
+                            text = p.bufferingTitle,
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         val detail = buildList {
                             if (playerState.bufferedPercentage > 0) add("${playerState.bufferedPercentage}%")
-                            if (bufferedAheadSec > 0L) add("zásoba +${bufferedAheadSec}s")
+                            if (bufferedAheadSec > 0L) add(p.bufferAhead(bufferedAheadSec))
                         }.joinToString(" • ")
                         if (detail.isNotBlank()) {
                             Text(
@@ -625,7 +628,7 @@ fun EstuaryPlayerScreen(
                 autoSkippedIntroForItemId = item.id
                 onSeekTo(introRangeMs.second)
                 chapterFeedbackForward = true
-                chapterFeedbackText = "Znělka přeskočena"
+                chapterFeedbackText = p.introSkipped
                 chapterFeedbackVisible = true
                 chapterFeedbackTick++
             }
@@ -641,7 +644,7 @@ fun EstuaryPlayerScreen(
                 .padding(end = 28.dp, bottom = if (controlsVisible) 186.dp else 44.dp)
         ) {
             EstuaryActionButton(
-                text = "Přeskočit znělku",
+                text = p.skipIntro,
                 isPrimary = true,
                 onClick = {
                     introRangeMs?.let { (_, endMs) ->
@@ -697,7 +700,7 @@ fun EstuaryPlayerScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = if (autoPlayNextEpisode) "Další za ${remainingSeconds} s" else "Další epizoda",
+                            text = if (autoPlayNextEpisode) p.nextInSec(remainingSeconds) else p.nextEpisode,
                             color = EstuaryColors.AccentBright,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -712,7 +715,7 @@ fun EstuaryPlayerScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             EstuaryActionButton(
-                                text = "Přehrát hned",
+                                text = p.playNow,
                                 isPrimary = true,
                                 onClick = {
                                     upNextTriggeredForItemId = item?.id
@@ -721,7 +724,7 @@ fun EstuaryPlayerScreen(
                                 leadingIcon = { Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             )
                             EstuaryActionButton(
-                                text = "Zrušit",
+                                text = strings.common.cancel,
                                 isPrimary = false,
                                 onClick = { upNextDismissedForItemId = item?.id }
                             )
@@ -793,10 +796,10 @@ fun EstuaryPlayerScreen(
                             }
                             if (sleepTimerRemainingSec != 0) {
                                 val sleepLabel = if (sleepTimerRemainingSec == -1) {
-                                    "Spánek: konec"
+                                    p.sleepEnd
                                 } else {
                                     val mins = (sleepTimerRemainingSec + 59) / 60
-                                    "Spánek: ${mins}m"
+                                    p.sleepMins(mins)
                                 }
                                 Text(
                                     text = "• $sleepLabel",
@@ -1054,7 +1057,7 @@ fun EstuaryPlayerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Zavřít přehrávač",
+                            contentDescription = p.closePlayer,
                             tint = Color.White,
                             modifier = Modifier.size(22.dp)
                         )
@@ -1117,13 +1120,13 @@ fun EstuaryPlayerScreen(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 EstuaryActionButton(
-                                    text = "Zkusit znovu",
+                                    text = strings.common.retry,
                                     isPrimary = true,
                                     onClick = { onRetry(false) }
                                 )
                                 if (playerState.playbackMethod != cz.embyplayer.model.PlaybackMethod.TRANSCODE) {
                                     EstuaryActionButton(
-                                        text = "Úspornější stream (Transcode)",
+                                        text = p.transcodeFallbackButton,
                                         isPrimary = false,
                                         onClick = { onRetry(true) }
                                     )
@@ -1209,7 +1212,7 @@ fun EstuaryPlayerScreen(
                             }
 
                             Text(
-                                text = item?.name ?: "Přehrávač",
+                                text = item?.name ?: p.playerFallbackTitle,
                                 color = Color.White,
                                 fontSize = if (isNarrow) 17.sp else 23.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1221,8 +1224,8 @@ fun EstuaryPlayerScreen(
                                 val seasonNum = item?.parentIndexNumber
                                 val epNum = item?.indexNumber
                                 val seParts = listOfNotNull(
-                                    seasonNum?.let { "Sezóna: $it" },
-                                    epNum?.let { "Epizoda: $it" },
+                                    seasonNum?.let { p.seasonLabel(it) },
+                                    epNum?.let { p.episodeLabel(it) },
                                     playerState.displayModeLabel.takeIf { it.isNotBlank() }?.let { "HDMI: $it" }
                                 ).joinToString(if (isNarrow) " • " else "    ")
                                 if (seParts.isNotBlank()) {
@@ -1237,7 +1240,7 @@ fun EstuaryPlayerScreen(
                             } else {
                                 val subLine = buildList {
                                     if (currentChapter != null) {
-                                        add("Kapitola ${currentChapterIdx + 1}/${chapters.size}: ${currentChapter.name ?: ""}".trimEnd(':', ' '))
+                                        add(p.chapterOfLabel(currentChapterIdx + 1, chapters.size, currentChapter.name ?: ""))
                                     }
                                     item?.genres?.take(3)?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
                                     if (playerState.passthroughInfoLabel.isNotBlank()) add(playerState.passthroughInfoLabel)
@@ -1295,7 +1298,7 @@ fun EstuaryPlayerScreen(
                             PlayerOsdFlagBox(text = aChannels, compact = true)
                             if (endClockLabel.isNotBlank()) {
                                 Text(
-                                    text = "Konec $endClockLabel",
+                                    text = p.endShort(endClockLabel),
                                     color = Color(0xFFE2E8F0),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
@@ -1325,7 +1328,7 @@ fun EstuaryPlayerScreen(
                                 }
                                 if (endClockLabel.isNotBlank()) {
                                     Text(
-                                        text = "Čas ukončení $endClockLabel",
+                                        text = p.endClock(endClockLabel),
                                         color = Color(0xFFE2E8F0),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium
@@ -1345,13 +1348,13 @@ fun EstuaryPlayerScreen(
                         ) {
                             PlayerOsdIconButton(
                                 icon = Icons.Default.SkipPrevious,
-                                contentDescription = if (chapters.isNotEmpty()) "Předchozí kapitola" else "Na začátek",
+                                contentDescription = if (chapters.isNotEmpty()) p.prevChapter else p.toStart,
                                 onClick = jumpPreviousChapterOrRestart,
                                 onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
                             )
                             PlayerOsdIconButton(
                                 icon = Icons.Default.FastRewind,
-                                contentDescription = "Zpět o 10s",
+                                contentDescription = p.back10s,
                                 onClick = {
                                     lastInteractionTick++
                                     onSeekBy(-10_000L)
@@ -1360,7 +1363,7 @@ fun EstuaryPlayerScreen(
                             )
                             PlayerOsdIconButton(
                                 icon = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = "Přehrát / Pozastavit",
+                                contentDescription = p.playPause,
                                 emphasized = true,
                                 modifier = Modifier.focusRequester(playPauseFocusRequester),
                                 onClick = {
@@ -1371,7 +1374,7 @@ fun EstuaryPlayerScreen(
                             )
                             PlayerOsdIconButton(
                                 icon = Icons.Default.Stop,
-                                contentDescription = "Zastavit přehrávání",
+                                contentDescription = p.stopPlayback,
                                 onClick = {
                                     lastInteractionTick++
                                     effectiveStop()
@@ -1380,7 +1383,7 @@ fun EstuaryPlayerScreen(
                             )
                             PlayerOsdIconButton(
                                 icon = Icons.Default.FastForward,
-                                contentDescription = "Vpřed o 30s",
+                                contentDescription = p.forward30s,
                                 onClick = {
                                     lastInteractionTick++
                                     onSeekBy(30_000L)
@@ -1390,9 +1393,9 @@ fun EstuaryPlayerScreen(
                             PlayerOsdIconButton(
                                 icon = Icons.Default.SkipNext,
                                 contentDescription = when {
-                                    chapters.isNotEmpty() && currentChapterIdx + 1 < chapters.size -> "Další kapitola"
-                                    nextQueueItem != null -> "Další: ${nextQueueItem.name}"
-                                    else -> "Další kapitola"
+                                    chapters.isNotEmpty() && currentChapterIdx + 1 < chapters.size -> p.nextChapter
+                                    nextQueueItem != null -> p.nextItem(nextQueueItem.name)
+                                    else -> p.nextChapter
                                 },
                                 enabled = (chapters.isNotEmpty() && currentChapterIdx + 1 < chapters.size) || nextQueueItem != null,
                                 onClick = jumpNextChapterOrItem,
@@ -1405,26 +1408,26 @@ fun EstuaryPlayerScreen(
                         if (chapters.isNotEmpty()) {
                             PlayerOsdSmallAction(
                                 icon = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                label = "Kapitoly (${chapters.size})",
+                                label = p.chaptersCount(chapters.size),
                                 onClick = { showChaptersDialog = true },
                                 onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
                             )
                         }
                         PlayerOsdIconButton(
                             icon = Icons.Default.Audiotrack,
-                            contentDescription = "Zvukové stopy",
+                            contentDescription = p.audioTracks,
                             onClick = { showAudioDialog = true },
                             onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
                         )
                         PlayerOsdIconButton(
                             icon = Icons.Default.Subtitles,
-                            contentDescription = "Titulky",
+                            contentDescription = p.subtitles,
                             onClick = { showSubtitleDialog = true },
                             onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
                         )
                         PlayerOsdIconButton(
                             icon = Icons.Default.Settings,
-                            contentDescription = "Nastavení přehrávání",
+                            contentDescription = p.playbackSettings,
                             onClick = { showToolsDialog = true },
                             onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
                         )
@@ -1476,7 +1479,7 @@ fun EstuaryPlayerScreen(
             val streams = playerState.resolvedPlayback?.mediaSource?.mediaStreams
                 ?.filter { it.type == "Audio" }.orEmpty()
             TrackSelectorOverlay(
-                title = "Výběr zvukové stopy",
+                title = p.selectAudioTitle,
                 streams = streams,
                 selectedIndex = playerState.resolvedPlayback?.selectedAudioStreamIndex,
                 allowDisable = false,
@@ -1492,7 +1495,7 @@ fun EstuaryPlayerScreen(
             val streams = playerState.resolvedPlayback?.mediaSource?.mediaStreams
                 ?.filter { it.type == "Subtitle" }.orEmpty()
             TrackSelectorOverlay(
-                title = "Výběr titulků",
+                title = p.selectSubtitleTitle,
                 streams = streams,
                 selectedIndex = playerState.resolvedPlayback?.selectedSubtitleStreamIndex,
                 allowDisable = true,
@@ -1710,7 +1713,7 @@ private fun ChaptersOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Kapitoly (${chapters.size})",
+                        text = LocalAppStrings.current.player.chaptersCount(chapters.size),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = EstuaryColors.TextPrimary
@@ -1719,7 +1722,7 @@ private fun ChaptersOverlay(
                         onClick = onDismiss,
                         modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = EstuaryColors.TextSecondary)
+                        Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = EstuaryColors.TextSecondary)
                     }
                 }
 
@@ -1769,7 +1772,7 @@ private fun ChaptersOverlay(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = chap.name?.takeIf { it.isNotBlank() } ?: "Kapitola ${idx + 1}",
+                                    text = chap.name?.takeIf { it.isNotBlank() } ?: LocalAppStrings.current.player.chapterFallback(idx + 1),
                                     color = Color.White,
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
@@ -1782,7 +1785,7 @@ private fun ChaptersOverlay(
                                 )
                             }
                             if (isCurrent) {
-                                EstuaryBadge("Aktuální", containerColor = EstuaryColors.Accent)
+                                EstuaryBadge(LocalAppStrings.current.player.currentBadge, containerColor = EstuaryColors.Accent)
                             }
                         }
                     }
@@ -1841,8 +1844,9 @@ private fun PlayerToolsOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val p = LocalAppStrings.current.player
                     Text(
-                        text = "Možnosti přehrávače",
+                        text = p.optionsTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = EstuaryColors.TextPrimary
@@ -1851,7 +1855,7 @@ private fun PlayerToolsOverlay(
                         onClick = onDismiss,
                         modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = EstuaryColors.TextSecondary)
+                        Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = EstuaryColors.TextSecondary)
                     }
                 }
 
@@ -1875,8 +1879,9 @@ private fun PlayerToolsOverlay(
 
                 HorizontalDivider(color = EstuaryColors.BorderSubtle)
 
+                val p = LocalAppStrings.current.player
                 Text(
-                    text = "Rychlost přehrávání",
+                    text = p.playbackSpeed,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = EstuaryColors.TextSecondary
@@ -1897,7 +1902,7 @@ private fun PlayerToolsOverlay(
                 }
 
                 Text(
-                    text = "Spánkový časovač",
+                    text = p.sleepTimer,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = EstuaryColors.TextSecondary
@@ -1908,12 +1913,12 @@ private fun PlayerToolsOverlay(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        0 to "Vypnuto",
+                        0 to p.off,
                         15 * 60 to "15 min",
                         30 * 60 to "30 min",
                         45 * 60 to "45 min",
                         60 * 60 to "60 min",
-                        -1 to "Konec videa"
+                        -1 to p.endOfVideo
                     ).forEach { (sec, label) ->
                         val isSelected = when {
                             sec == 0 -> sleepTimerRemainingSec == 0
@@ -1929,7 +1934,7 @@ private fun PlayerToolsOverlay(
                 }
 
                 EstuaryActionButton(
-                    text = "A/V Synchronizace (zpoždění zvuku / titulků)",
+                    text = p.avSyncButton,
                     isPrimary = false,
                     onClick = onOpenSync,
                     modifier = Modifier.fillMaxWidth().focusRequester(firstFocus),
@@ -1937,7 +1942,7 @@ private fun PlayerToolsOverlay(
                 )
                 if (hasChapters) {
                     EstuaryActionButton(
-                        text = "Kapitoly",
+                        text = p.chaptersTitle,
                         isPrimary = false,
                         onClick = onOpenChapters,
                         modifier = Modifier.fillMaxWidth(),
@@ -1945,14 +1950,14 @@ private fun PlayerToolsOverlay(
                     )
                 }
                 EstuaryActionButton(
-                    text = "Zvukové stopy",
+                    text = p.audioTracks,
                     isPrimary = false,
                     onClick = onOpenAudio,
                     modifier = Modifier.fillMaxWidth(),
                     leadingIcon = { Icon(Icons.Default.Audiotrack, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
                 EstuaryActionButton(
-                    text = "Titulky",
+                    text = p.subtitles,
                     isPrimary = false,
                     onClick = onOpenSubtitles,
                     modifier = Modifier.fillMaxWidth(),
@@ -1960,7 +1965,7 @@ private fun PlayerToolsOverlay(
                 )
                 if (nextQueueItem != null) {
                     EstuaryActionButton(
-                        text = "Další: ${nextQueueItem.name}",
+                        text = p.nextItem(nextQueueItem.name),
                         isPrimary = false,
                         onClick = onPlayNext,
                         modifier = Modifier.fillMaxWidth(),
@@ -1969,7 +1974,7 @@ private fun PlayerToolsOverlay(
                 }
                 if (voiceSearchSupported) {
                     EstuaryActionButton(
-                        text = "Hlasový příkaz / vyhledávání",
+                        text = p.voiceCommand,
                         isPrimary = false,
                         onClick = onVoiceSearch,
                         modifier = Modifier.fillMaxWidth(),
@@ -2020,20 +2025,20 @@ private fun SyncOffsetOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("A/V Synchronizace", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = EstuaryColors.TextPrimary)
+                    Text(LocalAppStrings.current.player.avSyncTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = EstuaryColors.TextPrimary)
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = EstuaryColors.TextSecondary)
+                        Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = EstuaryColors.TextSecondary)
                     }
                 }
-                Text("Zpoždění zvuku: ${audioDelayMs} ms", color = EstuaryColors.TextPrimary)
+                Text(LocalAppStrings.current.player.audioDelayMs(audioDelayMs), color = EstuaryColors.TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     EstuaryActionButton("-100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(-100L) }, modifier = Modifier.weight(1f).focusRequester(firstFocusRequester))
                     EstuaryActionButton("+100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(100L) }, modifier = Modifier.weight(1f))
                 }
-                Text("Zpoždění titulků: ${subtitleDelayMs} ms", color = EstuaryColors.TextPrimary)
+                Text(LocalAppStrings.current.player.subtitleDelayMs(subtitleDelayMs), color = EstuaryColors.TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     EstuaryActionButton("-100 ms", isPrimary = false, onClick = { onAdjustSubtitleDelay(-100L) }, modifier = Modifier.weight(1f))
                     EstuaryActionButton("+100 ms", isPrimary = false, onClick = { onAdjustSubtitleDelay(100L) }, modifier = Modifier.weight(1f))
@@ -2093,7 +2098,7 @@ private fun TrackSelectorOverlay(
                         onClick = onDismiss,
                         modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = EstuaryColors.TextSecondary)
+                        Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = EstuaryColors.TextSecondary)
                     }
                 }
 
@@ -2106,7 +2111,7 @@ private fun TrackSelectorOverlay(
                     if (allowDisable) {
                         item {
                             TrackOptionRow(
-                                label = "Vypnuto",
+                                label = LocalAppStrings.current.player.off,
                                 isSelected = selectedIndex == null,
                                 onClick = { onSelect(null) },
                                 modifier = Modifier.focusRequester(firstFocusRequester)
@@ -2160,7 +2165,7 @@ private fun TrackOptionRow(
         )
         if (isSelected) {
             Spacer(modifier = Modifier.size(8.dp))
-            EstuaryBadge("Aktivní", containerColor = EstuaryColors.Accent)
+            EstuaryBadge(LocalAppStrings.current.common.active, containerColor = EstuaryColors.Accent)
         }
     }
 }

@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyItem
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -488,6 +489,7 @@ fun KodiHomeTile(
                     else -> item.name
                 }
             }
+            val common = LocalAppStrings.current.common
             val line2 = remember(
                 item.id,
                 item.type,
@@ -497,7 +499,8 @@ fun KodiHomeTile(
                 item.recursiveItemCount,
                 item.childCount,
                 item.productionYear,
-                item.albumArtist
+                item.albumArtist,
+                common
             ) {
                 when {
                     item.type == "Episode" -> {
@@ -507,7 +510,7 @@ fun KodiHomeTile(
                     }
                     item.type == "Series" -> {
                         val count = item.recursiveItemCount ?: item.childCount
-                        if (count != null && count > 0) "$count Epizod" else (item.productionYear?.toString() ?: "Seriál")
+                        if (count != null && count > 0) common.episodesCount(count) else (item.productionYear?.toString() ?: common.seriesLabel)
                     }
                     item.productionYear != null -> item.productionYear.toString()
                     !item.albumArtist.isNullOrBlank() -> item.albumArtist

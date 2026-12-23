@@ -322,7 +322,7 @@ fun DetailScreen(
                                 DownloadStatus.DOWNLOADING -> {
                                     val pct = (offlineDownload.progressFraction * 100).toInt()
                                     EstuaryActionButton(
-                                        text = if (offlineDownload.totalBytes > 0L) "Stahuji $pct % (zrušit)" else "Stahuji… (zrušit)",
+                                        text = if (offlineDownload.totalBytes > 0L) d.downloadingCancelPct(pct) else d.downloadingCancel,
                                         isPrimary = false,
                                         onClick = { onCancelOrDeleteDownload(item.id) },
                                         leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) }
@@ -330,20 +330,20 @@ fun DetailScreen(
                                 }
                                 DownloadStatus.COMPLETED -> {
                                     EstuaryActionButton(
-                                        text = "Přehrát offline",
+                                        text = d.playOffline,
                                         isPrimary = false,
                                         onClick = { onPlayOfflineDownload(offlineDownload) },
                                         leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EstuaryColors.Success) }
                                     )
                                     EstuaryActionButton(
-                                        text = "Smazat stažené",
+                                        text = d.deleteDownloaded,
                                         isPrimary = false,
                                         onClick = { onCancelOrDeleteDownload(item.id) }
                                     )
                                 }
                                 else -> {
                                     EstuaryActionButton(
-                                        text = "Stáhnout offline",
+                                        text = d.downloadOffline,
                                         isPrimary = false,
                                         onClick = { onStartOfflineDownload(item) },
                                         leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) }
@@ -363,13 +363,13 @@ fun DetailScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Přidat do playlistu",
+                                text = d.addToPlaylistTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = EstuaryColors.TextPrimary
                             )
                             if (isLoadingPlaylists) {
-                                Text("Načítám playlisty…", style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
+                                Text(d.loadingPlaylists, style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
                             } else if (playlists.isNotEmpty()) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -385,7 +385,7 @@ fun DetailScreen(
                                 }
                             } else {
                                 Text(
-                                    text = "Zatím nemáš žádné playlisty — vytvoř nový níže.",
+                                    text = d.noPlaylistsYet,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = EstuaryColors.TextSecondary
                                 )
@@ -398,12 +398,12 @@ fun DetailScreen(
                                 EstuaryTextInput(
                                     value = newPlaylistName,
                                     onValueChange = { newPlaylistName = it },
-                                    label = "Nový playlist",
-                                    placeholder = "např. Na víkend",
+                                    label = d.newPlaylistLabel,
+                                    placeholder = d.newPlaylistPlaceholder,
                                     modifier = Modifier.weight(1f)
                                 )
                                 EstuaryActionButton(
-                                    text = "Vytvořit",
+                                    text = d.createButton,
                                     isPrimary = true,
                                     onClick = {
                                         onCreatePlaylistAndAdd(newPlaylistName, item.id)
@@ -415,7 +415,7 @@ fun DetailScreen(
                                 Text(
                                     text = playlistActionStatus,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (playlistActionStatus.startsWith("Chyba")) EstuaryColors.Error else EstuaryColors.Success
+                                    color = if (playlistActionStatus.startsWith("Chyba") || playlistActionStatus.startsWith(d.errorPrefix)) EstuaryColors.Error else EstuaryColors.Success
                                 )
                             }
                         }
@@ -460,7 +460,7 @@ fun DetailScreen(
                 ) {
                     if (item.mediaSources.size > 1) {
                         Text(
-                            text = "Verze média",
+                            text = d.mediaVersionsTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = EstuaryColors.TextPrimary
@@ -474,7 +474,7 @@ fun DetailScreen(
                                 EstuaryFilterChip(
                                     selected = selected,
                                     onClick = { onSelectMediaSource(src.id) },
-                                    label = src.name.ifBlank { src.container?.uppercase() ?: "Verze" }
+                                    label = src.name.ifBlank { src.container?.uppercase() ?: d.versionFallback }
                                 )
                             }
                         }
@@ -482,7 +482,7 @@ fun DetailScreen(
 
                     if (audioStreams.isNotEmpty()) {
                         Text(
-                            text = "Zvukové stopy",
+                            text = d.audioTracksTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = EstuaryColors.TextPrimary
@@ -509,14 +509,14 @@ fun DetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Titulky",
+                                text = d.subtitlesTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = EstuaryColors.TextPrimary
                             )
                             if (canDownloadSubtitles) {
                                 EstuaryActionButton(
-                                    text = if (showSubtitleSearch) "Skrýt hledání" else "Stáhnout titulky",
+                                    text = if (showSubtitleSearch) d.hideSearch else d.downloadSubtitles,
                                     isPrimary = false,
                                     onClick = {
                                         val next = !showSubtitleSearch
@@ -537,7 +537,7 @@ fun DetailScreen(
                                 EstuaryFilterChip(
                                     selected = selectedSubtitleStreamIndex == null,
                                     onClick = { onSelectSubtitleStream(null) },
-                                    label = "Vypnuto"
+                                    label = d.off
                                 )
                                 subtitleStreams.forEach { stream ->
                                     val selected = stream.index == selectedSubtitleStreamIndex
@@ -562,7 +562,7 @@ fun DetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    listOf("ces" to "Čeština (CZ)", "slk" to "Slovenština (SK)", "eng" to "Angličtina (EN)").forEach { (lang, label) ->
+                                    listOf("ces" to d.langCzechCz, "slk" to d.langSlovakSk, "eng" to d.langEnglishEn).forEach { (lang, label) ->
                                         EstuaryFilterChip(
                                             selected = subtitleSearchLanguage.equals(lang, ignoreCase = true),
                                             onClick = { onSearchRemoteSubtitles(item.id, lang) },
@@ -580,14 +580,14 @@ fun DetailScreen(
                                             strokeWidth = 2.dp,
                                             color = EstuaryColors.AccentBright
                                         )
-                                        Text("Hledám titulky na serveru…", style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
+                                        Text(d.searchingSubtitles, style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
                                     }
                                 }
                                 if (!subtitleSearchStatus.isNullOrBlank()) {
                                     Text(
                                         text = subtitleSearchStatus,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (subtitleSearchStatus.startsWith("Chyba")) EstuaryColors.Error else EstuaryColors.AccentBright
+                                        color = if (subtitleSearchStatus.startsWith("Chyba") || subtitleSearchStatus.startsWith(d.errorPrefix)) EstuaryColors.Error else EstuaryColors.AccentBright
                                     )
                                 }
                                 remoteSubtitles.take(12).forEach { sub ->
@@ -604,7 +604,7 @@ fun DetailScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = sub.name.ifBlank { "Titulky" },
+                                                text = sub.name.ifBlank { d.subtitlesTitle },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = EstuaryColors.TextPrimary,
@@ -614,8 +614,8 @@ fun DetailScreen(
                                             val meta = buildList {
                                                 sub.providerName?.takeIf { it.isNotBlank() }?.let(this::add)
                                                 sub.format?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
-                                                sub.downloadCount?.let { add("$it stažení") }
-                                                if (sub.isHashMatch == true) add("Shoda hash")
+                                                sub.downloadCount?.let { add(d.downloadsCount(it)) }
+                                                if (sub.isHashMatch == true) add(d.hashMatch)
                                             }.joinToString(" • ")
                                             if (meta.isNotBlank()) {
                                                 Text(
@@ -626,7 +626,7 @@ fun DetailScreen(
                                             }
                                         }
                                         EstuaryActionButton(
-                                            text = if (isDownloading) "Stahuji…" else "Stáhnout",
+                                            text = if (isDownloading) d.downloadingShort else d.downloadShort,
                                             isPrimary = sub.isHashMatch == true,
                                             onClick = {
                                                 if (!isDownloading && sub.id.isNotBlank()) {
@@ -699,7 +699,7 @@ fun DetailScreen(
             item(key = "seasons") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Řady",
+                        text = d.seasonsTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = EstuaryColors.TextPrimary
@@ -735,7 +735,7 @@ fun DetailScreen(
         if (episodes.isNotEmpty()) {
             item(key = "episodes-header") {
                 Text(
-                    text = "Epizody (${episodes.size})",
+                    text = d.episodesTitle(episodes.size),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = EstuaryColors.TextPrimary
@@ -808,7 +808,7 @@ fun DetailScreen(
                         }
                     }
                     EstuaryActionButton(
-                        text = "Přehrát",
+                        text = d.play,
                         isPrimary = true,
                         onClick = { onPlay(episode, true) },
                         modifier = Modifier.focusProperties { canFocus = false }
@@ -821,7 +821,7 @@ fun DetailScreen(
             item(key = "cast") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Obsazení",
+                        text = d.castTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = EstuaryColors.TextPrimary
