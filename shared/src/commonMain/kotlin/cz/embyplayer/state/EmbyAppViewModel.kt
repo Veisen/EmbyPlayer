@@ -65,6 +65,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
@@ -4397,6 +4398,23 @@ class EmbyAppViewModel(
         scope.launch { storage.savePlaybackSettings(newSettings) }
     }
 
+    fun exportSystemBackup() {
+        val jsonStr = runCatching {
+            backupJson.encodeToString(PlaybackSettings.serializer(), _uiState.value.playbackSettings)
+        }.getOrNull()
+        systemControls.exportBackup(jsonStr)
+    }
+
+    fun importSystemBackup() {
+        systemControls.importBackup { restoredJson ->
+            runCatching {
+                backupJson.decodeFromString(PlaybackSettings.serializer(), restoredJson)
+            }.onSuccess { restored ->
+                updatePlaybackSettings(restored)
+            }
+        }
+    }
+
     fun updateAiSettings(newSettings: AiAssistantSettings) {
         _uiState.update { it.copy(aiSettings = newSettings, aiTestStatus = null) }
         scope.launch { storage.saveAiSettings(newSettings) }
@@ -4424,6 +4442,7 @@ class EmbyAppViewModel(
     }
 
     companion object {
+        private val backupJson = Json { ignoreUnknownKeys = true }
         private const val LIBRARY_CACHE_TTL_MS = 10 * 60 * 1000L
         private const val PREVIEW_CACHE_TTL_MS = 10 * 60 * 1000L
         const val FAVORITES_PREVIEW_ID = "__favorites__"

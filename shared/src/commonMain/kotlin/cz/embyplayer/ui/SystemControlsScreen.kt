@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cz.embyplayer.system.AudioOutputInfo
 import cz.embyplayer.system.BluetoothDeviceInfo
+import cz.embyplayer.system.CecSettings
 import cz.embyplayer.system.DisplayModeInfo
 import cz.embyplayer.system.SystemControls
 import cz.embyplayer.system.SystemControlsUiState
@@ -67,6 +68,8 @@ fun SystemControlsScreen(
     state: SystemControlsUiState,
     controller: SystemControls,
     onBack: () -> Unit,
+    onExportBackup: (() -> Unit)? = null,
+    onImportBackup: (() -> Unit)? = null,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val firstFocusRequester = remember { FocusRequester() }
@@ -305,14 +308,38 @@ fun SystemControlsScreen(
             )
             SystemControlsTab.SERVICES -> ServicesTabContent(
                 health = state.health,
+                cecSettings = state.cecSettings,
                 onToggleCec = { controller.setCecEnabled(it) },
+                onUpdateCecSettings = { controller.updateCecSettings(it) },
+                onCecWakeTv = { controller.sendCecWakeTv() },
+                onCecStandbyTv = { controller.sendCecStandbyTv() },
+                onCecActiveSource = { controller.sendCecActiveSource() },
                 onToggleSsh = { controller.setSshEnabled(it) }
             )
             SystemControlsTab.SYSTEM -> SystemHealthTabContent(
                 health = state.health,
+                turnOffTvOnShutdown = state.cecSettings.turnOffTvOnShutdown,
                 onEditTimezone = {
                     timezoneInput = state.health.timezone.ifBlank { "Europe/Prague" }
                     showTimezoneDialog = true
+                },
+                onEnterSleepMode = { standbyTv -> controller.enterSleepMode(standbyTv) },
+                onWakeDisplay = { controller.wakeDisplay() },
+                onSuspendDevice = {
+                    confirmSpec = SystemConfirmDialogSpec(
+                        title = "Uspat systém (Suspend)?",
+                        message = "Systém přejde do hlubokého spánku (Suspend-to-RAM).",
+                        confirmLabel = "Uspat",
+                        onConfirm = { controller.suspendDevice() }
+                    )
+                },
+                onRestartApp = {
+                    confirmSpec = SystemConfirmDialogSpec(
+                        title = "Restartovat aplikaci?",
+                        message = "EmbyPlayer se ukončí a v kiosku se automaticky za 2 s znovu spustí.",
+                        confirmLabel = "Restartovat",
+                        onConfirm = { controller.restartApp() }
+                    )
                 },
                 onRequestReboot = {
                     confirmSpec = SystemConfirmDialogSpec(
@@ -325,11 +352,17 @@ fun SystemControlsScreen(
                 onRequestShutdown = {
                     confirmSpec = SystemConfirmDialogSpec(
                         title = "Vypnout zařízení?",
-                        message = "Zařízení se bezpečně vypne. Pro zapnutí bude nutné odpojit a připojit napájení nebo stisknout tlačítko.",
+                        message = if (state.cecSettings.turnOffTvOnShutdown && state.health.cecAvailable) {
+                            "Zařízení se bezpečně vypne a pošle signál k uspání TV přes HDMI-CEC."
+                        } else {
+                            "Zařízení se bezpečně vypne. Pro zapnutí bude nutné odpojit a připojit napájení nebo stisknout tlačítko."
+                        },
                         confirmLabel = "Vypnout",
-                        onConfirm = { controller.shutdownDevice() }
+                        onConfirm = { controller.shutdownDevice(standbyTv = state.cecSettings.turnOffTvOnShutdown) }
                     )
-                }
+                },
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup
             )
         }
     }
@@ -904,17 +937,25 @@ private fun BluetoothTabContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ServicesTabContent(
     health: SystemHealthInfo,
+    cecSettings: CecSettings,
     onToggleCec: (Boolean) -> Unit,
+    onUpdateCecSettings: (CecSettings) -> Unit,
+    onCecWakeTv: () -> Unit,
+    onCecStandbyTv: () -> Unit,
+    onCecActiveSource: () -> Unit,
     onToggleSsh: (Boolean) -> Unit
 ) {
-    SettingsCard(title = "Služby a HDMI-CEC") {
+    var osdNameDraft by remember(cecSettings.osdName) { mutableStateOf(cecSettings.osdName) }
+
+    SettingsCard(title = "HDMI-CEC (ovládání a napájení TV)") {
         SettingsToggleRow(
             title = "Ovládání TV ovladačem (HDMI-CEC)",
             subtitle = if (health.cecAvailable) {
-                "Služba embyplayer-cec.service převádí šipky, OK, Zpět a média z TV ovladače"
+                "Služba embyplayer-cec.service převádí šipky, OK, Zpět, média a probuzení z TV ovladače"
             } else {
                 "Služba embyplayer-cec.service nebo cec-client není na tomto systému nainstalován"
             },
@@ -922,6 +963,110 @@ private fun ServicesTabContent(
             onCheckedChange = onToggleCec
         )
         HorizontalDivider(color = EstuaryColors.BorderSubtle)
+        Text(
+            text = "Název zařízení v menu TV (max. 13 znaků)",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = EstuaryColors.TextPrimary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("EmbyPlayer", "Kino", "RPi Media", "MediaBox").forEach { preset ->
+                EstuaryFilterChip(
+                    label = preset,
+                    selected = osdNameDraft.equals(preset, ignoreCase = true),
+                    onClick = {
+                        osdNameDraft = preset
+                        onUpdateCecSettings(cecSettings.copy(osdName = preset))
+                    }
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            EstuaryTextInput(
+                value = osdNameDraft,
+                onValueChange = { osdNameDraft = it.take(13) },
+                label = "OSD název",
+                colors = adminFieldColors(),
+                modifier = Modifier.weight(1f)
+            )
+            EstuaryActionButton(
+                text = "Uložit",
+                isPrimary = false,
+                onClick = { onUpdateCecSettings(cecSettings.copy(osdName = osdNameDraft)) }
+            )
+        }
+        HorizontalDivider(color = EstuaryColors.BorderSubtle)
+        SettingsToggleRow(
+            title = "Probudit TV při startu",
+            subtitle = "Po spuštění služby pošle signál k zapnutí TV a přepnutí HDMI vstupu",
+            checked = cecSettings.wakeTvOnStart,
+            onCheckedChange = { onUpdateCecSettings(cecSettings.copy(wakeTvOnStart = it)) }
+        )
+        SettingsToggleRow(
+            title = "Uspat TV při vypnutí RPi",
+            subtitle = "Při vypnutí nebo uspání systému pošle do TV příkaz standby",
+            checked = cecSettings.turnOffTvOnShutdown,
+            onCheckedChange = { onUpdateCecSettings(cecSettings.copy(turnOffTvOnShutdown = it)) }
+        )
+        SettingsToggleRow(
+            title = "Probouzet displej ovladačem",
+            subtitle = "Jakékoli tlačítko na TV ovladači (nebo zapnutí TV) probudí vypnutý HDMI výstup",
+            checked = cecSettings.wakeDisplayOnRemoteKey,
+            onCheckedChange = { onUpdateCecSettings(cecSettings.copy(wakeDisplayOnRemoteKey = it)) }
+        )
+        SettingsToggleRow(
+            title = "Posílat hlasitost (Volume / Mute) do aplikace",
+            subtitle = "Vypnuto = hlasitost ovládá přímo TV nebo AV receiver",
+            checked = cecSettings.forwardVolumeKeys,
+            onCheckedChange = { onUpdateCecSettings(cecSettings.copy(forwardVolumeKeys = it)) }
+        )
+        HorizontalDivider(color = EstuaryColors.BorderSubtle)
+        Text(
+            text = "Chování při vypnutí TV",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = EstuaryColors.TextPrimary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                "SCREEN_OFF" to "Vypnout obrazovku (úsporný režim)",
+                "SUSPEND" to "Uspat systém (Suspend)",
+                "NONE" to "Nedělat nic"
+            ).forEach { entry ->
+                EstuaryFilterChip(
+                    label = entry.second,
+                    selected = cecSettings.onTvStandbyAction == entry.first,
+                    onClick = { onUpdateCecSettings(cecSettings.copy(onTvStandbyAction = entry.first)) }
+                )
+            }
+        }
+        HorizontalDivider(color = EstuaryColors.BorderSubtle)
+        Text(
+            text = "Rychlý test HDMI-CEC",
+            style = MaterialTheme.typography.bodySmall,
+            color = EstuaryColors.TextSecondary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            EstuaryActionButton(text = "Probudit TV", isPrimary = true, onClick = onCecWakeTv)
+            EstuaryActionButton(text = "Přepnout HDMI na RPi", isPrimary = false, onClick = onCecActiveSource)
+            EstuaryActionButton(text = "Uspat TV", isPrimary = false, onClick = onCecStandbyTv)
+        }
+    }
+
+    SettingsCard(title = "Servisní služby") {
         SettingsToggleRow(
             title = "SSH vzdálený přístup",
             subtitle = "Povolí přihlášení přes SSH pro servis a ladění (služba ssh / sshd)",
@@ -930,20 +1075,86 @@ private fun ServicesTabContent(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Poznámka: Přepínání systémových služeb a napájení vyžaduje nastavený sudoers profil (např. rpi/sudoers-embyplayer).",
+            text = "Poznámka: Přepínání služeb, suspend a napájení vyžaduje sudoers profil (rpi/sudoers-embyplayer).",
             style = MaterialTheme.typography.labelSmall,
             color = EstuaryColors.TextSecondary
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SystemHealthTabContent(
     health: SystemHealthInfo,
+    turnOffTvOnShutdown: Boolean,
     onEditTimezone: () -> Unit,
+    onEnterSleepMode: (standbyTv: Boolean) -> Unit,
+    onWakeDisplay: () -> Unit,
+    onSuspendDevice: () -> Unit,
+    onRestartApp: () -> Unit,
     onRequestReboot: () -> Unit,
-    onRequestShutdown: () -> Unit
+    onRequestShutdown: () -> Unit,
+    onExportBackup: (() -> Unit)? = null,
+    onImportBackup: (() -> Unit)? = null
 ) {
+    SettingsCard(title = "Napájení a úsporný režim") {
+        Text(
+            text = "Na Raspberry Pi se doporučuje úsporný režim s vypnutím HDMI výstupu — zařízení zůstane poslouchat na HDMI-CEC a probudí se okamžitě tlačítkem TV ovladače.",
+            style = MaterialTheme.typography.bodySmall,
+            color = EstuaryColors.TextSecondary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            EstuaryActionButton(
+                text = "Úsporný režim",
+                isPrimary = true,
+                onClick = { onEnterSleepMode(false) }
+            )
+            if (health.cecAvailable) {
+                EstuaryActionButton(
+                    text = "Úsporný režim + uspat TV",
+                    isPrimary = false,
+                    onClick = { onEnterSleepMode(true) }
+                )
+            }
+            EstuaryActionButton(
+                text = "Probudit obrazovku",
+                isPrimary = false,
+                onClick = onWakeDisplay
+            )
+            if (health.suspendSupported) {
+                EstuaryActionButton(
+                    text = "Uspat OS (Suspend)",
+                    isPrimary = false,
+                    onClick = onSuspendDevice
+                )
+            }
+        }
+        HorizontalDivider(color = EstuaryColors.BorderSubtle)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            EstuaryActionButton(
+                text = "Restartovat aplikaci",
+                isPrimary = false,
+                onClick = onRestartApp
+            )
+            EstuaryActionButton(
+                text = "Restartovat zařízení",
+                isPrimary = false,
+                onClick = onRequestReboot
+            )
+            EstuaryActionButton(
+                text = if (turnOffTvOnShutdown && health.cecAvailable) "Vypnout zařízení (+ TV)" else "Vypnout zařízení",
+                isPrimary = true,
+                onClick = onRequestShutdown
+            )
+        }
+    }
+
     SettingsCard(title = "Stav hardwaru a systému") {
         if (!health.throttlingWarning.isNullOrBlank()) {
             Box(
@@ -987,25 +1198,36 @@ private fun SystemHealthTabContent(
         }
     }
 
-    SettingsCard(title = "Napájení zařízení") {
-        Text(
-            text = "Restartuje nebo bezpečně vypne celé Raspberry Pi / Linux zařízení.",
-            style = MaterialTheme.typography.bodySmall,
-            color = EstuaryColors.TextSecondary
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            EstuaryActionButton(
-                text = "Restartovat",
-                isPrimary = false,
-                onClick = onRequestReboot
+    if (onExportBackup != null || onImportBackup != null) {
+        SettingsCard(title = "Záloha a obnova nastavení") {
+            Text(
+                text = "Uloží a obnoví konfiguraci HDMI-CEC a nastavení přehrávání/spořiče do souboru ~/embyplayer-backup.json (a na připojené USB, pokud je zapisovatelné). Hesla a tokeny se nezálohují.",
+                style = MaterialTheme.typography.bodySmall,
+                color = EstuaryColors.TextSecondary
             )
-            EstuaryActionButton(
-                text = "Vypnout",
-                isPrimary = true,
-                onClick = onRequestShutdown
-            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (onExportBackup != null) {
+                    EstuaryActionButton(
+                        text = "Zálohovat nastavení",
+                        isPrimary = false,
+                        onClick = onExportBackup
+                    )
+                }
+                if (onImportBackup != null) {
+                    EstuaryActionButton(
+                        text = "Obnovit ze zálohy",
+                        isPrimary = false,
+                        onClick = onImportBackup
+                    )
+                }
+            }
         }
     }
+
+    AppUpdateCard()
 }
 
 @Composable

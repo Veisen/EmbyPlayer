@@ -42,6 +42,16 @@ data class BluetoothDeviceInfo(
 )
 
 @Immutable
+data class CecSettings(
+    val osdName: String = "EmbyPlayer",
+    val wakeTvOnStart: Boolean = true,
+    val turnOffTvOnShutdown: Boolean = true,
+    val wakeDisplayOnRemoteKey: Boolean = true,
+    val forwardVolumeKeys: Boolean = false,
+    val onTvStandbyAction: String = "SCREEN_OFF" // "NONE", "SCREEN_OFF", "SUSPEND"
+)
+
+@Immutable
 data class SystemHealthInfo(
     val model: String = "",
     val hostname: String = "",
@@ -56,6 +66,7 @@ data class SystemHealthInfo(
     val sshEnabled: Boolean = false,
     val cecEnabled: Boolean = false,
     val cecAvailable: Boolean = false,
+    val suspendSupported: Boolean = false,
     val displayBackend: String = "",
     val audioVolumePercent: Int? = null
 )
@@ -81,6 +92,7 @@ data class SystemControlsUiState(
     val bluetoothEnabled: Boolean = false,
     val bluetoothScanning: Boolean = false,
     val bluetoothDevices: List<BluetoothDeviceInfo> = emptyList(),
+    val cecSettings: CecSettings = CecSettings(),
     val health: SystemHealthInfo = SystemHealthInfo()
 )
 
@@ -89,6 +101,7 @@ interface SystemControls {
     val state: StateFlow<SystemControlsUiState>
 
     fun refreshAll() {}
+    fun refreshHealth() {}
     fun dismissStatus() {}
 
     // Display
@@ -117,12 +130,26 @@ interface SystemControls {
     fun disconnectBluetooth(mac: String) {}
     fun removeBluetooth(mac: String) {}
 
-    // Services & Power
+    // HDMI-CEC & Services
     fun setSshEnabled(enabled: Boolean) {}
     fun setCecEnabled(enabled: Boolean) {}
+    fun updateCecSettings(settings: CecSettings) {}
+    fun sendCecWakeTv() {}
+    fun sendCecStandbyTv() {}
+    fun sendCecActiveSource() {}
+
+    // System, Sleep & Power
     fun setTimezone(timezone: String) {}
+    fun enterSleepMode(standbyTv: Boolean = false) {}
+    fun wakeDisplay() {}
+    fun suspendDevice() {}
+    fun restartApp() {}
     fun rebootDevice() {}
-    fun shutdownDevice() {}
+    fun shutdownDevice(standbyTv: Boolean = true) {}
+
+    // Backup / Restore (non-secret configuration)
+    fun exportBackup(playbackSettingsJson: String? = null) {}
+    fun importBackup(onRestoredPlaybackJson: (String) -> Unit = {}) {}
 }
 
 object UnsupportedSystemControls : SystemControls {

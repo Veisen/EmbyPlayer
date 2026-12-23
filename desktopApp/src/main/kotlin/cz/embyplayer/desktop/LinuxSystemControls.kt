@@ -2,6 +2,7 @@ package cz.embyplayer.desktop
 
 import cz.embyplayer.system.AudioOutputInfo
 import cz.embyplayer.system.BluetoothDeviceInfo
+import cz.embyplayer.system.CecSettings
 import cz.embyplayer.system.DisplayModeInfo
 import cz.embyplayer.system.PendingDisplayRevert
 import cz.embyplayer.system.SystemControls
@@ -21,6 +22,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /**
  * Linux / Raspberry Pi kiosk system controls backed by standard CLI utilities:
@@ -45,6 +52,20 @@ class LinuxSystemControls : SystemControls {
         _state.update { it.copy(statusMessage = null, isStatusError = false) }
     }
 
+    override fun refreshHealth() {
+        if (!isSupported) return
+        scope.launch {
+            val cecSettings = loadCecSettingsInternal()
+            val health = loadHealthInternal(_state.value.health.audioVolumePercent)
+            _state.update {
+                it.copy(
+                    cecSettings = cecSettings,
+                    health = health.copy(displayBackend = it.health.displayBackend)
+                )
+            }
+        }
+    }
+
     override fun refreshAll() {
         if (!isSupported) return
         scope.launch {
@@ -53,6 +74,7 @@ class LinuxSystemControls : SystemControls {
             val (wifiOn, nets) = loadWifiInternal(rescan = false)
             val (audioList, volume) = loadAudioOutputsInternal()
             val (btOn, btDevices) = loadBluetoothInternal()
+            val cecSettings = loadCecSettingsInternal()
             val health = loadHealthInternal(volume)
             _state.update {
                 it.copy(
@@ -63,6 +85,7 @@ class LinuxSystemControls : SystemControls {
                     audioOutputs = audioList,
                     bluetoothEnabled = btOn,
                     bluetoothDevices = btDevices,
+                    cecSettings = cecSettings,
                     health = health.copy(displayBackend = modes.backend)
                 )
             }
@@ -673,6 +696,215 @@ class LinuxSystemControls : SystemControls {
         }
     }
 
+    private val cecConfigFile: File
+        get() = File(System.getProperty("user.home"), ".config/embyplayer/cec.conf")
+
+    private val asleepMarkerFile = File("/tmp/embyplayer-display-asleep")
+
+    private fun loadCecSettingsInternal(): CecSettings {
+        val file = cecConfigFile.takeIf { it.exists() }
+            ?: File("/etc/embyplayer/cec.conf").takeIf { it.exists() }
+            ?: return CecSettings()
+        val map = mutableMapOf<String, String>()
+        runCatching {
+            file.forEachLine { raw ->
+                val line = raw.trim()
+                if (line.isEmpty() || line.startsWith("#") || !line.contains("=")) return@forEachLine
+                val (k, v) = line.split("=", limit = 2)
+                map[k.trim().lowercase()] = v.trim().trim('"', '\'')
+            }
+        }
+        fun boolOf(key: String, default: Boolean): Boolean {
+            val v = map[key]?.lowercase() ?: return default
+            return v == "1" || v == "true" || v == "yes" || v == "on"
+        }
+        val action = map["on_tv_standby_action"]?.uppercase()?.takeIf {
+            it == "NONE" || it == "SCREEN_OFF" || it == "SUSPEND"
+        } ?: "SCREEN_OFF"
+        return CecSettings(
+            osdName = map["osd_name"]?.take(13)?.ifBlank { "EmbyPlayer" } ?: "EmbyPlayer",
+            wakeTvOnStart = boolOf("wake_tv_on_start", true),
+            turnOffTvOnShutdown = boolOf("turn_off_tv_on_shutdown", true),
+            wakeDisplayOnRemoteKey = boolOf("wake_display_on_remote_key", true),
+            forwardVolumeKeys = boolOf("forward_volume_keys", false),
+            onTvStandbyAction = action
+        )
+    }
+
+    override fun updateCecSettings(settings: CecSettings) {
+        if (!isSupported) return
+        scope.launch {
+            val cleanName = settings.osdName.trim().take(13).ifBlank { "EmbyPlayer" }
+            val normalized = settings.copy(osdName = cleanName)
+            val saved = runCatching {
+                cecConfigFile.parentFile?.mkdirs()
+                cecConfigFile.writeText(
+                    buildString {
+                        appendLine("osd_name=$cleanName")
+                        appendLine("wake_tv_on_start=${if (normalized.wakeTvOnStart) 1 else 0}")
+                        appendLine("turn_off_tv_on_shutdown=${if (normalized.turnOffTvOnShutdown) 1 else 0}")
+                        appendLine("wake_display_on_remote_key=${if (normalized.wakeDisplayOnRemoteKey) 1 else 0}")
+                        appendLine("forward_volume_keys=${if (normalized.forwardVolumeKeys) 1 else 0}")
+                        appendLine("on_tv_standby_action=${normalized.onTvStandbyAction}")
+                    }
+                )
+            }
+            if (saved.isFailure) {
+                setStatus("Nelze uložit nastavení CEC: ${saved.exceptionOrNull()?.message}", isError = true)
+                return@launch
+            }
+            _state.update { it.copy(cecSettings = normalized) }
+            val cecActive = _state.value.health.cecEnabled
+            if (cecActive) {
+                val res = runCmd("sudo", "-n", "systemctl", "restart", "embyplayer-cec.service")
+                setStatus(
+                    if (res.exitCode == 0) "Nastavení HDMI-CEC uloženo a služba restartována."
+                    else "Nastavení HDMI-CEC uloženo (restart služby vyžaduje sudo pravidlo).",
+                    isError = false
+                )
+            } else {
+                setStatus("Nastavení HDMI-CEC uloženo.", isError = false)
+            }
+        }
+    }
+
+    private suspend fun sendCecClientCommand(command: String): CmdResult = withContext(Dispatchers.IO) {
+        if (!hasCommand("cec-client")) {
+            return@withContext CmdResult(-1, "cec-client není nainstalován")
+        }
+        try {
+            val proc = ProcessBuilder("cec-client", "-s", "-d", "1")
+                .redirectErrorStream(true)
+                .start()
+            proc.outputStream.bufferedWriter().use { w ->
+                w.write(command)
+                w.newLine()
+                w.flush()
+            }
+            val out = proc.inputStream.bufferedReader().readText()
+            val finished = proc.waitFor(6, TimeUnit.SECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                CmdResult(-1, "Timeout")
+            } else {
+                CmdResult(proc.exitValue(), out)
+            }
+        } catch (err: Throwable) {
+            CmdResult(-1, err.message ?: err.toString())
+        }
+    }
+
+    override fun sendCecWakeTv() {
+        if (!isSupported) return
+        scope.launch {
+            val r1 = sendCecClientCommand("on 0")
+            sendCecClientCommand("as")
+            setStatus(
+                if (r1.exitCode == 0) "Odeslán příkaz k probuzení TV přes HDMI-CEC."
+                else "HDMI-CEC probuzení selhalo: ${r1.output.take(100)}",
+                isError = r1.exitCode != 0
+            )
+        }
+    }
+
+    override fun sendCecStandbyTv() {
+        if (!isSupported) return
+        scope.launch {
+            val res = sendCecClientCommand("standby 0")
+            setStatus(
+                if (res.exitCode == 0) "Odeslán příkaz k uspání TV přes HDMI-CEC."
+                else "HDMI-CEC uspání selhalo: ${res.output.take(100)}",
+                isError = res.exitCode != 0
+            )
+        }
+    }
+
+    override fun sendCecActiveSource() {
+        if (!isSupported) return
+        scope.launch {
+            val res = sendCecClientCommand("as")
+            setStatus(
+                if (res.exitCode == 0) "Přepnut HDMI vstup TV na toto zařízení."
+                else "HDMI-CEC přepnutí zdroje selhalo: ${res.output.take(100)}",
+                isError = res.exitCode != 0
+            )
+        }
+    }
+
+    private suspend fun setDisplayPowerInternal(on: Boolean): Boolean {
+        var applied = false
+        if (hasCommand("wlr-randr")) {
+            val flag = if (on) "--on" else "--off"
+            val outputs = _state.value.displayModes.map { it.outputName }.distinct().ifEmpty {
+                val raw = runCmd("wlr-randr").output
+                raw.lines()
+                    .filter { it.isNotBlank() && !it.first().isWhitespace() }
+                    .map { it.trim().substringBefore(' ') }
+                    .distinct()
+            }
+            for (output in outputs) {
+                val res = runCmd("wlr-randr", "--output", output, flag)
+                if (res.exitCode == 0) applied = true
+            }
+        }
+        if (!applied && hasCommand("xset")) {
+            val res = runCmd("xset", "dpms", "force", if (on) "on" else "off")
+            if (res.exitCode == 0) applied = true
+        }
+        if (!applied && hasCommand("vcgencmd")) {
+            val res = runCmd("vcgencmd", "display_power", if (on) "1" else "0")
+            if (res.exitCode == 0) applied = true
+        }
+        return applied
+    }
+
+    override fun enterSleepMode(standbyTv: Boolean) {
+        if (!isSupported) return
+        scope.launch {
+            runCatching { asleepMarkerFile.writeText("1\n") }
+            if (standbyTv) {
+                sendCecClientCommand("standby 0")
+            }
+            val off = setDisplayPowerInternal(false)
+            setStatus(
+                if (off) "Úsporný režim aktivní. Pro probuzení stiskněte libovolné tlačítko na ovladači."
+                else "Úsporný režim: displej se nepodařilo vypnout (chybí wlr-randr/xset/vcgencmd).",
+                isError = !off
+            )
+        }
+    }
+
+    override fun wakeDisplay() {
+        if (!isSupported) return
+        scope.launch {
+            runCatching { if (asleepMarkerFile.exists()) asleepMarkerFile.delete() }
+            val on = setDisplayPowerInternal(true)
+            setStatus(
+                if (on) "Displej probuzen." else "Probuzení displeje selhalo.",
+                isError = !on
+            )
+        }
+    }
+
+    override fun suspendDevice() {
+        if (!isSupported) return
+        scope.launch {
+            if (_state.value.cecSettings.turnOffTvOnShutdown) {
+                sendCecClientCommand("standby 0")
+            }
+            val res = runCmd("sudo", "-n", "systemctl", "suspend")
+            if (res.exitCode != 0) {
+                setStatus("Suspend není podporován nebo chybí sudo pravidlo: ${res.output.take(120)}", isError = true)
+            }
+        }
+    }
+
+    override fun restartApp() {
+        if (!isSupported) return
+        // V kiosku (embyplayer-kiosk.sh) smyčka po čistém ukončení aplikaci za 2 s znovu spustí.
+        kotlin.system.exitProcess(0)
+    }
+
     override fun rebootDevice() {
         if (!isSupported) return
         scope.launch {
@@ -683,13 +915,129 @@ class LinuxSystemControls : SystemControls {
         }
     }
 
-    override fun shutdownDevice() {
+    override fun shutdownDevice(standbyTv: Boolean) {
         if (!isSupported) return
         scope.launch {
+            if (standbyTv) {
+                sendCecClientCommand("standby 0")
+            }
             val res = runCmd("sudo", "-n", "systemctl", "poweroff")
             if (res.exitCode != 0) {
                 setStatus("Vypnutí selhalo (chybí sudo pravidlo): ${res.output.take(120)}", isError = true)
             }
+        }
+    }
+
+    private val backupJson = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+    }
+
+    private fun findWritableUsbDirs(): List<File> {
+        val candidates = mutableListOf<File>()
+        listOf("/media", "/run/media", "/mnt").forEach { rootPath ->
+            val root = File(rootPath)
+            if (!root.isDirectory) return@forEach
+            root.listFiles()?.forEach { child ->
+                if (!child.isDirectory) return@forEach
+                if (child.canWrite()) {
+                    candidates.add(child)
+                } else {
+                    child.listFiles()?.forEach { sub ->
+                        if (sub.isDirectory && sub.canWrite()) candidates.add(sub)
+                    }
+                }
+            }
+        }
+        return candidates.distinctBy { it.absolutePath }
+    }
+
+    private fun defaultBackupFile(): File =
+        File(System.getProperty("user.home"), "embyplayer-backup.json")
+
+    override fun exportBackup(playbackSettingsJson: String?) {
+        if (!isSupported) return
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cecText = cecConfigFile.takeIf { it.exists() }?.readText().orEmpty()
+                    val payload = buildJsonObject {
+                        put("format", "embyplayer-backup-v1")
+                        put("cecConf", cecText)
+                        if (!playbackSettingsJson.isNullOrBlank()) {
+                            put("playbackSettings", backupJson.parseToJsonElement(playbackSettingsJson))
+                        }
+                    }.toString()
+                    val homeFile = defaultBackupFile()
+                    homeFile.writeText(payload)
+                    val savedPaths = mutableListOf(homeFile.absolutePath)
+                    findWritableUsbDirs().forEach { dir ->
+                        runCatching {
+                            val usbFile = File(dir, "embyplayer-backup.json")
+                            usbFile.writeText(payload)
+                            savedPaths.add(usbFile.absolutePath)
+                        }
+                    }
+                    savedPaths
+                }
+            }
+            res.fold(
+                onSuccess = { paths ->
+                    setStatus(
+                        "Záloha uložena (bez hesel a tokenů): ${paths.joinToString(", ")}",
+                        isError = false
+                    )
+                },
+                onFailure = { err ->
+                    setStatus("Záloha selhala: ${err.message ?: err}", isError = true)
+                }
+            )
+        }
+    }
+
+    override fun importBackup(onRestoredPlaybackJson: (String) -> Unit) {
+        if (!isSupported) return
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val candidateFiles = buildList {
+                        findWritableUsbDirs().forEach { dir ->
+                            val f = File(dir, "embyplayer-backup.json")
+                            if (f.isFile) add(f)
+                        }
+                        val homeFile = defaultBackupFile()
+                        if (homeFile.isFile) add(homeFile)
+                    }
+                    val source = candidateFiles.maxByOrNull { it.lastModified() }
+                        ?: error("Soubor embyplayer-backup.json nebyl nalezen (ani v domovské složce, ani na USB).")
+                    val obj = backupJson.parseToJsonElement(source.readText()).jsonObject
+                    val cecText = obj["cecConf"]?.jsonPrimitive?.contentOrNull
+                    if (!cecText.isNullOrBlank()) {
+                        cecConfigFile.parentFile?.mkdirs()
+                        cecConfigFile.writeText(cecText)
+                    }
+                    val playbackElement = obj["playbackSettings"]?.toString()
+                    Pair(source.absolutePath, playbackElement)
+                }
+            }
+            res.fold(
+                onSuccess = { (path, playbackJson) ->
+                    val cecSettings = loadCecSettingsInternal()
+                    _state.update { it.copy(cecSettings = cecSettings) }
+                    if (_state.value.health.cecEnabled) {
+                        runCmd("sudo", "-n", "systemctl", "restart", "embyplayer-cec.service")
+                    }
+                    if (!playbackJson.isNullOrBlank()) {
+                        withContext(Dispatchers.Main) {
+                            onRestoredPlaybackJson(playbackJson)
+                        }
+                    }
+                    setStatus("Záloha obnovena z: $path", isError = false)
+                },
+                onFailure = { err ->
+                    setStatus("Obnova zálohy selhala: ${err.message ?: err}", isError = true)
+                }
+            )
         }
     }
 
@@ -730,6 +1078,9 @@ class LinuxSystemControls : SystemControls {
             runCmd("systemctl", "is-active", "sshd").output.trim() == "active"
         val cecUnitExists = runCmd("systemctl", "list-unit-files", "embyplayer-cec.service").output.contains("embyplayer-cec.service")
         val cecActive = cecUnitExists && runCmd("systemctl", "is-active", "embyplayer-cec.service").output.trim() == "active"
+        val suspendSupported = runCatching {
+            File("/sys/power/state").takeIf { it.exists() }?.readText()?.contains("mem") == true
+        }.getOrDefault(false)
 
         return SystemHealthInfo(
             model = model,
@@ -745,6 +1096,7 @@ class LinuxSystemControls : SystemControls {
             sshEnabled = sshActive,
             cecEnabled = cecActive,
             cecAvailable = cecUnitExists || hasCommand("cec-client"),
+            suspendSupported = suspendSupported,
             audioVolumePercent = volumePercent
         )
     }

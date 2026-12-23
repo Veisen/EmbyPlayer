@@ -39,10 +39,13 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -144,6 +147,7 @@ fun EmbyApp(
     val uiState by viewModel.uiState.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
     val detectedCaps by viewModel.detectedAudioCapabilities.collectAsState()
+    val systemState by viewModel.systemControls.state.collectAsState()
     val focusManager = LocalFocusManager.current
     val inputModeManager = LocalInputModeManager.current
     val homeNavFocusRequester = remember { FocusRequester() }
@@ -196,9 +200,11 @@ fun EmbyApp(
         }
     }
 
-    // Idle screensaver state (never sets keepScreenOn / wake lock / DPMS inhibit)
+    // Idle screensaver & display sleep state (never sets keepScreenOn / wake lock / DPMS inhibit)
     var lastInteractionMs by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
     var isScreensaverActive by remember { mutableStateOf(false) }
+    var isDisplayAsleep by remember { mutableStateOf(false) }
+    var showPowerMenuDialog by remember { mutableStateOf(false) }
     var pendingSettingsCategory by remember { mutableStateOf(SettingsCategory.PLAYBACK) }
     var consumeNextKeyUp by remember { mutableStateOf(false) }
     val recordUserInteraction = {
@@ -208,9 +214,32 @@ fun EmbyApp(
         isScreensaverActive = false
         lastInteractionMs = Clock.System.now().toEpochMilliseconds()
     }
+    val wakeFromDisplaySleep = {
+        if (isDisplayAsleep) {
+            isDisplayAsleep = false
+            if (viewModel.systemControls.isSupported) {
+                viewModel.systemControls.wakeDisplay()
+            }
+        }
+        isScreensaverActive = false
+        lastInteractionMs = Clock.System.now().toEpochMilliseconds()
+    }
+    LaunchedEffect(uiState.session?.userId, viewModel.systemControls.isSupported) {
+        if (!viewModel.systemControls.isSupported || uiState.session == null) return@LaunchedEffect
+        while (true) {
+            viewModel.systemControls.refreshHealth()
+            delay(60.seconds)
+        }
+    }
     LaunchedEffect(playerState.isActive, uiState.session?.userId) {
         if (playerState.isActive || uiState.session == null) {
             isScreensaverActive = false
+            if (isDisplayAsleep) {
+                isDisplayAsleep = false
+                if (viewModel.systemControls.isSupported) {
+                    viewModel.systemControls.wakeDisplay()
+                }
+            }
         }
         lastInteractionMs = Clock.System.now().toEpochMilliseconds()
     }
@@ -219,15 +248,16 @@ fun EmbyApp(
         playerState.isActive,
         uiState.playbackSettings.screensaverEnabled,
         uiState.playbackSettings.screensaverTimeoutMinutes,
-        isScreensaverActive
+        isScreensaverActive,
+        isDisplayAsleep
     ) {
         val enabled = uiState.playbackSettings.screensaverEnabled
         val timeoutMin = uiState.playbackSettings.screensaverTimeoutMinutes
-        if (!enabled || timeoutMin <= 0 || playerState.isActive || uiState.session == null || isScreensaverActive) {
+        if (!enabled || timeoutMin <= 0 || playerState.isActive || uiState.session == null || isScreensaverActive || isDisplayAsleep) {
             return@LaunchedEffect
         }
         val timeoutMs = timeoutMin * 60_000L
-        while (!isScreensaverActive) {
+        while (!isScreensaverActive && !isDisplayAsleep) {
             val elapsed = Clock.System.now().toEpochMilliseconds() - lastInteractionMs
             val remaining = timeoutMs - elapsed
             if (remaining <= 0L) {
@@ -235,6 +265,34 @@ fun EmbyApp(
                 break
             }
             delay(minOf(remaining, 1_000L))
+        }
+    }
+    LaunchedEffect(
+        uiState.session?.userId,
+        playerState.isActive,
+        uiState.playbackSettings.displaySleepTimeoutMinutes,
+        uiState.playbackSettings.displaySleepStandbyTv,
+        isDisplayAsleep
+    ) {
+        val timeoutMin = uiState.playbackSettings.displaySleepTimeoutMinutes
+        if (timeoutMin <= 0 || playerState.isActive || uiState.session == null || isDisplayAsleep) {
+            return@LaunchedEffect
+        }
+        val timeoutMs = timeoutMin * 60_000L
+        while (!isDisplayAsleep) {
+            val elapsed = Clock.System.now().toEpochMilliseconds() - lastInteractionMs
+            val remaining = timeoutMs - elapsed
+            if (remaining <= 0L) {
+                isScreensaverActive = false
+                isDisplayAsleep = true
+                if (viewModel.systemControls.isSupported) {
+                    viewModel.systemControls.enterSleepMode(
+                        standbyTv = uiState.playbackSettings.displaySleepStandbyTv
+                    )
+                }
+                break
+            }
+            delay(minOf(remaining, 2_000L))
         }
     }
 
@@ -351,8 +409,13 @@ fun EmbyApp(
             viewModel.customKeyboardBackIntercept = null
         }
     }
-    androidx.compose.runtime.DisposableEffect(isScreensaverActive) {
-        viewModel.screensaverBackIntercept = if (isScreensaverActive) {
+    androidx.compose.runtime.DisposableEffect(isScreensaverActive, isDisplayAsleep) {
+        viewModel.screensaverBackIntercept = if (isDisplayAsleep) {
+            {
+                wakeFromDisplaySleep()
+                true
+            }
+        } else if (isScreensaverActive) {
             {
                 dismissScreensaver()
                 true
@@ -375,7 +438,7 @@ fun EmbyApp(
             modifier = Modifier
                 .fillMaxSize()
                 .onFocusChanged { anyChildHasFocus = it.hasFocus || it.isFocused }
-                .pointerInput(isScreensaverActive) {
+                .pointerInput(isScreensaverActive, isDisplayAsleep) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -383,7 +446,11 @@ fun EmbyApp(
                                 event.type == PointerEventType.Scroll ||
                                 event.type == PointerEventType.Move
                             ) {
-                                if (!isScreensaverActive) {
+                                if (isDisplayAsleep) {
+                                    if (event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) {
+                                        wakeFromDisplaySleep()
+                                    }
+                                } else if (!isScreensaverActive) {
                                     recordUserInteraction()
                                 } else if (event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) {
                                     dismissScreensaver()
@@ -393,6 +460,14 @@ fun EmbyApp(
                     }
                 }
                 .onPreviewKeyEvent { keyEvent ->
+                    if (isDisplayAsleep) {
+                        if (keyEvent.type == KeyEventType.KeyDown) {
+                            consumeNextKeyUp = true
+                            wakeFromDisplaySleep()
+                            return@onPreviewKeyEvent true
+                        }
+                        return@onPreviewKeyEvent true
+                    }
                     if (isScreensaverActive) {
                         if (keyEvent.type == KeyEventType.KeyDown) {
                             consumeNextKeyUp = true
@@ -839,6 +914,38 @@ fun EmbyApp(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val tempHigh = (systemState.health.cpuTempCelsius ?: 0f) >= 80f
+                                    val hwWarning = systemState.health.throttlingWarning
+                                    if (viewModel.systemControls.isSupported && (!hwWarning.isNullOrBlank() || tempHigh)) {
+                                        val badgeLabel = when {
+                                            hwWarning?.contains("Podpětí", ignoreCase = true) == true -> "PODPĚTÍ"
+                                            hwWarning?.contains("Přehřívání", ignoreCase = true) == true || tempHigh ->
+                                                "TEPLOTA ${systemState.health.cpuTempCelsius?.toInt() ?: ""}°C"
+                                            else -> "NAPÁJENÍ"
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(EstuaryShapes.Button)
+                                                .background(EstuaryColors.Warning.copy(alpha = 0.28f), EstuaryShapes.Button)
+                                                .clickable { viewModel.navigateTo(AppRoute.SystemControls) }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Warning,
+                                                contentDescription = hwWarning ?: badgeLabel,
+                                                tint = EstuaryColors.Warning,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = badgeLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = EstuaryColors.Warning
+                                            )
+                                        }
+                                    }
                                     if (uiState.audioSettings.passthroughEnabled) {
                                         EstuaryBadge(
                                             text = "AVR PASSTHROUGH",
@@ -1086,6 +1193,8 @@ fun EmbyApp(
                                             state = sysState,
                                             controller = viewModel.systemControls,
                                             onBack = { viewModel.navigateBack() },
+                                            onExportBackup = viewModel::exportSystemBackup,
+                                            onImportBackup = viewModel::importSystemBackup,
                                             onRegisterRecoverFocus = { screenRecoverFocus = it }
                                         )
                                     }
@@ -1184,7 +1293,9 @@ fun EmbyApp(
                                         }
                                     }
                                 },
-                                onLogout = viewModel::logout
+                                onLogout = viewModel::logout,
+                                showPowerButton = viewModel.systemControls.isSupported,
+                                onOpenPowerMenu = { showPowerMenuDialog = true }
                             )
                             Box(
                                 modifier = Modifier
@@ -1589,7 +1700,140 @@ fun EmbyApp(
                 }
             }
 
-            if (isScreensaverActive && !playerState.isActive && session != null) {
+            if (showPowerMenuDialog && viewModel.systemControls.isSupported) {
+                var confirmPowerAction by remember { mutableStateOf<String?>(null) }
+                AlertDialog(
+                    onDismissRequest = { showPowerMenuDialog = false },
+                    containerColor = EstuaryColors.SurfaceSolid,
+                    title = {
+                        Text(
+                            text = when (confirmPowerAction) {
+                                "RESTART_APP" -> "Restartovat aplikaci?"
+                                "REBOOT" -> "Restartovat zařízení?"
+                                "SHUTDOWN" -> "Vypnout zařízení?"
+                                else -> "Napájení"
+                            },
+                            color = EstuaryColors.TextPrimary
+                        )
+                    },
+                    text = {
+                        when (confirmPowerAction) {
+                            "RESTART_APP" -> Text(
+                                "EmbyPlayer se ukončí a v kiosku se automaticky znovu spustí.",
+                                color = EstuaryColors.TextSecondary
+                            )
+                            "REBOOT" -> Text(
+                                "Zařízení se restartuje a aplikace se po startu znovu otevře.",
+                                color = EstuaryColors.TextSecondary
+                            )
+                            "SHUTDOWN" -> Text(
+                                if (systemState.cecSettings.turnOffTvOnShutdown && systemState.health.cecAvailable) {
+                                    "Zařízení se bezpečně vypne a pošle signál k uspání TV přes HDMI-CEC."
+                                } else {
+                                    "Zařízení se bezpečně vypne."
+                                },
+                                color = EstuaryColors.TextSecondary
+                            )
+                            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                EstuaryActionButton(
+                                    text = "Úsporný režim",
+                                    isPrimary = true,
+                                    onClick = {
+                                        showPowerMenuDialog = false
+                                        isScreensaverActive = false
+                                        isDisplayAsleep = true
+                                        viewModel.systemControls.enterSleepMode(standbyTv = false)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                if (systemState.health.cecAvailable) {
+                                    EstuaryActionButton(
+                                        text = "Úsporný režim + uspat TV",
+                                        isPrimary = false,
+                                        onClick = {
+                                            showPowerMenuDialog = false
+                                            isScreensaverActive = false
+                                            isDisplayAsleep = true
+                                            viewModel.systemControls.enterSleepMode(standbyTv = true)
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    EstuaryActionButton(
+                                        text = "Probudit TV (CEC)",
+                                        isPrimary = false,
+                                        onClick = {
+                                            showPowerMenuDialog = false
+                                            viewModel.systemControls.sendCecWakeTv()
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (systemState.health.suspendSupported) {
+                                    EstuaryActionButton(
+                                        text = "Uspat OS (Suspend)",
+                                        isPrimary = false,
+                                        onClick = {
+                                            showPowerMenuDialog = false
+                                            viewModel.systemControls.suspendDevice()
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                HorizontalDivider(color = EstuaryColors.BorderSubtle)
+                                EstuaryActionButton(
+                                    text = "Restartovat aplikaci",
+                                    isPrimary = false,
+                                    onClick = { confirmPowerAction = "RESTART_APP" },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                EstuaryActionButton(
+                                    text = "Restartovat zařízení",
+                                    isPrimary = false,
+                                    onClick = { confirmPowerAction = "REBOOT" },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                EstuaryActionButton(
+                                    text = "Vypnout zařízení",
+                                    isPrimary = false,
+                                    onClick = { confirmPowerAction = "SHUTDOWN" },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        if (confirmPowerAction != null) {
+                            EstuaryActionButton(
+                                text = "Potvrdit",
+                                isPrimary = true,
+                                onClick = {
+                                    val action = confirmPowerAction
+                                    showPowerMenuDialog = false
+                                    when (action) {
+                                        "RESTART_APP" -> viewModel.systemControls.restartApp()
+                                        "REBOOT" -> viewModel.systemControls.rebootDevice()
+                                        "SHUTDOWN" -> viewModel.systemControls.shutdownDevice(
+                                            standbyTv = systemState.cecSettings.turnOffTvOnShutdown
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        EstuaryActionButton(
+                            text = if (confirmPowerAction != null) "Zpět" else "Zavřít",
+                            isPrimary = false,
+                            onClick = {
+                                if (confirmPowerAction != null) confirmPowerAction = null
+                                else showPowerMenuDialog = false
+                            }
+                        )
+                    }
+                )
+            }
+
+            if (isScreensaverActive && !isDisplayAsleep && !playerState.isActive && session != null) {
                 ScreensaverOverlay(
                     theme = ScreensaverTheme.fromId(uiState.playbackSettings.screensaverTheme),
                     showClock = uiState.playbackSettings.screensaverShowClock,
@@ -1602,6 +1846,17 @@ fun EmbyApp(
                     apiClient = viewModel.apiClient,
                     candidateItems = screensaverCandidates,
                     onDismiss = dismissScreensaver
+                )
+            }
+
+            if (isDisplayAsleep && !playerState.isActive && session != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .pointerInput(Unit) {
+                            detectTapGestures { wakeFromDisplaySleep() }
+                        }
                 )
             }
         }
@@ -1626,7 +1881,9 @@ private fun EstuarySidebar(
     onVoiceSearch: () -> Unit,
     onOpenAiAssistant: () -> Unit,
     onExitRightToContent: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    showPowerButton: Boolean = false,
+    onOpenPowerMenu: () -> Unit = {}
 ) {
     Box(
         modifier = Modifier
@@ -1785,6 +2042,18 @@ private fun EstuarySidebar(
             onFocused = { onSidebarItemFocused(logoutReq, SidebarPreviewTarget.SwitchUser) },
             onClick = onLogout
         )
+
+        if (showPowerButton) {
+            val powerReq = remember { FocusRequester() }
+            SidebarItem(
+                label = "Napájení",
+                icon = Icons.Default.PowerSettingsNew,
+                selected = false,
+                focusRequester = powerReq,
+                onFocused = { onSidebarItemFocused(powerReq, SidebarPreviewTarget.Settings) },
+                onClick = onOpenPowerMenu
+            )
+        }
 
                 val settingsReq = remember { FocusRequester() }
                 SidebarItem(

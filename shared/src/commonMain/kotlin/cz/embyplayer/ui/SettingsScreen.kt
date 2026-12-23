@@ -53,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +84,9 @@ import cz.embyplayer.model.SharedConfigBundle
 import cz.embyplayer.storage.CacheStats
 import cz.embyplayer.storage.DownloadStatus
 import cz.embyplayer.storage.OfflineDownloadItem
+import cz.embyplayer.system.AppUpdateChecker
+import cz.embyplayer.system.AppUpdateInfo
+import kotlinx.coroutines.launch
 
 enum class SettingsCategory(
     val label: String,
@@ -92,7 +96,7 @@ enum class SettingsCategory(
     PLAYBACK("Přehrávání", "Video, bitrate, transkódování, další díl", Icons.Default.PlayArrow),
     AUDIO("Zvuk", "Passthrough, kodeky, jazyk zvuku", Icons.Default.Audiotrack),
     SUBTITLES("Titulky a jazyk", "Jazyk a vzhled titulků", Icons.Default.Subtitles),
-    DISPLAY("Rozhraní a spořič", "Spořič obrazovky a motivy", Icons.Default.Tv),
+    DISPLAY("Rozhraní a spořič", "Spořič obrazovky, vypnutí TV, klávesnice", Icons.Default.Tv),
     AI_VOICE("AI a hlas", "Chytrý asistent a doporučení", Icons.Default.AutoAwesome),
     SERVER("Server a účet", "Připojení, token, QR kód, správa", Icons.Default.Dns),
     OFFLINE("Offline a cache", "Stažené soubory a cache na disku", Icons.Default.Download),
@@ -827,6 +831,78 @@ fun SettingsScreen(
                     )
                 }
 
+                SettingsCard(title = "Automatické vypnutí displeje / TV při nečinnosti") {
+                    Text(
+                        text = if (playbackSettings.displaySleepTimeoutMinutes <= 0) {
+                            "Stav: Vypnuto"
+                        } else {
+                            "Vypnout displej po: ${playbackSettings.displaySleepTimeoutMinutes} min nečinnosti"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EstuaryColors.TextPrimary
+                    )
+                    Text(
+                        text = if (isSystemControlsSupported) {
+                            "Na Linuxu / Raspberry Pi vypne HDMI signál (a volitelně pošle TV do standby přes HDMI-CEC). Jakékoli tlačítko na ovladači displej znovu probudí."
+                        } else {
+                            "Při nečinnosti (když se nic nepřehrává) zobrazí čistě černou obrazovku bez zámku podsvícení, aby TV / LCD mohlo přejít do úsporného režimu podle nastavení systému."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EstuaryColors.TextSecondary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EstuaryActionButton(
+                            text = "-5 min",
+                            isPrimary = false,
+                            onClick = {
+                                val next = (playbackSettings.displaySleepTimeoutMinutes - 5).coerceAtLeast(0)
+                                onUpdatePlaybackSettings(playbackSettings.copy(displaySleepTimeoutMinutes = next))
+                            }
+                        )
+                        EstuaryActionButton(
+                            text = "+5 min",
+                            isPrimary = false,
+                            onClick = {
+                                val next = (playbackSettings.displaySleepTimeoutMinutes + 5).coerceAtMost(360)
+                                onUpdatePlaybackSettings(playbackSettings.copy(displaySleepTimeoutMinutes = next))
+                            }
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            0 to "Vypnuto",
+                            15 to "15 min",
+                            30 to "30 min",
+                            60 to "60 min",
+                            90 to "90 min",
+                            120 to "120 min",
+                            180 to "180 min"
+                        ).forEach { entry ->
+                            EstuaryFilterChip(
+                                selected = playbackSettings.displaySleepTimeoutMinutes == entry.first,
+                                onClick = {
+                                    onUpdatePlaybackSettings(playbackSettings.copy(displaySleepTimeoutMinutes = entry.first))
+                                },
+                                label = entry.second
+                            )
+                        }
+                    }
+                    if (isSystemControlsSupported && playbackSettings.displaySleepTimeoutMinutes > 0) {
+                        SettingsToggleRow(
+                            title = "Poslat TV do standby přes HDMI-CEC",
+                            subtitle = "Při automatickém uspání vypne i připojenou TV/LCD",
+                            checked = playbackSettings.displaySleepStandbyTv,
+                            onCheckedChange = {
+                                onUpdatePlaybackSettings(playbackSettings.copy(displaySleepStandbyTv = it))
+                            }
+                        )
+                    }
+                }
+
                 SettingsCard(title = "Ovládání a klávesnice na obrazovce") {
                     SettingsToggleRow(
                         title = "Vždy používat obrazovkovou klávesnici",
@@ -1432,12 +1508,14 @@ fun SettingsScreen(
                         onClick = onLogout
                     )
                 }
+
+                AppUpdateCard()
             }
 
             SettingsCategory.SYSTEM -> {
                 SettingsCard(title = "Systém (Raspberry Pi / Linux)") {
                     Text(
-                        text = "Rozlišení a obnovovací frekvence displeje, Wi-Fi, zvukový výstup, Bluetooth, HDMI-CEC, SSH, časové pásmo a napájení zařízení.",
+                        text = "Rozlišení a obnovovací frekvence displeje, Wi-Fi, zvukový výstup, Bluetooth, nastavení HDMI-CEC (probuzení a uspání TV, OSD název, hlasitost), SSH, časové pásmo, úsporný režim, záloha nastavení, restart aplikace i zařízení a vypnutí.",
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
@@ -1746,3 +1824,111 @@ internal fun SettingsToggleRow(
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AppUpdateCard() {
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var isChecking by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var copiedNotice by remember { mutableStateOf(false) }
+
+    SettingsCard(title = "Aktualizace aplikace") {
+        Text(
+            text = "Aktuální verze: v${AppUpdateChecker.CURRENT_APP_VERSION} • Kontrola přes GitHub Releases (Veisen/EmbyPlayer).",
+            style = MaterialTheme.typography.bodySmall,
+            color = EstuaryColors.TextSecondary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            EstuaryActionButton(
+                text = if (isChecking) "Kontroluji…" else "Zkontrolovat aktualizace",
+                isPrimary = false,
+                onClick = {
+                    if (isChecking) return@EstuaryActionButton
+                    isChecking = true
+                    errorMessage = null
+                    copiedNotice = false
+                    scope.launch {
+                        val res = AppUpdateChecker.checkLatestRelease()
+                        isChecking = false
+                        res.fold(
+                            onSuccess = { info -> updateInfo = info },
+                            onFailure = { err ->
+                                updateInfo = null
+                                errorMessage = "Kontrola selhala: ${err.message ?: err}"
+                            }
+                        )
+                    }
+                }
+            )
+            updateInfo?.let { info ->
+                if (info.hasUpdate) {
+                    EstuaryActionButton(
+                        text = "Kopírovat odkaz na stažení",
+                        isPrimary = true,
+                        onClick = {
+                            clipboard.setText(AnnotatedString(info.releaseUrl))
+                            copiedNotice = true
+                        }
+                    )
+                }
+            }
+        }
+        if (copiedNotice) {
+            Text(
+                text = "Odkaz na vydání zkopírován do schránky.",
+                style = MaterialTheme.typography.labelSmall,
+                color = EstuaryColors.Success
+            )
+        }
+        if (!errorMessage.isNullOrBlank()) {
+            Text(
+                text = errorMessage!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = EstuaryColors.Error
+            )
+        }
+        updateInfo?.let { info ->
+            val color = if (info.hasUpdate) EstuaryColors.Gold else EstuaryColors.Success
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(color.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = if (info.hasUpdate) {
+                        "Je dostupná nová verze: v${info.latestVersion} (${info.releaseName})"
+                    } else {
+                        "Máte nejnovější verzi (v${info.latestVersion})."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = color
+                )
+                if (info.hasUpdate && info.notesSnippet.isNotBlank()) {
+                    Text(
+                        text = info.notesSnippet,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EstuaryColors.TextSecondary
+                    )
+                }
+                if (info.hasUpdate) {
+                    Text(
+                        text = info.releaseUrl,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = EstuaryColors.AccentBright
+                    )
+                }
+            }
+        }
+    }
+}
+

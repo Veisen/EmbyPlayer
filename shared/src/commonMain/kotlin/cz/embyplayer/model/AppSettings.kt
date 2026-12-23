@@ -150,6 +150,8 @@ data class PlaybackSettings(
     val screensaverShowClock: Boolean = true,
     val screensaverShowDate: Boolean = true,
     val screensaverClockScale: Float = 1.0f,
+    val displaySleepTimeoutMinutes: Int = 0, // 0 = Vypnuto, jinak minuty nečinnosti před vypnutím obrazovky/TV
+    val displaySleepStandbyTv: Boolean = true,
     val alwaysUseOnScreenKeyboard: Boolean = false
 )
 

@@ -589,8 +589,155 @@ def curses_timezone_screen(stdscr) -> str:
             status = f"Chyba: {out}"
 
 
+CEC_CONF_PATH = os.path.expanduser("~/.config/embyplayer/cec.conf")
+
+
+def load_cec_conf() -> dict:
+    cfg = {
+        "osd_name": "EmbyPlayer",
+        "wake_tv_on_start": True,
+        "turn_off_tv_on_shutdown": True,
+        "wake_display_on_remote_key": True,
+        "forward_volume_keys": False,
+        "on_tv_standby_action": "SCREEN_OFF",
+    }
+    for path in (CEC_CONF_PATH, "/etc/embyplayer/cec.conf"):
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                for raw in f:
+                    line = raw.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    k = k.strip().lower()
+                    v = v.strip().strip('"').strip("'")
+                    if k == "osd_name" and v:
+                        cfg["osd_name"] = v[:13]
+                    elif k in ("wake_tv_on_start", "turn_off_tv_on_shutdown", "wake_display_on_remote_key", "forward_volume_keys"):
+                        cfg[k] = v.lower() in ("1", "true", "yes", "on")
+                    elif k == "on_tv_standby_action" and v.upper() in ("NONE", "SCREEN_OFF", "SUSPEND"):
+                        cfg["on_tv_standby_action"] = v.upper()
+            break
+        except OSError:
+            continue
+    return cfg
+
+
+def save_cec_conf(cfg: dict) -> tuple[bool, str]:
+    try:
+        os.makedirs(os.path.dirname(CEC_CONF_PATH), exist_ok=True)
+        with open(CEC_CONF_PATH, "w", encoding="utf-8") as f:
+            f.write(f"osd_name={cfg['osd_name'][:13]}\n")
+            f.write(f"wake_tv_on_start={1 if cfg['wake_tv_on_start'] else 0}\n")
+            f.write(f"turn_off_tv_on_shutdown={1 if cfg['turn_off_tv_on_shutdown'] else 0}\n")
+            f.write(f"wake_display_on_remote_key={1 if cfg['wake_display_on_remote_key'] else 0}\n")
+            f.write(f"forward_volume_keys={1 if cfg['forward_volume_keys'] else 0}\n")
+            f.write(f"on_tv_standby_action={cfg['on_tv_standby_action']}\n")
+    except OSError as e:
+        return False, f"Chyba uložení CEC: {e}"
+    if service_is_active("embyplayer-cec.service"):
+        run_cmd(["sudo", "-n", "systemctl", "restart", "embyplayer-cec.service"], timeout=10)
+    return True, "Nastavení HDMI-CEC uloženo."
+
+
+def send_cec_cmd(cmd: str) -> tuple[bool, str]:
+    try:
+        proc = subprocess.run(
+            ["cec-client", "-s", "-d", "1"],
+            input=f"{cmd}\n",
+            capture_output=True,
+            text=True,
+            timeout=6,
+            check=False,
+        )
+        return proc.returncode == 0, (proc.stdout or proc.stderr or "").strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, str(e)
+
+
+def curses_cec_settings_screen(stdscr) -> None:
+    cfg = load_cec_conf()
+    actions = ["SCREEN_OFF", "SUSPEND", "NONE"]
+    action_labels = {"SCREEN_OFF": "Vypnout obrazovku", "SUSPEND": "Uspat systém", "NONE": "Nedělat nic"}
+    idx = 0
+    status = "Enter: přepnout / upravit | Esc/q: zpět"
+
+    while True:
+        cec_on = service_is_active("embyplayer-cec.service")
+        items = [
+            f"HDMI-CEC služba : {'ZAPNUTO' if cec_on else 'VYPNUTO'}",
+            f"Název v menu TV : {cfg['osd_name']}",
+            f"Probudit TV při startu : {'ANO' if cfg['wake_tv_on_start'] else 'NE'}",
+            f"Uspat TV při vypnutí RPi : {'ANO' if cfg['turn_off_tv_on_shutdown'] else 'NE'}",
+            f"Probouzet displej ovladačem : {'ANO' if cfg['wake_display_on_remote_key'] else 'NE'}",
+            f"Posílat Volume/Mute do app : {'ANO' if cfg['forward_volume_keys'] else 'NE'}",
+            f"Při vypnutí TV : {action_labels.get(cfg['on_tv_standby_action'], 'Vypnout obrazovku')}",
+            "[ Test: Probudit TV (CEC) ]",
+            "[ Test: Přepnout HDMI na RPi ]",
+            "[ Test: Uspat TV (CEC) ]",
+        ]
+        h, w = stdscr.getmaxyx()
+        stdscr.erase()
+        stdscr.addnstr(0, 1, "Nastavení HDMI-CEC", max(1, w - 2), curses.A_BOLD)
+        stdscr.addnstr(1, 1, "-" * max(1, w - 2), max(1, w - 2))
+        visible = max(1, h - 4)
+        offset = max(0, min(idx - visible // 2, max(0, len(items) - visible)))
+        for row_i in range(visible):
+            item_i = offset + row_i
+            if item_i >= len(items):
+                break
+            attr = curses.A_REVERSE if item_i == idx else curses.A_NORMAL
+            stdscr.addnstr(2 + row_i, 2, items[item_i], max(1, w - 3), attr)
+        stdscr.addnstr(h - 1, 1, status, max(1, w - 2), curses.A_DIM)
+        stdscr.refresh()
+
+        key = stdscr.getch()
+        if key in (ord("q"), 27):
+            return
+        elif key == curses.KEY_UP:
+            idx = max(0, idx - 1)
+        elif key == curses.KEY_DOWN:
+            idx = min(len(items) - 1, idx + 1)
+        elif key in (curses.KEY_ENTER, 10, 13):
+            if idx == 0:
+                _, status = set_service_enabled(["embyplayer-cec.service"], not cec_on)
+            elif idx == 1:
+                entered = curses_osk_input(stdscr, "Název v menu TV (max 13 znaků)", cfg["osd_name"])
+                if entered:
+                    cfg["osd_name"] = entered.strip()[:13] or "EmbyPlayer"
+                    _, status = save_cec_conf(cfg)
+            elif idx == 2:
+                cfg["wake_tv_on_start"] = not cfg["wake_tv_on_start"]
+                _, status = save_cec_conf(cfg)
+            elif idx == 3:
+                cfg["turn_off_tv_on_shutdown"] = not cfg["turn_off_tv_on_shutdown"]
+                _, status = save_cec_conf(cfg)
+            elif idx == 4:
+                cfg["wake_display_on_remote_key"] = not cfg["wake_display_on_remote_key"]
+                _, status = save_cec_conf(cfg)
+            elif idx == 5:
+                cfg["forward_volume_keys"] = not cfg["forward_volume_keys"]
+                _, status = save_cec_conf(cfg)
+            elif idx == 6:
+                cur_i = actions.index(cfg["on_tv_standby_action"]) if cfg["on_tv_standby_action"] in actions else 0
+                cfg["on_tv_standby_action"] = actions[(cur_i + 1) % len(actions)]
+                _, status = save_cec_conf(cfg)
+            elif idx == 7:
+                ok, _ = send_cec_cmd("on 0")
+                send_cec_cmd("as")
+                status = "Odesláno probuzení TV." if ok else "CEC probuzení selhalo."
+            elif idx == 8:
+                ok, _ = send_cec_cmd("as")
+                status = "Odesláno přepnutí HDMI vstupu." if ok else "CEC přepnutí selhalo."
+            elif idx == 9:
+                ok, _ = send_cec_cmd("standby 0")
+                status = "Odesláno uspání TV." if ok else "CEC uspání selhalo."
+
+
 def curses_settings_screen(stdscr, allow_logout: bool = False) -> str | None:
-    """Nastavení systému (Wi-Fi, časové pásmo, CEC, SSH, napájení) ovládané čistě šipkami."""
+    """Nastavení systému (Wi-Fi, časové pásmo, HDMI-CEC, SSH, úsporný režim, napájení) ovládané šipkami."""
     idx = 0
     status = "Enter: otevřít / přepnout | Esc/q: zpět"
     while True:
@@ -600,8 +747,10 @@ def curses_settings_screen(stdscr, allow_logout: bool = False) -> str | None:
         items = [
             f"Wi-Fi a síť  ({ip_txt})",
             "Časové pásmo",
-            f"HDMI-CEC ovladač : {'ZAPNUTO' if cec_on else 'VYPNUTO'}",
+            f"HDMI-CEC nastavení ({'ZAPNUTO' if cec_on else 'VYPNUTO'})",
             f"SSH (vzdálený přístup) : {'ZAPNUTO' if ssh_on else 'VYPNUTO'}",
+            "Úsporný režim (vypnout obrazovku, probudit ovladačem)",
+            "Probudit TV (HDMI-CEC)",
             "Restartovat zařízení",
             "Vypnout zařízení",
         ]
@@ -613,9 +762,14 @@ def curses_settings_screen(stdscr, allow_logout: bool = False) -> str | None:
         stdscr.erase()
         stdscr.addnstr(0, 1, "Systém a nastavení (RPi / Linux)", max(1, w - 2), curses.A_BOLD)
         stdscr.addnstr(1, 1, "-" * max(1, w - 2), max(1, w - 2))
-        for i, line in enumerate(items):
-            attr = curses.A_REVERSE if i == idx else curses.A_NORMAL
-            stdscr.addnstr(3 + i * 2, 2, line, max(1, w - 3), attr)
+        visible = max(1, h - 4)
+        offset = max(0, min(idx - visible // 2, max(0, len(items) - visible)))
+        for row_i in range(visible):
+            item_i = offset + row_i
+            if item_i >= len(items):
+                break
+            attr = curses.A_REVERSE if item_i == idx else curses.A_NORMAL
+            stdscr.addnstr(2 + row_i, 2, items[item_i], max(1, w - 3), attr)
         stdscr.addnstr(h - 1, 1, status, max(1, w - 2), curses.A_DIM)
         stdscr.refresh()
 
@@ -634,16 +788,33 @@ def curses_settings_screen(stdscr, allow_logout: bool = False) -> str | None:
                 if msg:
                     status = msg
             elif idx == 2:
-                _, status = set_service_enabled(["embyplayer-cec.service"], not cec_on)
+                curses_cec_settings_screen(stdscr)
             elif idx == 3:
                 _, status = set_service_enabled(["ssh.service", "sshd.service"], not ssh_on)
             elif idx == 4:
+                try:
+                    with open("/tmp/embyplayer-display-asleep", "w", encoding="utf-8") as f:
+                        f.write("1\n")
+                except OSError:
+                    pass
+                run_cmd(["vcgencmd", "display_power", "0"], timeout=5)
+                if load_cec_conf()["turn_off_tv_on_shutdown"]:
+                    send_cec_cmd("standby 0")
+                status = "Úsporný režim aktivní — stiskni libovolné tlačítko na ovladači."
+            elif idx == 5:
+                ok, _ = send_cec_cmd("on 0")
+                send_cec_cmd("as")
+                run_cmd(["vcgencmd", "display_power", "1"], timeout=5)
+                status = "Odesláno probuzení TV." if ok else "CEC probuzení selhalo."
+            elif idx == 6:
                 if curses_confirm(stdscr, "Restartovat zařízení?", "Raspberry Pi se restartuje."):
                     run_cmd(["sudo", "-n", "systemctl", "reboot"], timeout=5)
-            elif idx == 5:
+            elif idx == 7:
                 if curses_confirm(stdscr, "Vypnout zařízení?", "Raspberry Pi se bezpečně vypne."):
+                    if load_cec_conf()["turn_off_tv_on_shutdown"]:
+                        send_cec_cmd("standby 0")
                     run_cmd(["sudo", "-n", "systemctl", "poweroff"], timeout=5)
-            elif allow_logout and idx == 6:
+            elif allow_logout and idx == 8:
                 if curses_confirm(stdscr, "Odhlásit se z Emby?", "Uložený token bude odstraněn."):
                     try:
                         if os.path.exists(CONFIG_PATH):
