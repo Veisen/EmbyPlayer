@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,6 +78,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -151,19 +154,28 @@ fun CustomKeyboardHost(
             content()
 
             if (activeRequest != null) {
-                OnScreenKeyboardOverlay(
-                    request = activeRequest,
-                    onConfirm = { finalValue ->
-                        activeRequest.onConfirm(finalValue)
-                        hostState.close(
-                            restoreFocus = true,
-                            overrideFocusRequester = activeRequest.focusAfterConfirm
-                        )
-                    },
-                    onDismiss = {
-                        hostState.close(restoreFocus = true)
-                    }
-                )
+                Dialog(
+                    onDismissRequest = { hostState.close(restoreFocus = true) },
+                    properties = DialogProperties(
+                        usePlatformDefaultWidth = false,
+                        dismissOnBackPress = true,
+                        dismissOnClickOutside = false
+                    )
+                ) {
+                    OnScreenKeyboardOverlay(
+                        request = activeRequest,
+                        onConfirm = { finalValue ->
+                            activeRequest.onConfirm(finalValue)
+                            hostState.close(
+                                restoreFocus = true,
+                                overrideFocusRequester = activeRequest.focusAfterConfirm
+                            )
+                        },
+                        onDismiss = {
+                            hostState.close(restoreFocus = true)
+                        }
+                    )
+                }
             }
         }
     }
@@ -204,6 +216,14 @@ fun EstuaryTextInput(
     val softwareKeyboard = LocalSoftwareKeyboardController.current
     val internalRequester = remember { FocusRequester() }
     val activeRequester = focusRequester ?: internalRequester
+
+    DisposableEffect(host, activeRequester) {
+        onDispose {
+            if (host?.activeRequest?.originFocusRequester === activeRequester) {
+                host.close(restoreFocus = false)
+            }
+        }
+    }
 
     val openCustomKeyboard: () -> Unit = {
         softwareKeyboard?.hide()
