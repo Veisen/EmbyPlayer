@@ -199,6 +199,7 @@ fun EmbyApp(
     // Idle screensaver state (never sets keepScreenOn / wake lock / DPMS inhibit)
     var lastInteractionMs by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
     var isScreensaverActive by remember { mutableStateOf(false) }
+    var pendingSettingsCategory by remember { mutableStateOf(SettingsCategory.PLAYBACK) }
     var consumeNextKeyUp by remember { mutableStateOf(false) }
     val recordUserInteraction = {
         lastInteractionMs = Clock.System.now().toEpochMilliseconds()
@@ -348,6 +349,19 @@ fun EmbyApp(
         }
         onDispose {
             viewModel.customKeyboardBackIntercept = null
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(isScreensaverActive) {
+        viewModel.screensaverBackIntercept = if (isScreensaverActive) {
+            {
+                dismissScreensaver()
+                true
+            }
+        } else {
+            null
+        }
+        onDispose {
+            viewModel.screensaverBackIntercept = null
         }
     }
 
@@ -756,6 +770,7 @@ fun EmbyApp(
                                 onClearCache = viewModel::clearLibraryCache,
                                 onLogout = viewModel::logout,
                                 onBack = { viewModel.navigateBack() },
+                                initialCategory = pendingSettingsCategory,
                                 clockText = clockText,
                                 onRegisterRecoverFocus = { screenRecoverFocus = it }
                             )
@@ -971,6 +986,8 @@ fun EmbyApp(
                                                 aiSettings = uiState.aiSettings,
                                                 detectedCapabilities = detectedCaps,
                                                 cacheStats = uiState.cacheStats,
+                                                offlineDownloadsCount = uiState.offlineDownloads.size,
+                                                isSystemControlsSupported = viewModel.systemControls.isSupported,
                                                 voiceSearchSupported = uiState.voiceSearchSupported,
                                                 isCompactWidth = isCompactWidth,
                                                 onOpenSearch = { viewModel.navigateTo(AppRoute.Search) },
@@ -979,7 +996,10 @@ fun EmbyApp(
                                                 onSubmitAiPreset = { q -> viewModel.submitAiQuery(q, openedFromDialog = true) },
                                                 onSwitchSession = viewModel::switchSession,
                                                 onLogout = viewModel::logout,
-                                                onOpenSettings = { viewModel.navigateTo(AppRoute.Settings) },
+                                                onOpenSettings = { category ->
+                                                    pendingSettingsCategory = category
+                                                    viewModel.navigateTo(AppRoute.Settings)
+                                                },
                                                 onItemClick = { item -> viewModel.openMediaItem(item) },
                                                 onItemContextMenu = viewModel::openContextMenu,
                                                 onItemFocus = viewModel::onItemFocused,
@@ -1103,7 +1123,12 @@ fun EmbyApp(
                                 voiceSearchSupported = uiState.voiceSearchSupported,
                                 isVoiceListening = uiState.isVoiceListening,
                                 downloadBadgeText = downloadBadgeText,
-                                onNavigate = { viewModel.navigateTo(it, addToBackStack = (uiState.currentRoute != it)) },
+                                onNavigate = { targetRoute ->
+                                    if (targetRoute is AppRoute.Settings) {
+                                        pendingSettingsCategory = SettingsCategory.PLAYBACK
+                                    }
+                                    viewModel.navigateTo(targetRoute, addToBackStack = (uiState.currentRoute != targetRoute))
+                                },
                                 onOpenAiAssistant = viewModel::openAiAssistantDialog,
                                 onVoiceSearch = viewModel::startVoiceSearch,
                                 onLogout = viewModel::logout
@@ -1140,6 +1165,8 @@ fun EmbyApp(
                                     if (targetRoute is AppRoute.Home) {
                                         pendingSidebarPreviewTarget = SidebarPreviewTarget.Home
                                         sidebarPreviewTarget = SidebarPreviewTarget.Home
+                                    } else if (targetRoute is AppRoute.Settings) {
+                                        pendingSettingsCategory = SettingsCategory.PLAYBACK
                                     }
                                     viewModel.navigateTo(targetRoute, addToBackStack = (uiState.currentRoute != targetRoute))
                                 },
@@ -1509,6 +1536,7 @@ fun EmbyApp(
                                 if (toast.kind == DownloadToastKind.COMPLETED && playable != null) {
                                     viewModel.playOfflineDownload(playable)
                                 } else {
+                                    pendingSettingsCategory = SettingsCategory.OFFLINE
                                     viewModel.navigateTo(AppRoute.Settings)
                                 }
                             }

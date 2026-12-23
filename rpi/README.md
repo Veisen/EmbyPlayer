@@ -37,10 +37,18 @@ sudo reboot
 - Na **Armbianu** a **x86_64** se přeskakuje úprava `/boot/firmware/config.txt`. Volitelné přepínače: `--no-cec`, `--no-config-txt`, `--user=emby`.
 - **Starší 32bitové RPi 1 / Zero / RPi 2 v1.1:** viz lehký terminálový mini-klient v [../rpi-legacy/README.md](../rpi-legacy/README.md).
 
+## Offline přednastavení na SD kartě (bez klávesnice a bez sítě)
+
+Pokud RPi startuje poprvé bez klávesnice a bez LAN kabelu:
+1. Na SD kartě (boot oddíl → `/boot/firmware/`) zkopíruj **`embyplayer.conf.example`** jako **`embyplayer.conf`** (vzor: [embyplayer.conf.example](embyplayer.conf.example)).
+2. Vyplň `WIFI_COUNTRY`, `WIFI_SSID`, `WIFI_PASSWORD`, volitelně `TIMEZONE`, `ENABLE_SSH`, `ENABLE_CEC` a údaje `EMBY_SERVER`/`EMBY_USER`/`EMBY_PASSWORD`.
+3. Při prvním startu je automaticky aplikuje služba `embyplayer-firstboot.service` ([embyplayer-firstboot.sh](embyplayer-firstboot.sh)) do Linuxu ještě před spuštěním aplikace a nahradí soubor značkou `embyplayer.conf.applied` (bez hesel).
+4. Všechno lze pak kdykoli měnit přímo v *Nastavení → Systém (RPi / Linux)* — bez fyzické klávesnice (automaticky se otevírá obrazovková klávesnice).
+
 ## Nouzové / servisní SSH
 
 Pokud obraz nespustí síť nebo potřebuješ servis:
-- SSH lze kdykoli zapnout/vypnout v *Nastavení → Systém → CEC a SSH*.
+- SSH lze kdykoli zapnout/vypnout v *Nastavení → Systém → CEC a SSH* nebo přes `ENABLE_SSH=1` v `embyplayer.conf`.
 - Při prvním flashování lze do `/boot/firmware/` přidat prázdný soubor `ssh` nebo nakonfigurovat Wi-Fi/SSH přes Raspberry Pi Imager.
 - Uživatel kiosku je `emby` (s omezeným `sudoers` profilem [sudoers-embyplayer](sudoers-embyplayer) a polkit pravidlem [50-embyplayer-nm.rules](50-embyplayer-nm.rules)).
 

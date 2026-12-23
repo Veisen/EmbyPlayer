@@ -1,0 +1,22 @@
+# Přednastavení EmbyPlayer pro první spuštění bez klávesnice a bez sítě.
+# Na SD kartě (oddíl boot / bootfs -> /boot/firmware/) zkopíruj tento soubor jako:
+#   embyplayer.conf
+#
+# Po prvním startu se nastavení automaticky aplikuje do Linuxu a soubor
+# embyplayer.conf se nahradí za embyplayer.conf.applied (bez hesel).
+# Všechny volby lze kdykoli později měnit přímo v Nastavení aplikace.
+
+# --- Wi-Fi (volitelné — použije se před spuštěním aplikace) ---
+WIFI_COUNTRY=CZ
+#WIFI_SSID=MojeWiFi
+#WIFI_PASSWORD=TajneHeslo
+
+# --- Systém ---
+TIMEZONE=Europe/Prague
+#ENABLE_SSH=1
+#ENABLE_CEC=1
+
+# --- Emby server (volitelné — předvyplní přihlášení / emby-lite) ---
+#EMBY_SERVER=http://192.168.1.10:8096
+#EMBY_USER=Uzivatel
+#EMBY_PASSWORD=Heslo

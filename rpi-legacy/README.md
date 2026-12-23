@@ -13,13 +13,16 @@ Tato složka obsahuje proto **lehkou funkční kostru mini-klienta** [emby_lite.
 
 ```bash
 sudo bash rpi-legacy/install-legacy.sh
-sudo -u emby emby-lite
+sudo reboot
 ```
 
-Možnosti přihlášení bez klávesnice:
-- Přímo v `emby-lite` pomocí **obrazovkové klávesnice** (šipky + Enter / CEC).
-- Volbou **„Nastavit přes mobil / prohlížeč (:8080)“** (nebo příkazem `emby-lite --web-setup`) a zadáním údajů z telefonu na `http://<ip-rpi>:8080`.
-- Klasicky přes SSH: `emby-lite --cli-login`.
+Po restartu se RPi samo přihlásí na `tty1` a spustí `emby-lite` — bez potřeby klávesnice u Linuxového promptu.
+
+### Konfigurace bez sítě i bez klávesnice
+1. **Před prvním startem (offline na SD kartě):** zkopíruj `/boot/firmware/embyplayer.conf.example` jako `embyplayer.conf` a vyplň `WIFI_COUNTRY`, `WIFI_SSID`, `WIFI_PASSWORD`, volitelně `TIMEZONE`, `ENABLE_SSH`, `ENABLE_CEC` a `EMBY_SERVER` / `EMBY_USER` / `EMBY_PASSWORD`. Služba `embyplayer-firstboot.service` vše aplikuje do Linuxu ještě před spuštěním aplikace.
+2. **Kdykoli v aplikaci (šipky + Enter / CEC ovladač):** v přihlašovacím i hlavním menu je položka **„Systém a nastavení“** (Wi-Fi zapnutí/vypnutí, sken, připojení s obrazovkovou klávesnicí, časové pásmo, HDMI-CEC, SSH, restart/vypnutí, odhlášení).
+3. **Volitelně přes mobil (`:8080`):** pokud už má RPi aktivní síť, lze údaje zadat i z prohlížeče (`http://<ip-rpi>:8080` nebo `emby-lite --web-setup`).
+4. **Klasicky přes SSH:** `emby-lite --cli-login`.
 
 > **Poznámka k videu:** RPi 1 / Zero / RPi 2 mají HW dekodér jen pro **1080p H.264** (bez HEVC/H.265). Pro plynulý chod u HEVC souborů je potřeba nastavit transkódování na Emby serveru.
 

@@ -418,10 +418,29 @@ fun SystemControlsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Zadejte IANA časové pásmo (např. Europe/Prague, Europe/Bratislava, UTC).",
+                        text = "Vyberte časové pásmo nebo zadejte vlastní IANA název.",
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "Europe/Prague",
+                            "Europe/Bratislava",
+                            "Europe/Vienna",
+                            "Europe/Berlin",
+                            "Europe/London",
+                            "UTC"
+                        ).forEach { tz ->
+                            EstuaryFilterChip(
+                                label = tz,
+                                selected = timezoneInput.trim().equals(tz, ignoreCase = true),
+                                onClick = { timezoneInput = tz }
+                            )
+                        }
+                    }
                     EstuaryTextInput(
                         value = timezoneInput,
                         onValueChange = { timezoneInput = it },
@@ -595,6 +614,11 @@ private fun WifiTabContent(
                 )
             }
         }
+        Text(
+            text = "Tip: Pro první start bez sítě a klávesnice lze Wi-Fi přednastavit v /boot/firmware/embyplayer.conf na SD kartě.",
+            style = MaterialTheme.typography.labelSmall,
+            color = EstuaryColors.TextSecondary
+        )
         HorizontalDivider(color = EstuaryColors.BorderSubtle)
         if (!wifiEnabled) {
             Text(

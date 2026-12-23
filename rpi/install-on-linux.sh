@@ -191,6 +191,33 @@ fi
 echo "=== 4/7 Konfigurace prostředí, Low-RAM profilu a HDMI-CEC ==="
 install -m 0755 "$SCRIPT_DIR/embyplayer-kiosk.sh" /usr/local/bin/embyplayer-kiosk.sh
 install -m 0755 "$SCRIPT_DIR/embyplayer-cec.py" /usr/local/bin/embyplayer-cec.py
+if [ -f "$SCRIPT_DIR/embyplayer-firstboot.sh" ]; then
+    install -m 0755 "$SCRIPT_DIR/embyplayer-firstboot.sh" /usr/local/bin/embyplayer-firstboot.sh
+    cat >/etc/systemd/system/embyplayer-firstboot.service <<EOF
+[Unit]
+Description=EmbyPlayer offline first-boot configuration
+Before=getty@tty1.service embyplayer-cec.service
+After=local-fs.target NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/embyplayer-firstboot.sh $KIOSK_USER
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl enable embyplayer-firstboot.service >/dev/null 2>&1 || true
+fi
+mkdir -p /etc/embyplayer
+if [ -f "$SCRIPT_DIR/embyplayer.conf.example" ]; then
+    install -m 0644 "$SCRIPT_DIR/embyplayer.conf.example" /etc/embyplayer/embyplayer.conf.example
+    if [ -d /boot/firmware ]; then
+        install -m 0644 "$SCRIPT_DIR/embyplayer.conf.example" /boot/firmware/embyplayer.conf.example
+    elif [ -d /boot ]; then
+        install -m 0644 "$SCRIPT_DIR/embyplayer.conf.example" /boot/embyplayer.conf.example
+    fi
+fi
 
 cat >/etc/default/embyplayer <<EOF
 # Generováno skriptem install-on-linux.sh
@@ -198,6 +225,7 @@ EMBYPLAYER_LOW_RAM=$LOW_RAM_ACTIVE
 EMBYPLAYER_ARCH=$ARCH
 EMBYPLAYER_IS_RPI=$IS_RPI
 EMBYPLAYER_IS_ARMBIAN=$IS_ARMBIAN
+EMBYPLAYER_USER=$KIOSK_USER
 EOF
 
 if [ "$LOW_RAM_ACTIVE" = "1" ] && [ -f /etc/default/zramswap ]; then

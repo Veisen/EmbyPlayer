@@ -346,24 +346,338 @@ def run_web_setup_server(port: int = 8080, stdscr=None) -> EmbyLiteClient | None
     return result["client"]
 
 
+DEFAULTS_PATH = "/etc/embyplayer/defaults.conf"
+TIMEZONE_PRESETS = [
+    "Europe/Prague",
+    "Europe/Bratislava",
+    "Europe/Vienna",
+    "Europe/Berlin",
+    "Europe/London",
+    "UTC",
+]
+
+
+def load_defaults() -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not os.path.exists(DEFAULTS_PATH):
+        return values
+    try:
+        with open(DEFAULTS_PATH, "r", encoding="utf-8") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                values[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        return {}
+    return values
+
+
+def run_cmd(cmd: list[str], timeout: int = 15) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        out = (proc.stdout or proc.stderr or "").strip()
+        return proc.returncode, out
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+
+def is_network_connected() -> bool:
+    ip = get_local_ip()
+    return bool(ip and ip != "127.0.0.1")
+
+
+def service_is_active(name: str) -> bool:
+    rc, out = run_cmd(["systemctl", "is-active", name], timeout=5)
+    return rc == 0 and out == "active"
+
+
+def set_service_enabled(names: list[str], enabled: bool) -> tuple[bool, str]:
+    action = "enable" if enabled else "disable"
+    last_err = "Služba nenalezena"
+    for name in names:
+        rc, out = run_cmd(["sudo", "-n", "systemctl", action, "--now", name], timeout=10)
+        if rc == 0:
+            return True, f"{name}: {'zapnuto' if enabled else 'vypnuto'}"
+        last_err = out or last_err
+    return False, f"Chyba ({', '.join(names)}): {last_err}"
+
+
+def curses_confirm(stdscr, title: str, message: str) -> bool:
+    idx = 1  # výchozí "Ne"
+    while True:
+        h, w = stdscr.getmaxyx()
+        stdscr.erase()
+        stdscr.addnstr(1, 2, title, max(1, w - 3), curses.A_BOLD)
+        stdscr.addnstr(3, 2, message, max(1, w - 3))
+        for i, label in enumerate(["Ano", "Ne"]):
+            attr = curses.A_REVERSE | curses.A_BOLD if i == idx else curses.A_NORMAL
+            stdscr.addstr(6, 2 + i * 10, f" {label} ", attr)
+        stdscr.addnstr(h - 1, 1, "Šipky vlevo/vpravo: výběr | Enter: potvrdit | Esc: zrušit", max(1, w - 2), curses.A_DIM)
+        stdscr.refresh()
+        ch = stdscr.getch()
+        if ch in (curses.KEY_LEFT, curses.KEY_RIGHT, curses.KEY_UP, curses.KEY_DOWN):
+            idx = 1 - idx
+        elif ch in (27, ord("q")):
+            return False
+        elif ch in (curses.KEY_ENTER, 10, 13):
+            return idx == 0
+
+
+def curses_wifi_screen(stdscr) -> None:
+    status = "Enter: připojit | r: obnovit sítě | Esc/q: zpět"
+    networks: list[dict] = []
+    wifi_enabled = True
+    idx = 0
+
+    def refresh(rescan: bool = False) -> None:
+        nonlocal networks, wifi_enabled, status
+        rc, out = run_cmd(["nmcli", "radio", "wifi"], timeout=5)
+        wifi_enabled = (rc == 0 and "enabled" in out.lower())
+        if not wifi_enabled:
+            networks = []
+            return
+        if rescan:
+            run_cmd(["nmcli", "device", "wifi", "rescan"], timeout=10)
+        rc, saved_out = run_cmd(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"], timeout=5)
+        saved_ssids = set()
+        if rc == 0:
+            for line in saved_out.splitlines():
+                parts = line.split(":")
+                if len(parts) >= 2 and "wireless" in parts[1]:
+                    saved_ssids.add(parts[0])
+        rc, out = run_cmd(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list"], timeout=10)
+        if rc != 0:
+            status = f"nmcli chyba: {out or 'NetworkManager neběží'}"
+            networks = []
+            return
+        seen: dict[str, dict] = {}
+        for line in out.splitlines():
+            parts = line.split(":")
+            if len(parts) < 4:
+                continue
+            in_use, ssid, sig, sec = parts[0] == "*", parts[1].strip(), parts[2].strip(), parts[3].strip()
+            if not ssid:
+                continue
+            cur = seen.get(ssid)
+            if cur is None or in_use or (sig.isdigit() and int(sig) > cur["signal"]):
+                seen[ssid] = {
+                    "ssid": ssid,
+                    "signal": int(sig) if sig.isdigit() else 0,
+                    "security": sec,
+                    "active": in_use,
+                    "saved": ssid in saved_ssids,
+                }
+        networks = sorted(seen.values(), key=lambda n: (not n["active"], not n["saved"], -n["signal"]))
+
+    refresh(rescan=False)
+
+    while True:
+        items = [
+            f"Wi-Fi adaptér : {'ZAPNUTO' if wifi_enabled else 'VYPNUTO'} (Enter přepne)",
+            "[ Vyhledat dostupné Wi-Fi sítě ]",
+            "[ Odpojit aktuální Wi-Fi ]",
+        ]
+        for net in networks:
+            tag = " [PŘIPOJENO]" if net["active"] else (" [ULOŽENO]" if net["saved"] else "")
+            sec = "otevřená" if (not net["security"] or net["security"] == "--") else net["security"]
+            items.append(f"{net['ssid']} ({net['signal']} %, {sec}){tag}")
+
+        idx = max(0, min(idx, len(items) - 1))
+        h, w = stdscr.getmaxyx()
+        stdscr.erase()
+        ip_txt = get_local_ip() if is_network_connected() else "nepřipojeno"
+        stdscr.addnstr(0, 1, f"Nastavení Wi-Fi (IP: {ip_txt})", max(1, w - 2), curses.A_BOLD)
+        stdscr.addnstr(1, 1, "-" * max(1, w - 2), max(1, w - 2))
+
+        visible = max(1, h - 4)
+        offset = max(0, min(idx - visible // 2, max(0, len(items) - visible)))
+        for row_i in range(visible):
+            item_i = offset + row_i
+            if item_i >= len(items):
+                break
+            attr = curses.A_REVERSE if item_i == idx else curses.A_NORMAL
+            stdscr.addnstr(2 + row_i, 1, items[item_i], max(1, w - 2), attr)
+
+        stdscr.addnstr(h - 1, 1, status, max(1, w - 2), curses.A_DIM)
+        stdscr.refresh()
+
+        key = stdscr.getch()
+        if key in (ord("q"), 27):
+            return
+        elif key == curses.KEY_UP:
+            idx = max(0, idx - 1)
+        elif key == curses.KEY_DOWN:
+            idx = min(len(items) - 1, idx + 1)
+        elif key == ord("r"):
+            refresh(rescan=True)
+            status = f"Nalezeno sítí: {len(networks)}"
+        elif key in (curses.KEY_ENTER, 10, 13):
+            if idx == 0:
+                target = "off" if wifi_enabled else "on"
+                rc, out = run_cmd(["nmcli", "radio", "wifi", target], timeout=10)
+                status = f"Wi-Fi {target}" if rc == 0 else f"Chyba: {out}"
+                refresh(rescan=False)
+            elif idx == 1:
+                status = "Vyhledávám sítě..."
+                stdscr.addnstr(h - 1, 1, status, max(1, w - 2), curses.A_DIM)
+                stdscr.refresh()
+                refresh(rescan=True)
+                status = f"Nalezeno sítí: {len(networks)}"
+            elif idx == 2:
+                rc, out = run_cmd(["nmcli", "device", "disconnect", "wlan0"], timeout=10)
+                status = "Odpojeno." if rc == 0 else f"Chyba: {out}"
+                refresh(rescan=False)
+            else:
+                net = networks[idx - 3]
+                if net["active"]:
+                    if curses_confirm(stdscr, f"Zapomenout síť {net['ssid']}?", "Odstraní uložené heslo."):
+                        rc, out = run_cmd(["nmcli", "connection", "delete", net["ssid"]], timeout=10)
+                        status = "Síť zapomenuta." if rc == 0 else f"Chyba: {out}"
+                        refresh(rescan=False)
+                    continue
+                needs_pw = bool(net["security"] and net["security"] != "--" and not net["saved"])
+                pw = None
+                if needs_pw:
+                    pw = curses_osk_input(stdscr, f"Heslo pro Wi-Fi: {net['ssid']}", "", password=True)
+                    if pw is None:
+                        continue
+                status = f"Připojuji se k {net['ssid']}..."
+                stdscr.addnstr(h - 1, 1, status, max(1, w - 2), curses.A_DIM)
+                stdscr.refresh()
+                cmd = ["nmcli", "device", "wifi", "connect", net["ssid"]]
+                if pw:
+                    cmd += ["password", pw]
+                rc, out = run_cmd(cmd, timeout=25)
+                status = f"Připojeno k {net['ssid']}!" if rc == 0 else f"Chyba: {out}"
+                refresh(rescan=False)
+
+
+def curses_timezone_screen(stdscr) -> str:
+    options = TIMEZONE_PRESETS + ["Vlastní (zadat přes klávesnici na obrazovce)..."]
+    idx = 0
+    status = "Enter: nastavit | Esc/q: zpět"
+    while True:
+        h, w = stdscr.getmaxyx()
+        stdscr.erase()
+        stdscr.addnstr(0, 1, "Časové pásmo systému", max(1, w - 2), curses.A_BOLD)
+        stdscr.addnstr(1, 1, "-" * max(1, w - 2), max(1, w - 2))
+        for i, tz in enumerate(options):
+            attr = curses.A_REVERSE if i == idx else curses.A_NORMAL
+            stdscr.addnstr(3 + i, 2, tz, max(1, w - 3), attr)
+        stdscr.addnstr(h - 1, 1, status, max(1, w - 2), curses.A_DIM)
+        stdscr.refresh()
+
+        key = stdscr.getch()
+        if key in (ord("q"), 27):
+            return ""
+        elif key == curses.KEY_UP:
+            idx = max(0, idx - 1)
+        elif key == curses.KEY_DOWN:
+            idx = min(len(options) - 1, idx + 1)
+        elif key in (curses.KEY_ENTER, 10, 13):
+            tz = options[idx]
+            if idx == len(options) - 1:
+                entered = curses_osk_input(stdscr, "IANA časové pásmo (např. Europe/Prague)", "Europe/Prague")
+                if not entered:
+                    continue
+                tz = entered.strip()
+            rc, out = run_cmd(["sudo", "-n", "timedatectl", "set-timezone", tz], timeout=10)
+            if rc == 0:
+                return f"Časové pásmo nastaveno: {tz}"
+            status = f"Chyba: {out}"
+
+
+def curses_settings_screen(stdscr, allow_logout: bool = False) -> str | None:
+    """Nastavení systému (Wi-Fi, časové pásmo, CEC, SSH, napájení) ovládané čistě šipkami."""
+    idx = 0
+    status = "Enter: otevřít / přepnout | Esc/q: zpět"
+    while True:
+        cec_on = service_is_active("embyplayer-cec.service")
+        ssh_on = service_is_active("ssh.service") or service_is_active("sshd.service")
+        ip_txt = get_local_ip() if is_network_connected() else "Bez sítě"
+        items = [
+            f"Wi-Fi a síť  ({ip_txt})",
+            "Časové pásmo",
+            f"HDMI-CEC ovladač : {'ZAPNUTO' if cec_on else 'VYPNUTO'}",
+            f"SSH (vzdálený přístup) : {'ZAPNUTO' if ssh_on else 'VYPNUTO'}",
+            "Restartovat zařízení",
+            "Vypnout zařízení",
+        ]
+        if allow_logout:
+            items.append("Odhlásit Emby účet / změnit server")
+
+        idx = max(0, min(idx, len(items) - 1))
+        h, w = stdscr.getmaxyx()
+        stdscr.erase()
+        stdscr.addnstr(0, 1, "Systém a nastavení (RPi / Linux)", max(1, w - 2), curses.A_BOLD)
+        stdscr.addnstr(1, 1, "-" * max(1, w - 2), max(1, w - 2))
+        for i, line in enumerate(items):
+            attr = curses.A_REVERSE if i == idx else curses.A_NORMAL
+            stdscr.addnstr(3 + i * 2, 2, line, max(1, w - 3), attr)
+        stdscr.addnstr(h - 1, 1, status, max(1, w - 2), curses.A_DIM)
+        stdscr.refresh()
+
+        key = stdscr.getch()
+        if key in (ord("q"), 27):
+            return None
+        elif key == curses.KEY_UP:
+            idx = max(0, idx - 1)
+        elif key == curses.KEY_DOWN:
+            idx = min(len(items) - 1, idx + 1)
+        elif key in (curses.KEY_ENTER, 10, 13):
+            if idx == 0:
+                curses_wifi_screen(stdscr)
+            elif idx == 1:
+                msg = curses_timezone_screen(stdscr)
+                if msg:
+                    status = msg
+            elif idx == 2:
+                _, status = set_service_enabled(["embyplayer-cec.service"], not cec_on)
+            elif idx == 3:
+                _, status = set_service_enabled(["ssh.service", "sshd.service"], not ssh_on)
+            elif idx == 4:
+                if curses_confirm(stdscr, "Restartovat zařízení?", "Raspberry Pi se restartuje."):
+                    run_cmd(["sudo", "-n", "systemctl", "reboot"], timeout=5)
+            elif idx == 5:
+                if curses_confirm(stdscr, "Vypnout zařízení?", "Raspberry Pi se bezpečně vypne."):
+                    run_cmd(["sudo", "-n", "systemctl", "poweroff"], timeout=5)
+            elif allow_logout and idx == 6:
+                if curses_confirm(stdscr, "Odhlásit se z Emby?", "Uložený token bude odstraněn."):
+                    try:
+                        if os.path.exists(CONFIG_PATH):
+                            os.remove(CONFIG_PATH)
+                    except OSError:
+                        pass
+                    return "LOGOUT"
+
+
 def curses_login_screen(stdscr) -> EmbyLiteClient | None:
     """Přihlašovací menu ovládané čistě TV ovladačem (bez klávesnice)."""
     curses.curs_set(0)
     stdscr.keypad(True)
-    server_url = "http://192.168.1."
-    username = ""
-    password = ""
-    status = "Enter: upravit přes obrazovkovou klávesnici | Esc/q: konec"
+    defaults = load_defaults()
+    server_url = defaults.get("EMBY_SERVER") or "http://192.168.1."
+    username = defaults.get("EMBY_USER", "")
+    password = defaults.get("EMBY_PASSWORD", "")
+    status = "Enter: upravit / otevřít | Esc/q: konec"
     idx = 0
 
     while True:
+        online = is_network_connected()
+        ip_txt = get_local_ip() if online else "Bez sítě — nastav Wi-Fi níže"
         items = [
             f"Server   : {server_url}",
             f"Uživatel : {username or '(prázdné)'}",
             f"Heslo    : {'*' * len(password) if password else '(prázdné)'}",
             "[ Přihlásit se ]",
-            "[ Nastavit přes mobil / prohlížeč (:8080) ]",
+            f"[ Systém a Wi-Fi nastavení ] ({ip_txt})",
         ]
+        if online:
+            items.append("[ Nastavit přes mobil / prohlížeč (:8080) ]")
+
+        idx = max(0, min(idx, len(items) - 1))
         h, w = stdscr.getmaxyx()
         stdscr.erase()
         stdscr.addnstr(0, 1, "EmbyPlayer Lite — přihlášení (ovladačem)", max(1, w - 2), curses.A_BOLD)
@@ -402,6 +716,8 @@ def curses_login_screen(stdscr) -> EmbyLiteClient | None:
                 except Exception as e:
                     status = f"Chyba: {e}"
             elif idx == 4:
+                curses_settings_screen(stdscr, allow_logout=False)
+            elif idx == 5 and online:
                 client = run_web_setup_server(port=8080, stdscr=stdscr)
                 if client is not None:
                     return client
@@ -443,7 +759,7 @@ def play_with_mpv(client: EmbyLiteClient, item: dict) -> None:
     client.post_json("/Sessions/Playing/Stopped", {"ItemId": item_id, "PositionTicks": resume_ticks})
 
 
-def run_ui(stdscr, client: EmbyLiteClient) -> None:
+def run_ui(stdscr, client: EmbyLiteClient) -> str:
     curses.curs_set(0)
     stdscr.keypad(True)
 
@@ -455,12 +771,14 @@ def run_ui(stdscr, client: EmbyLiteClient) -> None:
             {"Id": "__RESUME__", "Name": "Rozkoukané", "Type": "__MENU__"},
             {"Id": "__LATEST__", "Name": "Nedávno přidané", "Type": "__MENU__"},
         ]
+        err = ""
         try:
             for v in client.get_views():
                 entries.append(v)
         except Exception as e:
-            return (f"EmbyPlayer Lite — chyba: {e}", entries, 0)
-        return ("EmbyPlayer Lite — Hlavní menu", entries, 0)
+            err = f" — chyba: {e}"
+        entries.append({"Id": "__SETTINGS__", "Name": "Systém a nastavení", "Type": "__MENU__"})
+        return (f"EmbyPlayer Lite — Hlavní menu{err}", entries, 0)
 
     stack.append(load_root())
 
@@ -501,6 +819,11 @@ def run_ui(stdscr, client: EmbyLiteClient) -> None:
                     stack.append(("Rozkoukané", client.get_resume(), 0))
                 elif sel["Id"] == "__LATEST__":
                     stack.append(("Nedávno přidané", client.get_latest(), 0))
+                elif sel["Id"] == "__SETTINGS__":
+                    action = curses_settings_screen(stdscr, allow_logout=True)
+                    if action == "LOGOUT":
+                        return "LOGOUT"
+                    stack[0] = load_root()
                 elif stype in ("CollectionFolder", "Folder", "BoxSet"):
                     stack.append((sel.get("Name", "Knihovna"), client.get_items(sel["Id"]), 0))
                 elif stype == "Series":
@@ -519,6 +842,7 @@ def run_ui(stdscr, client: EmbyLiteClient) -> None:
                         stdscr.refresh()
             except Exception as e:
                 status = f"Chyba: {e}"
+    return "EXIT"
 
 
 def interactive_login() -> EmbyLiteClient:
@@ -530,6 +854,21 @@ def interactive_login() -> EmbyLiteClient:
     save_config(client)
     print(f"Přihlášeno. Konfigurace uložena do {CONFIG_PATH}")
     return client
+
+
+def try_auto_login_from_defaults() -> EmbyLiteClient | None:
+    defaults = load_defaults()
+    srv = defaults.get("EMBY_SERVER", "").strip()
+    usr = defaults.get("EMBY_USER", "").strip()
+    pw = defaults.get("EMBY_PASSWORD", "")
+    if not (srv and usr and is_network_connected()):
+        return None
+    try:
+        client = EmbyLiteClient.login(srv, usr, pw)
+        save_config(client)
+        return client
+    except Exception:
+        return None
 
 
 def main() -> int:
@@ -545,16 +884,21 @@ def main() -> int:
         curses.wrapper(run_ui, client)
         return 0
 
-    cfg = load_config()
-    if cfg:
-        client = EmbyLiteClient(cfg["server_url"], cfg["access_token"], cfg["user_id"], cfg["device_id"])
-        curses.wrapper(run_ui, client)
-        return 0
-
     def _boot(stdscr):
-        c = curses_login_screen(stdscr)
-        if c is not None:
-            run_ui(stdscr, c)
+        while True:
+            cfg = load_config()
+            client = None
+            if cfg:
+                client = EmbyLiteClient(cfg["server_url"], cfg["access_token"], cfg["user_id"], cfg["device_id"])
+            else:
+                client = try_auto_login_from_defaults()
+                if client is None:
+                    client = curses_login_screen(stdscr)
+            if client is None:
+                return
+            action = run_ui(stdscr, client)
+            if action != "LOGOUT":
+                return
 
     curses.wrapper(_boot)
     return 0

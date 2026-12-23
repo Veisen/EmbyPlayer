@@ -24,15 +24,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Cached
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,6 +64,7 @@ import cz.embyplayer.model.AudioPassthroughSettings
 import cz.embyplayer.model.DetectedAudioCapabilities
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.PlaybackSettings
+import cz.embyplayer.model.ScreensaverTheme
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.storage.CacheStats
 
@@ -104,6 +101,8 @@ fun SidebarCategoryPreviewPane(
     aiSettings: AiAssistantSettings,
     detectedCapabilities: DetectedAudioCapabilities,
     cacheStats: CacheStats,
+    offlineDownloadsCount: Int = 0,
+    isSystemControlsSupported: Boolean = false,
     voiceSearchSupported: Boolean,
     isCompactWidth: Boolean,
     onOpenSearch: () -> Unit,
@@ -112,7 +111,7 @@ fun SidebarCategoryPreviewPane(
     onSubmitAiPreset: (String) -> Unit,
     onSwitchSession: (ServerSession) -> Unit,
     onLogout: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: (SettingsCategory) -> Unit,
     onItemClick: (EmbyItem) -> Unit,
     onItemContextMenu: (EmbyItem) -> Unit,
     onItemFocus: (EmbyItem) -> Unit,
@@ -134,6 +133,8 @@ fun SidebarCategoryPreviewPane(
         aiSettings,
         detectedCapabilities,
         cacheStats,
+        offlineDownloadsCount,
+        isSystemControlsSupported,
         voiceSearchSupported
     ) {
         when (target) {
@@ -230,7 +231,7 @@ fun SidebarCategoryPreviewPane(
                     subtitle = AiProviderPreset.fromId(aiSettings.providerPreset).label,
                     badge = "NASTAVENÍ",
                     icon = Icons.Default.Settings,
-                    onClick = onOpenSettings
+                    onClick = { onOpenSettings(SettingsCategory.AI_VOICE) }
                 )
             )
 
@@ -273,60 +274,124 @@ fun SidebarCategoryPreviewPane(
                 )
             }
 
-            SidebarPreviewTarget.Settings -> "Nastavení systému a přehrávání" to listOf(
-                HomePreviewCardData(
-                    id = "cfg-open",
-                    title = "Otevřít kompletní nastavení",
-                    subtitle = "Zvuk, passthrough, video, titulky, AI i cache",
-                    badge = "NASTAVENÍ",
-                    icon = Icons.Default.Settings,
-                    onClick = onOpenSettings
-                ),
-                HomePreviewCardData(
-                    id = "cfg-audio",
-                    title = "Zvuk & AVR Passthrough",
-                    subtitle = if (audioSettings.passthroughEnabled) {
-                        "Aktivní (${detectedCapabilities.outputDeviceName})"
-                    } else {
-                        "PCM dekódování • ${detectedCapabilities.outputDeviceName}"
-                    },
-                    badge = if (audioSettings.passthroughEnabled) "PASSTHROUGH" else "PCM",
-                    icon = Icons.Default.GraphicEq,
-                    accent = if (audioSettings.passthroughEnabled) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
-                    onClick = onOpenSettings
-                ),
-                HomePreviewCardData(
-                    id = "cfg-video",
-                    title = "Obraz & Bitrate",
-                    subtitle = buildString {
-                        append(if (playbackSettings.maxBitrateMbps == 0) "Originální kvalita (Direct Play)" else "Max ${playbackSettings.maxBitrateMbps} Mbps")
-                        if (playbackSettings.forceTranscoding) append(" • Vynucený transcode")
-                    },
-                    badge = if (playbackSettings.maxBitrateMbps == 0) "4K / DIRECT" else "${playbackSettings.maxBitrateMbps} MBPS",
-                    icon = Icons.Default.Tv,
-                    onClick = onOpenSettings
-                ),
-                HomePreviewCardData(
-                    id = "cfg-cache",
-                    title = "Lokální mezipaměť knihovny",
-                    subtitle = "${cacheStats.fileCount} souborů • ${((cacheStats.totalBytes / (1024.0 * 1024.0)) * 10).toInt() / 10.0} MB",
-                    badge = "CACHE",
-                    icon = Icons.Default.Cached,
-                    onClick = onOpenSettings
-                ),
-                HomePreviewCardData(
-                    id = "cfg-ai",
-                    title = "AI Asistent",
-                    subtitle = if (aiSettings.isLlmConfigured()) {
-                        "${AiProviderPreset.fromId(aiSettings.providerPreset).label} • ${aiSettings.modelName}"
-                    } else {
-                        "Lokální vyhledávání v dějích"
-                    },
-                    badge = if (aiSettings.enabled) "ZAPNUTO" else "VYPNUTO",
-                    icon = Icons.Default.Speed,
-                    onClick = onOpenSettings
+            SidebarPreviewTarget.Settings -> "Nastavení systému a přehrávání" to buildList {
+                add(
+                    HomePreviewCardData(
+                        id = "cfg-playback",
+                        title = SettingsCategory.PLAYBACK.label,
+                        subtitle = buildString {
+                            append(if (playbackSettings.maxBitrateMbps == 0) "Direct Play" else "Max ${playbackSettings.maxBitrateMbps} Mbps")
+                            if (playbackSettings.forceTranscoding) append(" • Transcode")
+                            if (playbackSettings.autoPlayNextEpisode) append(" • Další díl")
+                        },
+                        badge = if (playbackSettings.maxBitrateMbps == 0) "DIRECT" else "${playbackSettings.maxBitrateMbps} MBPS",
+                        icon = SettingsCategory.PLAYBACK.icon,
+                        onClick = { onOpenSettings(SettingsCategory.PLAYBACK) }
+                    )
                 )
-            )
+                add(
+                    HomePreviewCardData(
+                        id = "cfg-audio",
+                        title = SettingsCategory.AUDIO.label,
+                        subtitle = if (audioSettings.passthroughEnabled) {
+                            "Passthrough • ${detectedCapabilities.outputDeviceName}"
+                        } else {
+                            "PCM dekódování • ${detectedCapabilities.outputDeviceName}"
+                        },
+                        badge = if (audioSettings.passthroughEnabled) "PASSTHROUGH" else "PCM",
+                        icon = SettingsCategory.AUDIO.icon,
+                        accent = if (audioSettings.passthroughEnabled) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
+                        onClick = { onOpenSettings(SettingsCategory.AUDIO) }
+                    )
+                )
+                add(
+                    HomePreviewCardData(
+                        id = "cfg-subtitles",
+                        title = SettingsCategory.SUBTITLES.label,
+                        subtitle = "Zvuk: ${playbackSettings.preferredAudioLanguage.uppercase()} • Titulky: ${playbackSettings.preferredSubtitleLanguage.uppercase()}",
+                        badge = "${(playbackSettings.subtitleFontScale * 100).toInt()} %",
+                        icon = SettingsCategory.SUBTITLES.icon,
+                        onClick = { onOpenSettings(SettingsCategory.SUBTITLES) }
+                    )
+                )
+                add(
+                    HomePreviewCardData(
+                        id = "cfg-display",
+                        title = SettingsCategory.DISPLAY.label,
+                        subtitle = if (playbackSettings.screensaverEnabled) {
+                            val theme = ScreensaverTheme.fromId(playbackSettings.screensaverTheme)
+                            "${theme.label} • ${playbackSettings.screensaverTimeoutMinutes} min"
+                        } else {
+                            "Spořič obrazovky vypnut"
+                        },
+                        badge = if (playbackSettings.screensaverEnabled) "SPOŘIČ ON" else "VYPNUTO",
+                        icon = SettingsCategory.DISPLAY.icon,
+                        accent = if (playbackSettings.screensaverEnabled) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
+                        onClick = { onOpenSettings(SettingsCategory.DISPLAY) }
+                    )
+                )
+                add(
+                    HomePreviewCardData(
+                        id = "cfg-ai",
+                        title = SettingsCategory.AI_VOICE.label,
+                        subtitle = if (aiSettings.isLlmConfigured()) {
+                            "${AiProviderPreset.fromId(aiSettings.providerPreset).label} • ${aiSettings.modelName}"
+                        } else {
+                            "Lokální vyhledávání v dějích"
+                        },
+                        badge = if (aiSettings.enabled) "ZAPNUTO" else "VYPNUTO",
+                        icon = SettingsCategory.AI_VOICE.icon,
+                        onClick = { onOpenSettings(SettingsCategory.AI_VOICE) }
+                    )
+                )
+                add(
+                    HomePreviewCardData(
+                        id = "cfg-server",
+                        title = SettingsCategory.SERVER.label,
+                        subtitle = "${session.serverName} • ${session.username}",
+                        badge = if (session.isUsingRemoteUrl) "VZDÁLENĚ" else "LAN",
+                        icon = SettingsCategory.SERVER.icon,
+                        onClick = { onOpenSettings(SettingsCategory.SERVER) }
+                    )
+                )
+                add(
+                    HomePreviewCardData(
+                        id = "cfg-offline",
+                        title = SettingsCategory.OFFLINE.label,
+                        subtitle = "$offlineDownloadsCount staženo • ${cacheStats.fileCount} v cache (${((cacheStats.totalBytes / (1024.0 * 1024.0)) * 10).toInt() / 10.0} MB)",
+                        badge = "CACHE",
+                        icon = SettingsCategory.OFFLINE.icon,
+                        onClick = { onOpenSettings(SettingsCategory.OFFLINE) }
+                    )
+                )
+                add(
+                    HomePreviewCardData(
+                        id = "cfg-security",
+                        title = SettingsCategory.SECURITY.label,
+                        subtitle = if (playbackSettings.parentalPin.isNotBlank()) {
+                            "Rodičovský zámek (PIN) je aktivní"
+                        } else {
+                            "PIN není nastaven"
+                        },
+                        badge = if (playbackSettings.parentalPin.isNotBlank()) "PIN ON" else "VOLNÉ",
+                        icon = SettingsCategory.SECURITY.icon,
+                        accent = if (playbackSettings.parentalPin.isNotBlank()) EstuaryColors.Success else EstuaryColors.TextSecondary,
+                        onClick = { onOpenSettings(SettingsCategory.SECURITY) }
+                    )
+                )
+                if (isSystemControlsSupported) {
+                    add(
+                        HomePreviewCardData(
+                            id = "cfg-system",
+                            title = SettingsCategory.SYSTEM.label,
+                            subtitle = SettingsCategory.SYSTEM.subtitle,
+                            badge = "SYSTÉM",
+                            icon = SettingsCategory.SYSTEM.icon,
+                            onClick = { onOpenSettings(SettingsCategory.SYSTEM) }
+                        )
+                    )
+                }
+            }
 
             else -> "" to emptyList()
         }

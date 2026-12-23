@@ -84,7 +84,7 @@ import cz.embyplayer.storage.CacheStats
 import cz.embyplayer.storage.DownloadStatus
 import cz.embyplayer.storage.OfflineDownloadItem
 
-private enum class SettingsCategory(
+enum class SettingsCategory(
     val label: String,
     val subtitle: String,
     val icon: ImageVector
@@ -186,6 +186,7 @@ fun SettingsScreen(
     onClearCache: () -> Unit,
     onLogout: () -> Unit,
     onBack: (() -> Unit)? = null,
+    initialCategory: SettingsCategory = SettingsCategory.PLAYBACK,
     clockText: String = "",
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
@@ -193,7 +194,15 @@ fun SettingsScreen(
     val categories = remember(isSystemControlsSupported) {
         SettingsCategory.entries.filter { it != SettingsCategory.SYSTEM || isSystemControlsSupported }
     }
-    var selectedCategory by remember { mutableStateOf(SettingsCategory.PLAYBACK) }
+    var selectedCategory by remember(initialCategory) {
+        mutableStateOf(
+            if (initialCategory == SettingsCategory.SYSTEM && !isSystemControlsSupported) {
+                SettingsCategory.PLAYBACK
+            } else {
+                initialCategory
+            }
+        )
+    }
     val firstFocusRequester = remember { FocusRequester() }
     val contentScrollState = rememberScrollState()
 

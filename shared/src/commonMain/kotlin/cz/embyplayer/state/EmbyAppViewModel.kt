@@ -317,6 +317,7 @@ class EmbyAppViewModel(
     private var stillWatchingCountdownJob: Job? = null
     var playerBackIntercept: (() -> Boolean)? = null
     var customKeyboardBackIntercept: (() -> Boolean)? = null
+    var screensaverBackIntercept: (() -> Boolean)? = null
     var onHomeDataUpdated: ((ServerSession, List<EmbyItem>, List<HomeSection>) -> Unit)? = null
     var onLoggedOut: (() -> Unit)? = null
 
@@ -1712,6 +1713,9 @@ class EmbyAppViewModel(
     }
 
     fun navigateBack(): Boolean {
+        if (screensaverBackIntercept?.invoke() == true) {
+            return true
+        }
         if (customKeyboardBackIntercept?.invoke() == true) {
             return true
         }
