@@ -84,29 +84,18 @@ class DesktopMediampPlayerController : PlayerController {
         )
     }
 
-    private fun buildSpdifList(audioSettings: AudioPassthroughSettings): List<String> {
-        if (!audioSettings.passthroughEnabled) return emptyList()
-        return buildList {
-            if (audioSettings.ac3Enabled) add("ac3")
-            if (audioSettings.eac3Enabled) add("eac3")
-            if (audioSettings.trueHdEnabled) add("truehd")
-            if (audioSettings.dtsEnabled) add("dts")
-            if (audioSettings.dtsHdEnabled) add("dts-hd")
-        }
-    }
-
     private fun handleOf(player: MpvMediampPlayer): MPVHandle? = player.impl as? MPVHandle
 
-    private fun ensureMpvPlayer(audioSettings: AudioPassthroughSettings): MpvMediampPlayer? {
+    private fun ensureMpvPlayer(): MpvMediampPlayer? {
         mpvPlayer?.let { return it }
         return runCatching {
             MPVHandle.setLogHandler { msg ->
                 val p = msg.prefix.lowercase()
-                if (msg.level <= MPVLog.WARN || (msg.level <= MPVLog.INFO && (p.startsWith("ao") || p.startsWith("vo") || p.startsWith("mediamp")))) {
+                if (p == "ffmpeg/video" && msg.line.contains("Multiple Dolby Vision RPUs")) return@setLogHandler
+                if (msg.level <= MPVLog.WARN || (msg.level <= MPVLog.INFO && (p.startsWith("ao") || p.startsWith("ad") || p.startsWith("vo") || p.startsWith("vd") || p.startsWith("cplayer") || p.startsWith("mediamp")))) {
                     System.err.println("[mpv:${msg.prefix}/${msg.level}] ${msg.line}")
                 }
             }
-            val spdif = buildSpdifList(audioSettings).joinToString(",")
             val created = MpvMediampPlayer(
                 context = Any(),
                 parentCoroutineContext = scope.coroutineContext,
@@ -120,7 +109,9 @@ class DesktopMediampPlayerController : PlayerController {
                         handle.option("ao", "wasapi,null")
                         handle.option("audio-exclusive", "no")
                     }
-                    handle.option("audio-spdif", spdif)
+                    // Disable forced bitstream passthrough by default on desktop so normal
+                    // stereo/headphone WASAPI outputs never stall on AC-3/E-AC-3/DTS.
+                    handle.option("audio-spdif", "")
                     handle.option("tone-mapping", "auto")
                     handle.option("alang", "ces,cze,cs,slk,slo,sk,eng,en")
                     handle.option("slang", "ces,cze,cs,slk,slo,sk,eng,en")
@@ -214,6 +205,7 @@ class DesktopMediampPlayerController : PlayerController {
     private fun startTicker(player: MpvMediampPlayer) {
         tickerJob?.cancel()
         tickerJob = scope.launch {
+            var tickCount = 0
             while (isActive && !usingFallback) {
                 val handle = handleOf(player)
                 if (handle != null) {
@@ -228,6 +220,21 @@ class DesktopMediampPlayerController : PlayerController {
                     val primaries = handle.getPropertyString("video-params/primaries").orEmpty().lowercase()
                     val isHdr = gamma in setOf("pq", "hlg") || primaries == "bt.2020"
                     val bufPct = if (durMs > 0L) ((bufferedMs * 100L) / durMs).toInt().coerceIn(0, 100) else 0
+
+                    if (tickCount == 0 || tickCount % 4 == 0) {
+                        val pauseFlag = handle.getPropertyBooleanOrNull("pause")
+                        val coreIdle = handle.getPropertyBooleanOrNull("core-idle")
+                        val pfc = handle.getPropertyBooleanOrNull("paused-for-cache")
+                        val aoName = handle.getPropertyString("current-ao")
+                        val hwdec = handle.getPropertyString("hwdec-current")
+                        val acodec = handle.getPropertyString("audio-codec-name")
+                        val vcodec = handle.getPropertyString("video-codec")
+                        val dropped = handle.getPropertyLongOrNull("frame-drop-count") ?: 0L
+                        System.err.println(
+                            "[mpv:tick] pos=${posMs / 1000.0}s cache=${cacheSec}s pause=$pauseFlag coreIdle=$coreIdle pfc=$pfc ao=$aoName hwdec=$hwdec ac=$acodec vc=$vcodec drop=$dropped ${w}x${h}"
+                        )
+                    }
+                    tickCount++
 
                     _state.update { prev ->
                         if (!prev.isActive) return@update prev
@@ -287,7 +294,7 @@ class DesktopMediampPlayerController : PlayerController {
             currentSubtitleDelayMs = 0L
             loadJob?.cancel()
 
-            val player = ensureMpvPlayer(audioSettings)
+            val player = ensureMpvPlayer()
             if (player == null) {
                 activateFallback(resolved, session, audioSettings, playbackSettings)
                 return@launch
@@ -298,19 +305,13 @@ class DesktopMediampPlayerController : PlayerController {
                 fallbackController.stop()
             }
 
-            val spdifList = if (resolved.isPassthroughEligible) buildSpdifList(audioSettings) else emptyList()
             val handle = handleOf(player)
-            handle?.setPropertyString("audio-spdif", spdifList.joinToString(","))
+            handle?.setPropertyString("audio-spdif", "")
             handle?.setPropertyDouble("speed", 1.0)
             handle?.setPropertyDouble("audio-delay", 0.0)
             handle?.setPropertyDouble("sub-delay", 0.0)
 
-            val passthroughLabel = when {
-                resolved.isPassthroughEligible && spdifList.isNotEmpty() ->
-                    "libmpv Passthrough (${resolved.audioCodec?.uppercase() ?: "Bitstream"})"
-                else ->
-                    "libmpv Direct Play (FFmpeg)"
-            }
+            val passthroughLabel = "libmpv Direct Play (FFmpeg)"
 
             _state.value = PlayerUiState(
                 isActive = true,
@@ -323,7 +324,7 @@ class DesktopMediampPlayerController : PlayerController {
                 playbackMethod = resolved.playbackMethod,
                 videoCodecLabel = resolved.videoCodec.orEmpty(),
                 audioCodecLabel = resolved.audioCodec.orEmpty(),
-                passthroughActive = resolved.isPassthroughEligible && spdifList.isNotEmpty(),
+                passthroughActive = false,
                 passthroughInfoLabel = passthroughLabel,
                 isExternalDesktopWindow = false,
                 completedNaturally = false
@@ -356,7 +357,7 @@ class DesktopMediampPlayerController : PlayerController {
                         val hwdec = loadedHandle.getPropertyString("hwdec-current")
                         val posSec = loadedHandle.getPropertyDoubleOrNull("time-pos")
                         System.err.println(
-                            "[mpv:diag] loaded pause=$pauseFlag coreIdle=$coreIdle ao=$aoName vo=$voName hwdec=$hwdec pos=$posSec spdif=${spdifList.joinToString(",")}"
+                            "[mpv:diag] loaded pause=$pauseFlag coreIdle=$coreIdle ao=$aoName vo=$voName hwdec=$hwdec pos=$posSec spdif=disabled"
                         )
                     }
 
@@ -571,7 +572,8 @@ class DesktopMediampPlayerController : PlayerController {
             fallbackController.applyAudioSettings(settings)
             return
         }
-        mpvPlayer?.let { handleOf(it)?.setPropertyString("audio-spdif", buildSpdifList(settings).joinToString(",")) }
+        // Keep bitstream passthrough disabled on desktop by default so WASAPI stereo outputs don't stall.
+        mpvPlayer?.let { handleOf(it)?.setPropertyString("audio-spdif", "") }
     }
 
     override fun refreshAudioCapabilities() {
