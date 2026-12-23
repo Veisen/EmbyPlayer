@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -146,20 +147,38 @@ fun YouTubeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    IconButton(
-                        onClick = {
-                            if (state.selectedPlaylist != null) controller.closePlaylist()
-                            else controller.closeChannel()
-                        },
+                    var backFocused by remember { mutableStateOf(false) }
+                    val backShape = RoundedCornerShape(8.dp)
+                    Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Button)
-                            .estuaryFocusBorder(shape = EstuaryShapes.Button, scaleOnFocus = 1.06f)
+                            .size(34.dp)
+                            .onFocusChanged { backFocused = it.isFocused || it.hasFocus }
+                            .zIndex(if (backFocused) 2f else 0f)
+                            .graphicsLayer {
+                                val s = if (backFocused) 1.05f else 1f
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .background(
+                                if (backFocused) EstuaryColors.Accent.copy(alpha = 0.25f) else EstuaryColors.SurfaceElevated.copy(alpha = 0.8f),
+                                backShape
+                            )
+                            .border(
+                                width = if (backFocused) 2.5.dp else 1.dp,
+                                color = if (backFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
+                                shape = backShape
+                            )
+                            .clickable {
+                                if (state.selectedPlaylist != null) controller.closePlaylist()
+                                else controller.closeChannel()
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = if (state.selectedPlaylist != null) "Zpět z playlistu" else "Zpět z kanálu",
-                            tint = EstuaryColors.TextPrimary
+                            tint = if (backFocused) Color.White else EstuaryColors.TextPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     Text(
@@ -205,6 +224,7 @@ fun YouTubeScreen(
                                     scaleX = s
                                     scaleY = s
                                 }
+                                .height(34.dp)
                                 .background(
                                     color = when {
                                         selected -> EstuaryColors.Accent
@@ -223,7 +243,8 @@ fun YouTubeScreen(
                                     shape = shape
                                 )
                                 .clickable { controller.selectTab(tab) }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = tab.label,
@@ -237,15 +258,17 @@ fun YouTubeScreen(
                 }
             }
 
-            // Right utility icons (compact)
+            // Right utility controls (all identical 34.dp height, zero IconButton overlap)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(end = 2.dp)
             ) {
                 val pillShape = RoundedCornerShape(8.dp)
                 var settingsFocused by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
+                        .height(34.dp)
                         .onFocusChanged { settingsFocused = it.isFocused || it.hasFocus }
                         .zIndex(if (settingsFocused) 2f else 0f)
                         .graphicsLayer {
@@ -263,9 +286,9 @@ fun YouTubeScreen(
                             shape = pillShape
                         )
                         .clickable { showSettingsDialog = true }
-                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Tune,
@@ -286,6 +309,8 @@ fun YouTubeScreen(
                 var authFocused by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
+                        .height(34.dp)
+                        .widthIn(max = 150.dp)
                         .onFocusChanged { authFocused = it.isFocused || it.hasFocus }
                         .zIndex(if (authFocused) 2f else 0f)
                         .graphicsLayer {
@@ -307,7 +332,7 @@ fun YouTubeScreen(
                             shape = pillShape
                         )
                         .clickable { controller.openAuthDialog() }
-                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
@@ -336,28 +361,44 @@ fun YouTubeScreen(
                     )
                 }
 
-                IconButton(
-                    onClick = {
-                        when {
-                            state.selectedPlaylist != null -> controller.openPlaylist(state.selectedPlaylist)
-                            state.selectedChannel != null -> controller.openChannel(state.selectedChannel.url)
-                            state.activeTab == YouTubeTab.SEARCH && state.searchQuery.isNotBlank() -> controller.search(state.searchQuery)
-                            state.activeTab == YouTubeTab.SUBSCRIPTIONS || state.activeTab == YouTubeTab.LIBRARY -> {
-                                if (state.localState.auth.isSignedIn) controller.syncGoogleAccount()
-                                else controller.openAuthDialog()
-                            }
-                            else -> controller.loadTrending(force = true)
-                        }
-                    },
+                var refreshFocused by remember { mutableStateOf(false) }
+                Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .background(EstuaryColors.SurfaceElevated.copy(alpha = 0.8f), EstuaryShapes.Button)
-                        .estuaryFocusBorder(shape = EstuaryShapes.Button, scaleOnFocus = 1.08f)
+                        .onFocusChanged { refreshFocused = it.isFocused || it.hasFocus }
+                        .zIndex(if (refreshFocused) 2f else 0f)
+                        .graphicsLayer {
+                            val s = if (refreshFocused) 1.05f else 1f
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .background(
+                            if (refreshFocused) EstuaryColors.Accent.copy(alpha = 0.25f) else EstuaryColors.SurfaceElevated.copy(alpha = 0.8f),
+                            pillShape
+                        )
+                        .border(
+                            width = if (refreshFocused) 2.5.dp else 1.dp,
+                            color = if (refreshFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
+                            shape = pillShape
+                        )
+                        .clickable {
+                            when {
+                                state.selectedPlaylist != null -> controller.openPlaylist(state.selectedPlaylist)
+                                state.selectedChannel != null -> controller.openChannel(state.selectedChannel.url)
+                                state.activeTab == YouTubeTab.SEARCH && state.searchQuery.isNotBlank() -> controller.search(state.searchQuery)
+                                state.activeTab == YouTubeTab.SUBSCRIPTIONS || state.activeTab == YouTubeTab.LIBRARY -> {
+                                    if (state.localState.auth.isSignedIn) controller.syncGoogleAccount()
+                                    else controller.openAuthDialog()
+                                }
+                                else -> controller.loadTrending(force = true)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Obnovit",
-                        tint = EstuaryColors.TextPrimary,
+                        tint = if (refreshFocused) Color.White else EstuaryColors.TextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
