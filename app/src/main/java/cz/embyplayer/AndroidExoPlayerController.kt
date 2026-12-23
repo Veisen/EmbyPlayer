@@ -200,7 +200,7 @@ class AndroidExoPlayerController(
                         isBuffering = playbackState == Player.STATE_BUFFERING,
                         bufferedPositionMs = exo.bufferedPosition.coerceAtLeast(0L),
                         bufferedPercentage = exo.bufferedPercentage.coerceIn(0, 100),
-                        durationMs = exo.duration.coerceAtLeast(0L),
+                        durationMs = exo.duration.takeIf { it > 0L } ?: state.durationMs,
                         videoWidth = w,
                         videoHeight = h,
                         videoFrameRate = fps,
@@ -208,8 +208,11 @@ class AndroidExoPlayerController(
                     )
                 }
                 if (playbackState == Player.STATE_ENDED) {
-                    _state.update { it.copy(completedNaturally = true) }
-                    stopInternal(completedNaturally = true)
+                    val prev = _state.value
+                    val livePos = exo.currentPosition.takeIf { it >= 0L } ?: prev.positionMs
+                    val durMs = exo.duration.takeIf { it > 0L } ?: prev.durationMs
+                    val nearEnd = durMs > 0L && livePos >= (durMs * 0.90).toLong()
+                    stopInternal(completedNaturally = nearEnd)
                 }
             }
 
@@ -437,11 +440,15 @@ class AndroidExoPlayerController(
                 if (exo != null && _state.value.isActive) {
                     val effectivePos = pendingSeekTargetMs ?: exo.currentPosition.coerceAtLeast(0L)
                     _state.update {
+                        val keepExistingPos = pendingSeekTargetMs == null &&
+                            effectivePos == 0L &&
+                            exo.playbackState != Player.STATE_READY &&
+                            it.positionMs > 0L
                         it.copy(
-                            positionMs = effectivePos,
+                            positionMs = if (keepExistingPos) it.positionMs else effectivePos,
                             bufferedPositionMs = exo.bufferedPosition.coerceAtLeast(0L),
                             bufferedPercentage = exo.bufferedPercentage.coerceIn(0, 100),
-                            durationMs = exo.duration.coerceAtLeast(it.durationMs)
+                            durationMs = exo.duration.takeIf { d -> d > 0L } ?: it.durationMs
                         )
                     }
                 }
@@ -502,18 +509,24 @@ class AndroidExoPlayerController(
     }
 
     private fun stopInternal(completedNaturally: Boolean) {
-        val lastPos = rawExoPlayer?.currentPosition ?: _state.value.positionMs
+        val prev = _state.value
+        if (!prev.isActive && rawExoPlayer == null) return
+        val livePos = rawExoPlayer?.currentPosition?.takeIf { it > 0L }
+        val liveDur = rawExoPlayer?.duration?.takeIf { it > 0L }
+        val lastPos = livePos ?: prev.positionMs.coerceAtLeast(0L)
+        val lastDur = liveDur ?: prev.durationMs
         pendingInitialResolved = null
-        releasePlayer()
         _state.update {
             it.copy(
                 isActive = false,
                 isPlaying = false,
                 isBuffering = false,
-                positionMs = lastPos,
+                positionMs = if (completedNaturally && lastDur > 0L) lastDur else lastPos,
+                durationMs = lastDur,
                 completedNaturally = completedNaturally
             )
         }
+        releasePlayer()
     }
 
     override fun selectAudioStream(stream: EmbyMediaStream) {

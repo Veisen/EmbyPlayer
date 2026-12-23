@@ -92,7 +92,7 @@ class DesktopMediampPlayerController : PlayerController {
             MPVHandle.setLogHandler { msg ->
                 val p = msg.prefix.lowercase()
                 if (p == "ffmpeg/video" && msg.line.contains("Multiple Dolby Vision RPUs")) return@setLogHandler
-                if (msg.level <= MPVLog.WARN || (msg.level <= MPVLog.INFO && (p.startsWith("ao") || p.startsWith("ad") || p.startsWith("vo") || p.startsWith("vd") || p.startsWith("cplayer") || p.startsWith("mediamp")))) {
+                if (msg.level <= MPVLog.WARN) {
                     System.err.println("[mpv:${msg.prefix}/${msg.level}] ${msg.line}")
                 }
             }
@@ -164,9 +164,6 @@ class DesktopMediampPlayerController : PlayerController {
                         val posMs = maxOf(livePosMs ?: 0L, prev.positionMs)
                         val durMs = liveDurMs ?: prev.durationMs
                         val nearEnd = durMs > 0L && posMs >= (durMs * 0.90).toLong()
-                        System.err.println(
-                            "[mpv:event] MediaEnded pos=${posMs}ms dur=${durMs}ms nearEnd=$nearEnd eof=${handle?.getPropertyBoolean("eof-reached")}"
-                        )
                         currentResolved = null
                         _state.update {
                             it.copy(
@@ -223,7 +220,6 @@ class DesktopMediampPlayerController : PlayerController {
     private fun startTicker(player: MpvMediampPlayer) {
         tickerJob?.cancel()
         tickerJob = scope.launch {
-            var tickCount = 0
             while (isActive && !usingFallback) {
                 val handle = handleOf(player)
                 if (handle != null) {
@@ -238,21 +234,6 @@ class DesktopMediampPlayerController : PlayerController {
                     val primaries = handle.getPropertyString("video-params/primaries").orEmpty().lowercase()
                     val isHdr = gamma in setOf("pq", "hlg") || primaries == "bt.2020"
                     val bufPct = if (durMs > 0L) ((bufferedMs * 100L) / durMs).toInt().coerceIn(0, 100) else 0
-
-                    if (tickCount == 0 || tickCount % 4 == 0) {
-                        val pauseFlag = handle.getPropertyBooleanOrNull("pause")
-                        val coreIdle = handle.getPropertyBooleanOrNull("core-idle")
-                        val pfc = handle.getPropertyBooleanOrNull("paused-for-cache")
-                        val aoName = handle.getPropertyString("current-ao")
-                        val hwdec = handle.getPropertyString("hwdec-current")
-                        val acodec = handle.getPropertyString("audio-codec-name")
-                        val vcodec = handle.getPropertyString("video-codec")
-                        val dropped = handle.getPropertyLongOrNull("frame-drop-count") ?: 0L
-                        System.err.println(
-                            "[mpv:tick] pos=${posMs / 1000.0}s cache=${cacheSec}s pause=$pauseFlag coreIdle=$coreIdle pfc=$pfc ao=$aoName hwdec=$hwdec ac=$acodec vc=$vcodec drop=$dropped ${w}x${h}"
-                        )
-                    }
-                    tickCount++
 
                     _state.update { prev ->
                         if (!prev.isActive) return@update prev
@@ -372,21 +353,9 @@ class DesktopMediampPlayerController : PlayerController {
                         val rawPosSec = loadedHandle.getPropertyDoubleOrNull("time-pos")
                         if (requestedStartMs > 5_000L && (rawPosSec == null || rawPosSec * 1000.0 < requestedStartMs - 5_000.0)) {
                             val secStr = ((requestedStartMs / 1000.0) * 1000.0).toLong() / 1000.0
-                            System.err.println(
-                                "[mpv:diag] start fallback seek: requested=${requestedStartMs}ms actual=${rawPosSec}s -> seeking to ${secStr}s"
-                            )
                             loadedHandle.command("seek", secStr.toBigDecimal().toPlainString(), "absolute")
                             _state.update { it.copy(positionMs = requestedStartMs) }
                         }
-                        val pauseFlag = loadedHandle.getPropertyBooleanOrNull("pause")
-                        val coreIdle = loadedHandle.getPropertyBooleanOrNull("core-idle")
-                        val aoName = loadedHandle.getPropertyString("current-ao")
-                        val voName = loadedHandle.getPropertyString("current-vo")
-                        val hwdec = loadedHandle.getPropertyString("hwdec-current")
-                        val posSec = loadedHandle.getPropertyDoubleOrNull("time-pos")
-                        System.err.println(
-                            "[mpv:diag] loaded pause=$pauseFlag coreIdle=$coreIdle ao=$aoName vo=$voName hwdec=$hwdec pos=$posSec reqStart=${requestedStartMs}ms src=${resolved.mediaSource.id} spdif=disabled"
-                        )
                     }
 
                     startTicker(player)
@@ -516,9 +485,6 @@ class DesktopMediampPlayerController : PlayerController {
                 else -> livePosMs ?: 0L
             }
             val lastDur = liveDurMs ?: prev.durationMs
-            System.err.println(
-                "[mpv:stop] livePos=${livePosMs}ms prevPos=${prev.positionMs}ms savedPos=${lastPos}ms dur=${lastDur}ms"
-            )
             currentResolved = null
             // Commit inactive state WITH preserved positionMs/durationMs BEFORE stopPlayback()
             // resets mediamp's currentPositionMillis flow to 0L.

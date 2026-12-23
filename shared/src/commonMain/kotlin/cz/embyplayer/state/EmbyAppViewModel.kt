@@ -4050,11 +4050,6 @@ class EmbyAppViewModel(
                 } else {
                     itemToPlay
                 }
-                println(
-                    "[play:diag] item=${itemToPlay.id} sources=${itemToPlay.mediaSources.size} " +
-                        "explicitSrc=$explicitMediaSourceId resume=$resumeFromSaved " +
-                        "serverTicks=$serverTicks localTicks=$localTicks startTicks=$startTicks"
-                )
                 apiClient.resolvePlayback(
                     session = session,
                     item = itemWithResume,
@@ -4069,10 +4064,6 @@ class EmbyAppViewModel(
                     startPositionTicks = startTicks
                 )
             }.onSuccess { resolved ->
-                println(
-                    "[play:diag] resolved item=${resolved.item.id} srcId=${resolved.mediaSource.id} " +
-                        "startMs=${resolved.startPositionMs} method=${resolved.playbackMethod}"
-                )
                 playerController.play(
                     resolved = resolved,
                     session = session,
