@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.PictureInPictureParams
 import android.app.UiModeManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
@@ -41,6 +42,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -49,6 +51,8 @@ import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.state.EmbyAppViewModel
 import cz.embyplayer.ui.EmbyApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
@@ -112,6 +116,28 @@ class MainActivity : ComponentActivity() {
                 }
             )
         )
+
+        if (platformKind == PlatformKind.ANDROID_TV || TvLauncherPublisher.isAndroidTv(applicationContext)) {
+            viewModel.onHomeDataUpdated = { session, libs, sections ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    TvLauncherPublisher.syncFromHome(
+                        context = applicationContext,
+                        apiClient = viewModel.apiClient,
+                        session = session,
+                        libraries = libs,
+                        sections = sections
+                    )
+                }
+            }
+            viewModel.onLoggedOut = {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    TvLauncherPublisher.clear(applicationContext)
+                }
+            }
+            TvLauncherSyncWorker.schedulePeriodic(applicationContext)
+        }
+
+        handleDeepLinkIntent(intent)
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -416,6 +442,25 @@ class MainActivity : ComponentActivity() {
         return !isTv &&
             config.keyboard == Configuration.KEYBOARD_QWERTY &&
             config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLinkIntent(intent)
+    }
+
+    private fun handleDeepLinkIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (!data.scheme.equals("embyplayer", ignoreCase = true)) return
+        val action = data.host?.lowercase().orEmpty()
+        val itemId = data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }
+        if (action == "play" && itemId != null) {
+            val resume = data.getQueryParameter("resume")?.toBooleanStrictOrNull() ?: true
+            viewModel.handleDeepLink(action = "play", itemId = itemId, resume = resume)
+        } else if (action == "detail" && itemId != null) {
+            viewModel.handleDeepLink(action = "detail", itemId = itemId, resume = false)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

@@ -102,6 +102,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.tv.material)
+    implementation(libs.androidx.tvprovider)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.car.app)
 
     implementation(libs.androidx.media3.exoplayer)

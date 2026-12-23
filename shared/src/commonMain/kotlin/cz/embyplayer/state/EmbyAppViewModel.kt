@@ -302,6 +302,16 @@ class EmbyAppViewModel(
     private var stillWatchingCountdownJob: Job? = null
     var playerBackIntercept: (() -> Boolean)? = null
     var customKeyboardBackIntercept: (() -> Boolean)? = null
+    var onHomeDataUpdated: ((ServerSession, List<EmbyItem>, List<HomeSection>) -> Unit)? = null
+    var onLoggedOut: (() -> Unit)? = null
+
+    private data class PendingDeepLink(
+        val action: String,
+        val itemId: String,
+        val resume: Boolean
+    )
+
+    private var pendingDeepLink: PendingDeepLink? = null
 
     init {
         voiceSearchController.statusMessage?.let { statusFlow ->
@@ -350,6 +360,10 @@ class EmbyAppViewModel(
                     _uiState.update { it.copy(session = resolvedSession) }
                 }
                 loadHome()
+                pendingDeepLink?.let { link ->
+                    pendingDeepLink = null
+                    handleDeepLink(link.action, link.itemId, link.resume)
+                }
             } else {
                 RemoteAuthHeaderStore.clear()
                 discoverServers()
@@ -1036,6 +1050,8 @@ class EmbyAppViewModel(
                 playerController.stop()
                 RemoteAuthHeaderStore.clear()
                 storage.saveSession(null)
+                pendingDeepLink = null
+                onLoggedOut?.invoke()
                 _uiState.update {
                     EmbyAppUiState(
                         isBootstrapping = false,
@@ -1161,6 +1177,7 @@ class EmbyAppViewModel(
                         focusedItem = state.focusedItem ?: initialFocus
                     )
                 }
+                onHomeDataUpdated?.invoke(session, libs, sections)
             }.onFailure { err ->
                 // Automatic LAN <-> Remote failover on connection failure (e.g., Wi-Fi -> mobile data)
                 val hasBoth = session.effectiveLocalUrl().isNotBlank() && session.hasRemoteServer()
@@ -1707,6 +1724,62 @@ class EmbyAppViewModel(
 
     fun onItemFocused(item: EmbyItem) {
         _backdropItem.value = item
+    }
+
+    fun handleDeepLink(action: String, itemId: String, resume: Boolean = true) {
+        val cleanId = itemId.trim()
+        if (cleanId.isEmpty()) return
+        val state = _uiState.value
+        val session = state.session
+        if (session == null) {
+            if (state.isBootstrapping) {
+                pendingDeepLink = PendingDeepLink(action = action, itemId = cleanId, resume = resume)
+            }
+            return
+        }
+        scope.launch {
+            val detailed = runCatching { apiClient.getItemDetails(session, cleanId) }.getOrNull() ?: return@launch
+            if (action.equals("play", ignoreCase = true)) {
+                playItem(item = detailed, resumeFromSaved = resume)
+            } else {
+                if (playerState.value.isActive) {
+                    playerController.stop()
+                }
+                when {
+                    detailed.type.equals("Series", ignoreCase = true) -> {
+                        navigateTo(AppRoute.Seasons(detailed.id, detailed.name))
+                    }
+                    detailed.type.equals("Season", ignoreCase = true) -> {
+                        val seriesId = detailed.seriesId
+                        if (!seriesId.isNullOrBlank()) {
+                            navigateTo(
+                                AppRoute.Episodes(
+                                    seriesId = seriesId,
+                                    seriesName = detailed.seriesName ?: "Seriál",
+                                    seasonId = detailed.id,
+                                    seasonName = detailed.name
+                                )
+                            )
+                        } else {
+                            navigateTo(AppRoute.Detail(detailed.id))
+                        }
+                    }
+                    detailed.type.equals("BoxSet", ignoreCase = true) ||
+                        detailed.type.equals("Playlist", ignoreCase = true) -> {
+                        navigateTo(
+                            AppRoute.Library(
+                                libraryId = detailed.id,
+                                title = detailed.name,
+                                collectionType = if (detailed.type.equals("Playlist", ignoreCase = true)) "playlists" else null
+                            )
+                        )
+                    }
+                    else -> {
+                        navigateTo(AppRoute.Detail(detailed.id))
+                    }
+                }
+            }
+        }
     }
 
     fun openMediaItem(item: EmbyItem) {
