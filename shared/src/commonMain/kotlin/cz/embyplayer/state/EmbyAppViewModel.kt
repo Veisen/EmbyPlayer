@@ -451,6 +451,10 @@ class EmbyAppViewModel(
 
                     updateLocalPlaybackPosition(itemId, ticks, pState.durationMs, completed = pState.completedNaturally)
 
+                    val shouldAutoPlayNext = pState.completedNaturally &&
+                        _uiState.value.playbackSettings.autoPlayNextEpisode &&
+                        (_uiState.value.nextQueueItem != null || _uiState.value.stillWatchingPrompt != null)
+
                     activeStopReportJob = scope.launch {
                         apiClient.reportPlaybackStopped(
                             session,
@@ -461,15 +465,13 @@ class EmbyAppViewModel(
                                 positionTicks = ticks
                             )
                         )
+                        if (!shouldAutoPlayNext) {
+                            loadHome()
+                        }
                     }
 
-                    if (pState.completedNaturally &&
-                        _uiState.value.playbackSettings.autoPlayNextEpisode &&
-                        (_uiState.value.nextQueueItem != null || _uiState.value.stillWatchingPrompt != null)
-                    ) {
+                    if (shouldAutoPlayNext) {
                         playNextInQueue(isAutomatic = true)
-                    } else {
-                        loadHome()
                     }
                 }
             }
@@ -4048,6 +4050,11 @@ class EmbyAppViewModel(
                 } else {
                     itemToPlay
                 }
+                println(
+                    "[play:diag] item=${itemToPlay.id} sources=${itemToPlay.mediaSources.size} " +
+                        "explicitSrc=$explicitMediaSourceId resume=$resumeFromSaved " +
+                        "serverTicks=$serverTicks localTicks=$localTicks startTicks=$startTicks"
+                )
                 apiClient.resolvePlayback(
                     session = session,
                     item = itemWithResume,
@@ -4062,6 +4069,10 @@ class EmbyAppViewModel(
                     startPositionTicks = startTicks
                 )
             }.onSuccess { resolved ->
+                println(
+                    "[play:diag] resolved item=${resolved.item.id} srcId=${resolved.mediaSource.id} " +
+                        "startMs=${resolved.startPositionMs} method=${resolved.playbackMethod}"
+                )
                 playerController.play(
                     resolved = resolved,
                     session = session,

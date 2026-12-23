@@ -152,12 +152,30 @@ class DesktopMediampPlayerController : PlayerController {
                 when (event) {
                     is PlaybackEvent.MediaEnded -> {
                         stopTicker()
+                        val prev = _state.value
+                        if (!prev.isActive || currentResolved == null) return@collect
+                        val handle = handleOf(player)
+                        val livePosMs = handle?.getPropertyDoubleOrNull("time-pos")
+                            ?.takeIf { it.isFinite() && it >= 0.0 }
+                            ?.let { (it * 1000.0).toLong() }
+                        val liveDurMs = handle?.getPropertyDoubleOrNull("duration")
+                            ?.takeIf { it.isFinite() && it > 0.0 }
+                            ?.let { (it * 1000.0).toLong() }
+                        val posMs = maxOf(livePosMs ?: 0L, prev.positionMs)
+                        val durMs = liveDurMs ?: prev.durationMs
+                        val nearEnd = durMs > 0L && posMs >= (durMs * 0.90).toLong()
+                        System.err.println(
+                            "[mpv:event] MediaEnded pos=${posMs}ms dur=${durMs}ms nearEnd=$nearEnd eof=${handle?.getPropertyBoolean("eof-reached")}"
+                        )
+                        currentResolved = null
                         _state.update {
                             it.copy(
                                 isActive = false,
                                 isPlaying = false,
                                 isBuffering = false,
-                                completedNaturally = true
+                                positionMs = if (nearEnd) durMs else posMs,
+                                durationMs = durMs,
+                                completedNaturally = nearEnd
                             )
                         }
                     }
@@ -344,12 +362,22 @@ class DesktopMediampPlayerController : PlayerController {
                     if (!isActive) return@launch
 
                     val loadedHandle = handleOf(player)
+                    val requestedStartMs = resolved.startPositionMs.coerceAtLeast(0L)
                     if (loadedHandle != null) {
                         resolved.externalSubtitles.forEach { sub ->
                             val title = sub.label.ifBlank { sub.language ?: "Subtitle" }
                             loadedHandle.command("sub-add", sub.url, "auto", title, sub.language ?: "")
                         }
                         applyInitialTracks(loadedHandle, resolved)
+                        val rawPosSec = loadedHandle.getPropertyDoubleOrNull("time-pos")
+                        if (requestedStartMs > 5_000L && (rawPosSec == null || rawPosSec * 1000.0 < requestedStartMs - 5_000.0)) {
+                            val secStr = ((requestedStartMs / 1000.0) * 1000.0).toLong() / 1000.0
+                            System.err.println(
+                                "[mpv:diag] start fallback seek: requested=${requestedStartMs}ms actual=${rawPosSec}s -> seeking to ${secStr}s"
+                            )
+                            loadedHandle.command("seek", secStr.toBigDecimal().toPlainString(), "absolute")
+                            _state.update { it.copy(positionMs = requestedStartMs) }
+                        }
                         val pauseFlag = loadedHandle.getPropertyBooleanOrNull("pause")
                         val coreIdle = loadedHandle.getPropertyBooleanOrNull("core-idle")
                         val aoName = loadedHandle.getPropertyString("current-ao")
@@ -357,7 +385,7 @@ class DesktopMediampPlayerController : PlayerController {
                         val hwdec = loadedHandle.getPropertyString("hwdec-current")
                         val posSec = loadedHandle.getPropertyDoubleOrNull("time-pos")
                         System.err.println(
-                            "[mpv:diag] loaded pause=$pauseFlag coreIdle=$coreIdle ao=$aoName vo=$voName hwdec=$hwdec pos=$posSec spdif=disabled"
+                            "[mpv:diag] loaded pause=$pauseFlag coreIdle=$coreIdle ao=$aoName vo=$voName hwdec=$hwdec pos=$posSec reqStart=${requestedStartMs}ms src=${resolved.mediaSource.id} spdif=disabled"
                         )
                     }
 
@@ -461,17 +489,50 @@ class DesktopMediampPlayerController : PlayerController {
 
     override fun stop() {
         scope.launch {
+            val prev = _state.value
+            if (!prev.isActive && currentResolved == null && loadJob == null) {
+                return@launch
+            }
             loadJob?.cancel()
             loadJob = null
             stopTicker()
             if (usingFallback) {
                 fallbackController.stop()
                 usingFallback = false
-            } else {
-                mpvPlayer?.stopPlayback()
+                currentResolved = null
+                return@launch
             }
+            val player = mpvPlayer
+            val handle = player?.let { handleOf(it) }
+            val livePosMs = handle?.getPropertyDoubleOrNull("time-pos")
+                ?.takeIf { it.isFinite() && it >= 0.0 }
+                ?.let { (it * 1000.0).toLong() }
+            val liveDurMs = handle?.getPropertyDoubleOrNull("duration")
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { (it * 1000.0).toLong() }
+            val lastPos = when {
+                livePosMs != null && livePosMs > 0L -> livePosMs
+                prev.positionMs > 0L -> prev.positionMs
+                else -> livePosMs ?: 0L
+            }
+            val lastDur = liveDurMs ?: prev.durationMs
+            System.err.println(
+                "[mpv:stop] livePos=${livePosMs}ms prevPos=${prev.positionMs}ms savedPos=${lastPos}ms dur=${lastDur}ms"
+            )
             currentResolved = null
-            _state.value = PlayerUiState()
+            // Commit inactive state WITH preserved positionMs/durationMs BEFORE stopPlayback()
+            // resets mediamp's currentPositionMillis flow to 0L.
+            _state.update {
+                it.copy(
+                    isActive = false,
+                    isPlaying = false,
+                    isBuffering = false,
+                    positionMs = lastPos,
+                    durationMs = lastDur,
+                    completedNaturally = false
+                )
+            }
+            player?.stopPlayback()
         }
     }
 
