@@ -10,3 +10,4 @@ emby ALL=(root) NOPASSWD: /usr/bin/systemctl enable --now embyplayer-cec.service
 emby ALL=(root) NOPASSWD: /usr/bin/systemctl disable --now embyplayer-cec.service
 emby ALL=(root) NOPASSWD: /usr/bin/systemctl restart embyplayer-cec.service
 emby ALL=(root) NOPASSWD: /usr/bin/timedatectl set-timezone *
+emby ALL=(root) NOPASSWD: /usr/local/bin/embyplayer-update.sh /tmp/embyplayer-update-*.tar.gz *

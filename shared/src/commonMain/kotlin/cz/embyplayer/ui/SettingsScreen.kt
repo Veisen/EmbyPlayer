@@ -76,6 +76,7 @@ import cz.embyplayer.model.AudioCodec
 import cz.embyplayer.model.AudioPassthroughSettings
 import cz.embyplayer.model.ConfigTransfer
 import cz.embyplayer.model.DetectedAudioCapabilities
+import cz.embyplayer.model.OnScreenKeyboardMode
 import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.ScreensaverTheme
@@ -86,6 +87,7 @@ import cz.embyplayer.storage.DownloadStatus
 import cz.embyplayer.storage.OfflineDownloadItem
 import cz.embyplayer.system.AppUpdateChecker
 import cz.embyplayer.system.AppUpdateInfo
+import cz.embyplayer.system.AppUpdateInstaller
 import kotlinx.coroutines.launch
 
 enum class SettingsCategory(
@@ -968,14 +970,41 @@ fun SettingsScreen(
                         }
                     )
                     HorizontalDivider(color = EstuaryColors.BorderSubtle)
-                    SettingsToggleRow(
-                        title = "Vždy používat obrazovkovou klávesnici",
-                        subtitle = "Při kliknutí na textové pole (přihlášení, heslo Wi-Fi, hledání) vždy otevře klávesnici pro D-pad/ovladač. Na Raspberry Pi bez fyzické klávesnice se zapíná automaticky.",
-                        checked = playbackSettings.alwaysUseOnScreenKeyboard,
-                        onCheckedChange = {
-                            onUpdatePlaybackSettings(playbackSettings.copy(alwaysUseOnScreenKeyboard = it))
+                    val currentKeyboardMode = OnScreenKeyboardMode.fromSettings(playbackSettings)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Vyskakovací klávesnice na obrazovce",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EstuaryColors.TextPrimary
+                        )
+                        Text(
+                            text = currentKeyboardMode.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EstuaryColors.TextSecondary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OnScreenKeyboardMode.entries.forEach { mode ->
+                                EstuaryFilterChip(
+                                    selected = currentKeyboardMode == mode,
+                                    onClick = {
+                                        onUpdatePlaybackSettings(
+                                            playbackSettings.copy(
+                                                onScreenKeyboardMode = mode.id,
+                                                alwaysUseOnScreenKeyboard = (mode == OnScreenKeyboardMode.ALWAYS)
+                                            )
+                                        )
+                                    },
+                                    label = mode.label
+                                )
+                            }
                         }
-                    )
+                    }
                 }
             }
 
@@ -1901,9 +1930,17 @@ internal fun AppUpdateCard() {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var isChecking by remember { mutableStateOf(false) }
+    var isInstalling by remember { mutableStateOf(false) }
+    var installProgress by remember { mutableStateOf<Float?>(null) }
+    var installStatus by remember { mutableStateOf<String?>(null) }
+    var installSuccess by remember { mutableStateOf<String?>(null) }
     var updateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var copiedNotice by remember { mutableStateOf(false) }
+
+    val installSupport = remember(updateInfo) {
+        updateInfo?.let { AppUpdateInstaller.getSupport(it) }
+    }
 
     SettingsCard(title = "Aktualizace aplikace") {
         Text(
@@ -1919,9 +1956,11 @@ internal fun AppUpdateCard() {
                 text = if (isChecking) "Kontroluji…" else "Zkontrolovat aktualizace",
                 isPrimary = false,
                 onClick = {
-                    if (isChecking) return@EstuaryActionButton
+                    if (isChecking || isInstalling) return@EstuaryActionButton
                     isChecking = true
                     errorMessage = null
+                    installSuccess = null
+                    installStatus = null
                     copiedNotice = false
                     scope.launch {
                         val res = AppUpdateChecker.checkLatestRelease()
@@ -1930,7 +1969,7 @@ internal fun AppUpdateCard() {
                             onSuccess = { info -> updateInfo = info },
                             onFailure = { err ->
                                 updateInfo = null
-                                errorMessage = "Kontrola selhala: ${err.message ?: err}"
+                                errorMessage = AppUpdateChecker.formatUpdateError(err)
                             }
                         )
                     }
@@ -1938,9 +1977,42 @@ internal fun AppUpdateCard() {
             )
             updateInfo?.let { info ->
                 if (info.hasUpdate) {
+                    if (installSupport?.supported == true) {
+                        EstuaryActionButton(
+                            text = if (isInstalling) "Instaluji…" else installSupport.buttonLabel,
+                            isPrimary = true,
+                            onClick = {
+                                if (isInstalling) return@EstuaryActionButton
+                                isInstalling = true
+                                errorMessage = null
+                                installSuccess = null
+                                installProgress = 0f
+                                installStatus = "Připravuji aktualizaci…"
+                                scope.launch {
+                                    val res = AppUpdateInstaller.downloadAndInstall(info) { frac, status ->
+                                        installProgress = frac
+                                        installStatus = status
+                                    }
+                                    isInstalling = false
+                                    res.fold(
+                                        onSuccess = { msg ->
+                                            installSuccess = msg
+                                            installStatus = null
+                                            installProgress = null
+                                        },
+                                        onFailure = { err ->
+                                            installStatus = null
+                                            installProgress = null
+                                            errorMessage = AppUpdateChecker.formatUpdateError(err)
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
                     EstuaryActionButton(
                         text = "Kopírovat odkaz na stažení",
-                        isPrimary = true,
+                        isPrimary = installSupport?.supported != true,
                         onClick = {
                             clipboard.setText(AnnotatedString(info.releaseUrl))
                             copiedNotice = true
@@ -1948,6 +2020,42 @@ internal fun AppUpdateCard() {
                     )
                 }
             }
+        }
+        if (isInstalling || !installStatus.isNullOrBlank()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val p = installProgress
+                if (p != null) {
+                    LinearProgressIndicator(
+                        progress = { p.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = EstuaryColors.AccentBright,
+                        trackColor = EstuaryColors.SurfaceElevated
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = EstuaryColors.AccentBright,
+                        trackColor = EstuaryColors.SurfaceElevated
+                    )
+                }
+                if (!installStatus.isNullOrBlank()) {
+                    Text(
+                        text = installStatus!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EstuaryColors.TextSecondary
+                    )
+                }
+            }
+        }
+        if (!installSuccess.isNullOrBlank()) {
+            Text(
+                text = installSuccess!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = EstuaryColors.Success
+            )
         }
         if (copiedNotice) {
             Text(
@@ -1985,6 +2093,13 @@ internal fun AppUpdateCard() {
                 if (info.hasUpdate && info.notesSnippet.isNotBlank()) {
                     Text(
                         text = info.notesSnippet,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EstuaryColors.TextSecondary
+                    )
+                }
+                if (info.hasUpdate && installSupport?.supported == false && !installSupport.note.isNullOrBlank()) {
+                    Text(
+                        text = installSupport.note,
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )

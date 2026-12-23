@@ -34,7 +34,10 @@ import cz.embyplayer.state.EmbyAppViewModel
 import cz.embyplayer.ui.EmbyApp
 import embyplayer.shared.generated.resources.Res
 import embyplayer.shared.generated.resources.app_icon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.painterResource
 import org.openani.mediamp.mpv.compose.MpvMediampPlayerSurface
@@ -47,17 +50,47 @@ import kotlin.time.Duration.Companion.milliseconds
 
 import java.io.File
 
+private val KBD_HANDLER_REGEX = Regex("""\bkbd\b""")
+private const val QWERTY_TOP_ROW_MASK = 0x03FF0000UL // KEY_Q (16) .. KEY_P (25)
+
 private fun detectPhysicalKeyboardOnLinux(): Boolean {
     return runCatching {
         val f = File("/proc/bus/input/devices")
         if (!f.exists()) return@runCatching false
         f.readText().split("\n\n").any { block ->
             val lower = block.lowercase()
-            if (lower.contains("embyplayer hdmi-cec")) return@any false
-            val hasKbd = lower.contains("handlers=") && lower.contains("kbd")
-            val isRealBus = lower.contains("bus=0003") || lower.contains("bus=0005") || lower.contains("bus=0011")
-            val looksLikeKeyboard = lower.contains("keyboard") || lower.contains("ev=120013") || lower.contains("ev=100013")
-            hasKbd && isRealBus && looksLikeKeyboard
+            if (lower.contains("embyplayer hdmi-cec") || lower.contains("consumer control")) {
+                return@any false
+            }
+            val lines = lower.lineSequence().toList()
+            val handlersLine = lines.firstOrNull { it.startsWith("h: handlers=") }.orEmpty()
+            val hasKbd = KBD_HANDLER_REGEX.containsMatchIn(handlersLine)
+            if (!hasKbd) return@any false
+
+            val infoLine = lines.firstOrNull { it.startsWith("i: ") }.orEmpty()
+            val isRealBus = infoLine.contains("bus=0003") ||
+                infoLine.contains("bus=0005") ||
+                infoLine.contains("bus=0011") ||
+                infoLine.contains("bus=0018")
+            if (!isRealBus) return@any false
+
+            val keyBitmapLine = lines.firstOrNull { it.startsWith("b: key=") }
+                ?.removePrefix("b: key=")
+                ?.trim()
+            val hasQwertyTopRow = keyBitmapLine
+                ?.split(Regex("\\s+"))
+                ?.lastOrNull()
+                ?.takeLast(16)
+                ?.toULongOrNull(16)
+                ?.let { (it and QWERTY_TOP_ROW_MASK) == QWERTY_TOP_ROW_MASK }
+                ?: false
+
+            val evLine = lines.firstOrNull { it.startsWith("b: ev=") }.orEmpty()
+            val nameLine = lines.firstOrNull { it.startsWith("n: name=") }.orEmpty()
+            hasQwertyTopRow ||
+                nameLine.contains("keyboard") ||
+                evLine == "b: ev=120013" ||
+                evLine == "b: ev=100013"
         }
     }.getOrDefault(false)
 }
@@ -69,8 +102,18 @@ fun main() = application {
     val isKioskMode = remember {
         System.getenv("EMBYPLAYER_KIOSK") == "1"
     }
-    val hasHardwareKeyboard = remember(isWindows, isKioskMode) {
-        if (isKioskMode) detectPhysicalKeyboardOnLinux() else true
+    var hasHardwareKeyboard by remember(isWindows, isKioskMode) {
+        mutableStateOf(if (isKioskMode) detectPhysicalKeyboardOnLinux() else true)
+    }
+    LaunchedEffect(isKioskMode) {
+        if (!isKioskMode) return@LaunchedEffect
+        while (true) {
+            val detected = withContext(Dispatchers.IO) { detectPhysicalKeyboardOnLinux() }
+            if (detected != hasHardwareKeyboard) {
+                hasHardwareKeyboard = detected
+            }
+            delay(3_000.milliseconds)
+        }
     }
     val prefsStorage = remember { DesktopPreferencesStorage() }
     val initialFullscreen = remember { if (isKioskMode) true else prefsStorage.loadStartFullscreenBlocking() }

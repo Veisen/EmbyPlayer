@@ -153,8 +153,40 @@ data class PlaybackSettings(
     val displaySleepTimeoutMinutes: Int = 0, // 0 = Vypnuto, jinak minuty nečinnosti před vypnutím obrazovky/TV
     val displaySleepStandbyTv: Boolean = true,
     val youtubeEnabled: Boolean = true,
-    val alwaysUseOnScreenKeyboard: Boolean = false
+    val alwaysUseOnScreenKeyboard: Boolean = false,
+    val onScreenKeyboardMode: String = "" // "" = odvodit z alwaysUseOnScreenKeyboard (zpětná kompatibilita)
 )
+
+enum class OnScreenKeyboardMode(
+    val id: String,
+    val label: String,
+    val description: String
+) {
+    AUTO(
+        id = "AUTO",
+        label = "Automaticky",
+        description = "Na TV a Raspberry Pi bez fyzické klávesnice se otevírá automaticky."
+    ),
+    ALWAYS(
+        id = "ALWAYS",
+        label = "Vždy zapnuto",
+        description = "Vždy otevře klávesnici na obrazovce při kliknutí na textové pole."
+    ),
+    NEVER(
+        id = "NEVER",
+        label = "Vypnuto",
+        description = "Nikdy neotevírat automaticky (pro fyzickou USB/Bluetooth klávesnici). Tlačítko klávesnice v poli zůstává."
+    );
+
+    companion object {
+        fun fromId(id: String): OnScreenKeyboardMode? =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) }
+
+        fun fromSettings(settings: PlaybackSettings): OnScreenKeyboardMode =
+            fromId(settings.onScreenKeyboardMode)
+                ?: if (settings.alwaysUseOnScreenKeyboard) ALWAYS else AUTO
+    }
+}
 
 enum class AiProviderPreset(
     val id: String,

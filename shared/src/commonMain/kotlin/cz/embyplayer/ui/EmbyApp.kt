@@ -104,6 +104,7 @@ import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
 import io.ktor.client.request.header
 import cz.embyplayer.model.EmbyItem
+import cz.embyplayer.model.OnScreenKeyboardMode
 import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.model.ScreensaverTheme
 import cz.embyplayer.model.ServerSession
@@ -404,13 +405,14 @@ fun EmbyApp(
         }
     }
 
+    val onScreenKeyboardMode = OnScreenKeyboardMode.fromSettings(uiState.playbackSettings)
     val isTvLike = (viewModel.platformKind == PlatformKind.ANDROID_TV) ||
         isKioskMode ||
-        uiState.playbackSettings.alwaysUseOnScreenKeyboard
-    val effectiveHasHardwareKeyboard = if (uiState.playbackSettings.alwaysUseOnScreenKeyboard) {
-        false
-    } else {
-        hasHardwareKeyboard
+        onScreenKeyboardMode == OnScreenKeyboardMode.ALWAYS
+    val effectiveHasHardwareKeyboard = when (onScreenKeyboardMode) {
+        OnScreenKeyboardMode.AUTO -> hasHardwareKeyboard
+        OnScreenKeyboardMode.ALWAYS -> false
+        OnScreenKeyboardMode.NEVER -> true
     }
     val keyboardHostState = remember(isTvLike, effectiveHasHardwareKeyboard) {
         CustomKeyboardHostState(

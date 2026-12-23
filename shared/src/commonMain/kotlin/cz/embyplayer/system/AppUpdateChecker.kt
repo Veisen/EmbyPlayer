@@ -9,10 +9,21 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlin.time.Duration.Companion.seconds
+
+@Immutable
+data class ReleaseAsset(
+    val name: String,
+    val downloadUrl: String,
+    val sizeBytes: Long = 0L
+)
 
 @Immutable
 data class AppUpdateInfo(
@@ -21,8 +32,14 @@ data class AppUpdateInfo(
     val releaseName: String,
     val releaseUrl: String,
     val notesSnippet: String,
-    val hasUpdate: Boolean
-)
+    val hasUpdate: Boolean,
+    val assets: List<ReleaseAsset> = emptyList()
+) {
+    fun findChecksumAssetFor(asset: ReleaseAsset): ReleaseAsset? =
+        assets.firstOrNull { it.name.equals("${asset.name}.sha256", ignoreCase = true) }
+}
+
+private class HttpStatusException(val statusCode: Int) : RuntimeException("HTTP $statusCode")
 
 object AppUpdateChecker {
     const val CURRENT_APP_VERSION: String = "1.0.0"
@@ -35,12 +52,14 @@ object AppUpdateChecker {
         runCatching {
             val client = HttpClient()
             try {
-                val response = client.get(LATEST_RELEASE_API_URL) {
-                    header(HttpHeaders.Accept, "application/vnd.github+json")
-                    header(HttpHeaders.UserAgent, "EmbyPlayer/$CURRENT_APP_VERSION")
+                val response = withTimeout(15.seconds) {
+                    client.get(LATEST_RELEASE_API_URL) {
+                        header(HttpHeaders.Accept, "application/vnd.github+json")
+                        header(HttpHeaders.UserAgent, "EmbyPlayer/$CURRENT_APP_VERSION")
+                    }
                 }
                 if (!response.status.isSuccess()) {
-                    error("HTTP ${response.status.value}")
+                    throw HttpStatusException(response.status.value)
                 }
                 val root = json.parseToJsonElement(response.bodyAsText()).jsonObject
                 val tag = root["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
@@ -56,9 +75,24 @@ object AppUpdateChecker {
                     .take(5)
                     .joinToString("\n")
                     .take(360)
+                val assets = root["assets"]?.jsonArray?.mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val assetName = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                    val downloadUrl = obj["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                    val size = obj["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    if (assetName.isNotEmpty() && downloadUrl.startsWith("https://")) {
+                        ReleaseAsset(
+                            name = assetName,
+                            downloadUrl = downloadUrl,
+                            sizeBytes = size
+                        )
+                    } else {
+                        null
+                    }
+                }.orEmpty()
 
                 if (normalizedLatest.isEmpty()) {
-                    error("Release neobsahuje číslo verze")
+                    error("Vydání na GitHubu neobsahuje číslo verze.")
                 }
                 AppUpdateInfo(
                     currentVersion = CURRENT_APP_VERSION,
@@ -66,10 +100,48 @@ object AppUpdateChecker {
                     releaseName = name,
                     releaseUrl = htmlUrl,
                     notesSnippet = body,
-                    hasUpdate = isNewerVersion(CURRENT_APP_VERSION, normalizedLatest)
+                    hasUpdate = isNewerVersion(CURRENT_APP_VERSION, normalizedLatest),
+                    assets = assets
                 )
             } finally {
                 client.close()
+            }
+        }
+    }
+
+    fun formatUpdateError(error: Throwable): String {
+        if (error is HttpStatusException) {
+            return when (error.statusCode) {
+                404 -> "Repozitář Veisen/EmbyPlayer je privátní nebo neexistuje žádné publikované vydání na GitHub Releases (HTTP 404)."
+                403 -> "Překročen limit dotazů na GitHub API nebo byl odepřen přístup (HTTP 403). Zkuste to později."
+                401 -> "GitHub vyžaduje ověření přístupu (HTTP 401)."
+                in 500..599 -> "Server GitHub je dočasně nedostupný (HTTP ${error.statusCode})."
+                else -> "Server GitHub vrátil chybu HTTP ${error.statusCode}."
+            }
+        }
+        val className = error::class.simpleName.orEmpty().lowercase()
+        val msg = error.message.orEmpty().lowercase()
+        return when {
+            className.contains("unresolvedaddress") ||
+                className.contains("unknownhost") ||
+                className.contains("noroutetohost") ||
+                msg.contains("unresolved") ||
+                msg.contains("unknown host") ||
+                msg.contains("network is unreachable") ||
+                msg.contains("no route to host") ||
+                msg.contains("failed to connect") ||
+                msg.contains("connection refused") -> {
+                "Zařízení není připojené k internetu nebo nefunguje DNS. Zkontrolujte Wi-Fi / síť."
+            }
+            className.contains("timeout") || msg.contains("timed out") || msg.contains("timeout") -> {
+                "Vypršel časový limit při připojování k GitHubu. Zkontrolujte připojení."
+            }
+            className.contains("ssl") || msg.contains("certificate") || msg.contains("pkix") -> {
+                "Chyba zabezpečeného spojení (SSL/TLS). Zkontrolujte systémový datum a čas zařízení."
+            }
+            else -> {
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: error::class.simpleName ?: "Neznámá chyba"
+                "Kontrola selhala: $detail"
             }
         }
     }

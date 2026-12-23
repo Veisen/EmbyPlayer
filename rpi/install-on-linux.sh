@@ -225,6 +225,9 @@ fi
 echo "=== 4/7 Konfigurace prostředí, Low-RAM profilu a HDMI-CEC ==="
 install -m 0755 "$SCRIPT_DIR/embyplayer-kiosk.sh" /usr/local/bin/embyplayer-kiosk.sh
 install -m 0755 "$SCRIPT_DIR/embyplayer-cec.py" /usr/local/bin/embyplayer-cec.py
+if [ -f "$SCRIPT_DIR/embyplayer-update.sh" ]; then
+    install -m 0755 "$SCRIPT_DIR/embyplayer-update.sh" /usr/local/bin/embyplayer-update.sh
+fi
 if [ -f "$SCRIPT_DIR/embyplayer-firstboot.sh" ]; then
     install -m 0755 "$SCRIPT_DIR/embyplayer-firstboot.sh" /usr/local/bin/embyplayer-firstboot.sh
     cat >/etc/systemd/system/embyplayer-firstboot.service <<EOF

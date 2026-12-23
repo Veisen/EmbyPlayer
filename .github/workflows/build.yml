@@ -117,11 +117,19 @@ jobs:
       - name: Build Windows MSI installer
         run: .\gradlew.bat :desktopApp:packageMsi --no-daemon --stacktrace
 
+      - name: Generate Windows MSI SHA-256 checksum
+        shell: pwsh
+        run: |
+          Get-ChildItem "desktopApp\build\compose\binaries\main\msi\*.msi" | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)" | Out-File -FilePath "$($_.FullName).sha256" -Encoding ascii -NoNewline
+          }
+
       - name: Upload Windows MSI artifact
         uses: actions/upload-artifact@v4
         with:
           name: EmbyPlayer-Windows-MSI
-          path: desktopApp/build/compose/binaries/main/msi/*.msi
+          path: desktopApp/build/compose/binaries/main/msi/*.msi*
           if-no-files-found: error
           retention-days: 14
 
@@ -151,11 +159,17 @@ jobs:
           chmod +x gradlew
           ./gradlew :shared:desktopTest :desktopApp:packageDeb --no-daemon --stacktrace
 
+      - name: Generate Linux DEB SHA-256 checksum
+        run: |
+          for f in desktopApp/build/compose/binaries/main/deb/*.deb; do
+            (cd "$(dirname "$f")" && sha256sum "$(basename "$f")" > "$(basename "$f").sha256")
+          done
+
       - name: Upload Linux DEB artifact
         uses: actions/upload-artifact@v4
         with:
           name: EmbyPlayer-Linux-DEB
-          path: desktopApp/build/compose/binaries/main/deb/*.deb
+          path: desktopApp/build/compose/binaries/main/deb/*.deb*
           if-no-files-found: error
           retention-days: 14
 

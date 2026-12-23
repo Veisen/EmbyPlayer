@@ -81,6 +81,7 @@ compose.desktop {
                 iconFile.set(project.file("icons/embyplayer.ico"))
                 menuGroup = "EmbyPlayer"
                 shortcut = true
+                upgradeUuid = "c7b9f8e2-4a61-4d3e-9f25-8a1e3c4b5d6f"
             }
             linux {
                 iconFile.set(project.file("icons/embyplayer.png"))
