@@ -79,4 +79,24 @@ class EmbyDeviceProfileBuilderTest {
         assertEquals(10_000_000L, profile.maxStreamingBitrate)
         assertTrue(profile.transcodingProfiles.any { it.protocol == "hls" && it.type == "Video" })
     }
+
+    @Test
+    fun extendedDirectPlayContainersAndCodecsAreAdvertised() {
+        val profile = EmbyDeviceProfileBuilder.build(
+            audioSettings = AudioPassthroughSettings(),
+            playbackSettings = PlaybackSettings(),
+            detectedCapabilities = DetectedAudioCapabilities(),
+            platformKind = PlatformKind.DESKTOP
+        )
+
+        val videoProfile = profile.directPlayProfiles.first { it.type == "Video" }
+        val containers = videoProfile.container.split(",")
+        val videoCodecs = videoProfile.videoCodec!!.split(",")
+        val audioCodecs = videoProfile.audioCodec!!.split(",")
+        assertTrue(containers.containsAll(listOf("mkv", "wmv", "flv", "vob", "mxf", "mpg")))
+        assertTrue(videoCodecs.containsAll(listOf("h264", "hevc", "av1", "vp8", "wmv3", "mpeg1video", "mpeg2video")))
+        assertTrue(audioCodecs.containsAll(listOf("aac", "mp2", "wma", "pcm_s32le")))
+        assertTrue(profile.subtitleProfiles.any { it.format == "ass" && it.method == "External" })
+        assertTrue(profile.subtitleProfiles.any { it.format == "ssa" && it.method == "External" })
+    }
 }

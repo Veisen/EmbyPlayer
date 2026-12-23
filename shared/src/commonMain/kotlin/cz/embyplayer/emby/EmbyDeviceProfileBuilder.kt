@@ -42,13 +42,23 @@ object EmbyDeviceProfileBuilder {
         val softwareAudioCodecs = buildList {
             add("aac")
             add("mp3")
+            add("mp2")
             add("flac")
             add("opus")
             add("vorbis")
             add("alac")
+            add("wma")
+            add("wmav2")
+            add("wmavpro")
+            add("amr")
+            add("ape")
+            add("wv")
             add("pcm")
             add("pcm_s16le")
             add("pcm_s24le")
+            add("pcm_s32le")
+            add("pcm_f32le")
+            add("pcm_u8")
             if (audioSettings.preferMultichannelPcmFallback) {
                 add("ac3")
                 add("eac3")
@@ -73,14 +83,14 @@ object EmbyDeviceProfileBuilder {
         } else {
             listOf(
                 DirectPlayProfile(
-                    container = "mkv,mp4,m4v,mov,webm,ts,m2ts,avi",
-                    videoCodec = "h264,hevc,h265,vp9,av1,mpeg4,vc1,mpeg2video",
+                    container = "mkv,mp4,m4v,mov,webm,ts,m2ts,avi,wmv,asf,flv,ogv,vob,mxf,mpg,mpeg,wtv,3gp,divx,rmvb",
+                    videoCodec = "h264,hevc,h265,vp9,vp8,av1,mpeg4,vc1,mpeg2video,mpeg1video,wmv3,msmpeg4v3,msmpeg4v2,h263,theora,flv1,divx,xvid,prores,rv40",
                     audioCodec = allowedAudioCodecs,
                     type = "Video"
                 ),
                 DirectPlayProfile(
-                    container = "mp3,flac,aac,m4a,ogg,opus,wav,alac",
-                    audioCodec = "mp3,flac,aac,vorbis,opus,pcm,alac",
+                    container = "mp3,flac,aac,m4a,m4b,ogg,oga,opus,wav,alac,wma,mka,webm,ape,wv,aiff,dsf,dff",
+                    audioCodec = "mp3,mp2,flac,aac,vorbis,opus,pcm,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8,alac,wma,wmav2,wmavpro,ape,wv,amr",
                     type = "Audio"
                 )
             )
@@ -158,16 +168,23 @@ object EmbyDeviceProfileBuilder {
             }
         }
 
-        val subtitleProfiles = listOf(
-            SubtitleProfile(format = "srt", method = "External"),
-            SubtitleProfile(format = "srt", method = "Embed"),
-            SubtitleProfile(format = "ass", method = "Embed"),
-            SubtitleProfile(format = "ssa", method = "Embed"),
-            SubtitleProfile(format = "subrip", method = "Embed"),
-            SubtitleProfile(format = "vtt", method = "External"),
-            SubtitleProfile(format = "pgssub", method = "Embed"),
-            SubtitleProfile(format = "dvdsub", method = "Embed")
-        )
+        val subtitleProfiles = buildList {
+            add(SubtitleProfile(format = "srt", method = "External"))
+            add(SubtitleProfile(format = "srt", method = "Embed"))
+            add(SubtitleProfile(format = "ass", method = "External"))
+            add(SubtitleProfile(format = "ass", method = "Embed"))
+            add(SubtitleProfile(format = "ssa", method = "External"))
+            add(SubtitleProfile(format = "ssa", method = "Embed"))
+            add(SubtitleProfile(format = "subrip", method = "External"))
+            add(SubtitleProfile(format = "subrip", method = "Embed"))
+            add(SubtitleProfile(format = "vtt", method = "External"))
+            add(SubtitleProfile(format = "webvtt", method = "External"))
+            if (platformKind == PlatformKind.DESKTOP) {
+                add(SubtitleProfile(format = "smi", method = "External"))
+            }
+            add(SubtitleProfile(format = "pgssub", method = "Embed"))
+            add(SubtitleProfile(format = "dvdsub", method = "Embed"))
+        }
 
         return DeviceProfile(
             name = "EmbyPlayer (${platformKind.name})",
