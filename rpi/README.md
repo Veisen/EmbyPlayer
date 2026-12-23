@@ -20,16 +20,22 @@ Tato složka obsahuje vše potřebné pro provoz **EmbyPlayer** jako jednoúčel
 3. Nahraj obraz na microSD kartu pomocí **Raspberry Pi Imager** (*Použít vlastní obraz*).
    - Doporučujeme v Imageru rovnou předvyplnit uživatelský účet a volitelně SSH (nebo SSH zapneš později z EmbyPlayer UI).
 
-## Varianta B: Instalace na běžící Raspberry Pi OS Lite (64-bit)
+## Varianta B: Instalace na běžící Raspberry Pi OS Lite, Armbian nebo Debian/Ubuntu
+
+Univerzální instalátor [install-on-linux.sh](install-on-linux.sh) (na který odkazuje i [install-on-rpi.sh](install-on-rpi.sh)) automaticky detekuje **Raspberry Pi**, **Armbian (Amlogic / Allwinner / Rockchip)** i **x86_64 HTPC**, architekturu a velikost RAM:
 
 ```bash
-# 1. Na RPi (nebo ARM64 stroji) sestav distributable:
+# 1. Na cílové architektuře sestav distributable:
 ./gradlew :desktopApp:createDistributable
 
-# 2. Spusť idempotentní instalátor:
-sudo bash rpi/install-on-rpi.sh desktopApp/build/compose/binaries/main/app/EmbyPlayer
+# 2. Spusť univerzální instalátor:
+sudo bash rpi/install-on-linux.sh desktopApp/build/compose/binaries/main/app/EmbyPlayer
 sudo reboot
 ```
+
+- **Low-RAM režim** se zapíná automaticky při **RAM ≤ 1600 MB** (RPi 2 v1.2, RPi 3, Zero 2 W, 1 GB Armbian desky): přidá `zram-tools` swap, `MALLOC_ARENA_MAX=2` a omezí JVM heap (`-Xmx224m` pro ≤ 700 MB RAM, `-Xmx384m` pro ≤ 1600 MB RAM). Lze vynutit přepínačem `--low-ram` / `--no-low-ram` nebo upravit v `/etc/default/embyplayer`.
+- Na **Armbianu** a **x86_64** se přeskakuje úprava `/boot/firmware/config.txt`. Volitelné přepínače: `--no-cec`, `--no-config-txt`, `--user=emby`.
+- **Starší 32bitové RPi 1 / Zero / RPi 2 v1.1:** viz lehký terminálový mini-klient v [../rpi-legacy/README.md](../rpi-legacy/README.md).
 
 ## Nouzové / servisní SSH
 
