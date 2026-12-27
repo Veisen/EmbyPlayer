@@ -53,7 +53,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "EmbyPlayer"
-            packageVersion = "1.0.0"
+            packageVersion = "1.1.0"
             modules(
                 "java.instrument",
                 "java.management",
