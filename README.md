@@ -22,6 +22,7 @@
   <img alt="Raspberry Pi Kiosk" src="https://img.shields.io/badge/Raspberry_Pi-Kiosk_arm64-C51A4A?logo=raspberrypi&logoColor=white" />
   <img alt="JDK 17" src="https://img.shields.io/badge/JDK-17-orange" />
   <img alt="Languages" src="https://img.shields.io/badge/Languages-9-2EA44F" />
+  <a href="LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-blue.svg" /></a>
 </p>
 
 A fast, modern multiplatform client for **Emby Server**. Shared UI and business logic built with **Kotlin Multiplatform + Compose Multiplatform** power **Android (phone, tablet, Android TV, Android Auto audio)**, **Desktop (Windows, Linux, macOS)**, and a turnkey **Raspberry Pi / Linux kiosk** from a single codebase.
@@ -446,3 +447,13 @@ EmbyPlayer/
 - **No download notifications on Android:** Android 13+ requests `POST_NOTIFICATIONS` on your first download. If denied, re-enable it in system app settings.
 - **Android Auto only shows audio, not video:** Android Auto restricts apps to audio (`MediaLibraryService`) and hides video activities for driver safety. Music, audiobooks, and podcasts work in full.
 - **Android APK signature mismatch on upgrade:** If a debug build was previously installed, uninstall it once before installing the signed release APK (subsequent `adb install -r` upgrades preserve data).
+
+---
+
+## License
+
+Copyright © 2026 **Zdeněk Klabačka (Veisen)**
+
+This project is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see the [LICENSE](LICENSE) file for the full text.
+
+> Third-party components retain their respective licenses (including GPL-3.0 for `NewPipeExtractor`, `vlcj`, and the Linux x64 `libmpv` runtime; LGPL for Windows/macOS `libmpv` runtimes; Apache-2.0 for `Vosk`, Ktor, Coil, AndroidX, and Kotlin/Compose libraries).

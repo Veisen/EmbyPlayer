@@ -22,6 +22,7 @@
   <img alt="Raspberry Pi Kiosk" src="https://img.shields.io/badge/Raspberry_Pi-Kiosk_arm64-C51A4A?logo=raspberrypi&logoColor=white" />
   <img alt="JDK 17" src="https://img.shields.io/badge/JDK-17-orange" />
   <img alt="Langues" src="https://img.shields.io/badge/Langues-9-2EA44F" />
+  <a href="../../LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-blue.svg" /></a>
 </p>
 
 Un client multiplateforme rapide et moderne pour **Emby Server**. L'interface et la logique partagées en **Kotlin Multiplatform + Compose Multiplatform** alimentent **Android (téléphone, tablette, Android TV, audio Android Auto)**, **Bureau (Windows, Linux, macOS)** et un **kiosque Raspberry Pi / Linux** depuis une seule base de code.
@@ -228,3 +229,9 @@ Bibliothèques clés : **Kotlin** `2.5.0`, **AGP** `9.5.3`, **Compose Multiplatf
 - **Pas de notifications de téléchargement sous Android :** Activez `POST_NOTIFICATIONS` dans les paramètres système.
 - **Android Auto n'affiche que l'audio :** Limitation de sécurité pour la conduite.
 - **Erreur de signature lors de la mise à jour APK :** Désinstallez la version debug une fois avant d'installer l'APK release signé.
+
+---
+
+## Licence
+
+Copyright © 2026 **Zdeněk Klabačka (Veisen)** — sous licence **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**, voir [LICENSE](../../LICENSE).

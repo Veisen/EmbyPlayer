@@ -22,6 +22,7 @@
   <img alt="Raspberry Pi Kiosk" src="https://img.shields.io/badge/Raspberry_Pi-Kiosk_arm64-C51A4A?logo=raspberrypi&logoColor=white" />
   <img alt="JDK 17" src="https://img.shields.io/badge/JDK-17-orange" />
   <img alt="Jazyky" src="https://img.shields.io/badge/Jazyky-9-2EA44F" />
+  <a href="../../LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-blue.svg" /></a>
 </p>
 
 Rychlý, moderní multiplatformní klient pro **Emby Server**. Sdílené UI a logika v **Kotlin Multiplatform + Compose Multiplatform** pohání **Android (telefon, tablet, Android TV, Android Auto — audio)**, **Desktop (Windows, Linux, macOS)** i hotový **Raspberry Pi / Linux kiosk** z jedné kódové základny.
@@ -325,3 +326,13 @@ flowchart TD
 - **Na Androidu nechodí notifikace o stahování:** Povol oprávnění `POST_NOTIFICATIONS` v systémovém nastavení aplikace.
 - **V Android Auto je jen hudba:** Bezpečnostní omezení Android Auto dovoluje pouze audio (`MediaLibraryService`).
 - **Chyba podpisu při upgradu APK:** Pokud byl dříve nainstalován debug build, odinstaluj jej jednou a poté nainstaluj podepsaný release build.
+
+---
+
+## Licence
+
+Copyright © 2026 **Zdeněk Klabačka (Veisen)**
+
+Tento projekt je licencován pod **GNU General Public License v3.0 nebo novější (`GPL-3.0-or-later`)** — úplné znění najdeš v souboru [LICENSE](../../LICENSE).
+
+> Knihovny třetích stran si zachovávají své původní licence (včetně GPL-3.0 pro `NewPipeExtractor`, `vlcj` a Linux x64 runtime `libmpv`; LGPL pro Windows/macOS `libmpv`; Apache-2.0 pro `Vosk`, Ktor, Coil, AndroidX a Kotlin/Compose knihovny).

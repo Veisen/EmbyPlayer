@@ -22,6 +22,7 @@
   <img alt="Raspberry Pi Kiosk" src="https://img.shields.io/badge/Raspberry_Pi-Kiosk_arm64-C51A4A?logo=raspberrypi&logoColor=white" />
   <img alt="JDK 17" src="https://img.shields.io/badge/JDK-17-orange" />
   <img alt="Мови" src="https://img.shields.io/badge/%D0%9C%D0%BE%D0%B2%D0%B8-9-2EA44F" />
+  <a href="../../LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-blue.svg" /></a>
 </p>
 
 Швидкий, сучасний мультиплатформний клієнт для **Emby Server**. Спільний інтерфейс і логіка на **Kotlin Multiplatform + Compose Multiplatform** працюють на **Android (телефон, планшет, Android TV, аудіо в Android Auto)**, **Desktop (Windows, Linux, macOS)** та в режимі **кіоску Raspberry Pi / Linux** з єдиної кодової бази.
@@ -228,3 +229,9 @@ flowchart TD
 - **Немає сповіщень про завантаження на Android:** Увімкніть `POST_NOTIFICATIONS` у системних налаштуваннях.
 - **Android Auto показує лише аудіо:** Обмеження безпеки для водія.
 - **Помилка підпису під час оновлення APK:** Один раз видаліть debug-збірку перед встановленням підписаного release APK.
+
+---
+
+## Ліцензія
+
+Copyright © 2026 **Zdeněk Klabačka (Veisen)** — за ліцензією **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**, див. [LICENSE](../../LICENSE).

@@ -22,6 +22,7 @@
   <img alt="Raspberry Pi Kiosk" src="https://img.shields.io/badge/Raspberry_Pi-Kiosk_arm64-C51A4A?logo=raspberrypi&logoColor=white" />
   <img alt="JDK 17" src="https://img.shields.io/badge/JDK-17-orange" />
   <img alt="Jazyky" src="https://img.shields.io/badge/Jazyky-9-2EA44F" />
+  <a href="../../LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-blue.svg" /></a>
 </p>
 
 Rýchly, moderný multiplatformový klient pre **Emby Server**. Zdieľané UI a logika v **Kotlin Multiplatform + Compose Multiplatform** poháňajú **Android (telefón, tablet, Android TV, Android Auto — audio)**, **Desktop (Windows, Linux, macOS)** aj hotový **Raspberry Pi / Linux kiosk** z jednej kódovej základne.
@@ -228,3 +229,9 @@ Kľúčové knižnice: **Kotlin** `2.5.0`, **AGP** `9.5.3`, **Compose Multiplatf
 - **Chýbajúce notifikácie na Androide:** Povoľ `POST_NOTIFICATIONS` v nastaveniach systému.
 - **Android Auto zobrazuje iba hudbu:** Bezpečnostné obmedzenie pre vodiča.
 - **Chyba podpisu pri upgrade APK:** Raz odinštaluj starý debug build pred inštaláciou release APK.
+
+---
+
+## Licencia
+
+Copyright © 2026 **Zdeněk Klabačka (Veisen)** — licencované pod **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**, viď [LICENSE](../../LICENSE).
