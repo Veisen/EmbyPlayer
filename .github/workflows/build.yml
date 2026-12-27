@@ -16,9 +16,30 @@ permissions:
   contents: read
 
 jobs:
+  prepare-release:
+    name: Create GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create or update release draft for tag
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: EmbyPlayer ${{ github.ref_name }}
+          generate_release_notes: true
+
   android:
     name: Android APK
+    needs: prepare-release
+    if: ${{ !cancelled() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -70,14 +91,21 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Upload Android release APK artifact
-        if: steps.signing.outputs.signed == 'true'
+      - name: Upload Android release APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" app/build/outputs/apk/release/*.apk --clobber
+
+      - name: Upload Android release APK artifact (manual run)
+        if: github.event_name == 'workflow_dispatch' && steps.signing.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: EmbyPlayer-Android-Release-APK
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
       - name: Build Android debug APK (fallback when signing secrets are not set)
         if: steps.signing.outputs.signed != 'true'
@@ -85,14 +113,21 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Upload Android debug APK artifact
-        if: steps.signing.outputs.signed != 'true'
+      - name: Upload Android debug APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.signed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" app/build/outputs/apk/debug/*.apk --clobber
+
+      - name: Upload Android debug APK artifact (manual run)
+        if: github.event_name == 'workflow_dispatch' && steps.signing.outputs.signed != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: EmbyPlayer-Android-Debug-APK
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
       - name: Clean up release keystore
         if: always()
@@ -100,7 +135,11 @@ jobs:
 
   windows:
     name: Windows MSI
+    needs: prepare-release
+    if: ${{ !cancelled() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped') }}
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -125,17 +164,32 @@ jobs:
             "$hash  $($_.Name)" | Out-File -FilePath "$($_.FullName).sha256" -Encoding ascii -NoNewline
           }
 
-      - name: Upload Windows MSI artifact
+      - name: Upload Windows MSI to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $files = Get-ChildItem "desktopApp\build\compose\binaries\main\msi\*.msi*" | ForEach-Object { $_.FullName }
+          gh release upload $env:TAG $files --clobber
+
+      - name: Upload Windows MSI artifact (manual run)
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: EmbyPlayer-Windows-MSI
           path: desktopApp/build/compose/binaries/main/msi/*.msi*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
   linux:
     name: Linux DEB + Desktop Tests
+    needs: prepare-release
+    if: ${{ !cancelled() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -165,17 +219,29 @@ jobs:
             (cd "$(dirname "$f")" && sha256sum "$(basename "$f")" > "$(basename "$f").sha256")
           done
 
-      - name: Upload Linux DEB artifact
+      - name: Upload Linux DEB to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" desktopApp/build/compose/binaries/main/deb/*.deb* --clobber
+
+      - name: Upload Linux DEB artifact (manual run)
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: EmbyPlayer-Linux-DEB
           path: desktopApp/build/compose/binaries/main/deb/*.deb*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
   macos:
     name: macOS DMG
+    needs: prepare-release
+    if: ${{ !cancelled() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped') }}
     runs-on: macos-15
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -210,35 +276,18 @@ jobs:
           hdiutil create -volname "EmbyPlayer" -srcfolder "$STAGE_DIR" -ov -format UDZO \
             "desktopApp/build/compose/binaries/main/dmg/EmbyPlayer-1.0.0.dmg"
 
-      - name: Upload macOS DMG artifact
+      - name: Upload macOS DMG to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" desktopApp/build/compose/binaries/main/dmg/*.dmg --clobber
+
+      - name: Upload macOS DMG artifact (manual run)
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: EmbyPlayer-macOS-DMG
           path: desktopApp/build/compose/binaries/main/dmg/*.dmg
           if-no-files-found: error
-          retention-days: 14
-
-  release:
-    name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, windows, linux, macos]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download all built artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-artifacts
-          merge-multiple: true
-
-      - name: List release assets
-        run: ls -lh release-artifacts
-
-      - name: Create / update GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: EmbyPlayer ${{ github.ref_name }}
-          generate_release_notes: true
-          files: release-artifacts/*
+          retention-days: 1
