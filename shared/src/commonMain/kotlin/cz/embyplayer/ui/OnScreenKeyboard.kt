@@ -80,6 +80,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cz.embyplayer.i18n.AppLanguage
+import cz.embyplayer.i18n.LocalAppLanguage
 import cz.embyplayer.i18n.LocalAppStrings
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -455,7 +457,8 @@ private fun OnScreenKeyboardOverlay(
         }
     }
 
-    val rows: List<List<String>> = remember(mode, uppercase) {
+    val resolvedLanguage = LocalAppLanguage.current.resolve()
+    val rows: List<List<String>> = remember(mode, uppercase, resolvedLanguage) {
         val digitRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
         when (mode) {
             OskLayoutMode.LETTERS -> listOf(
@@ -467,12 +470,26 @@ private fun OnScreenKeyboardOverlay(
                 if (uppercase) row.map { it.uppercase() } else row
             }
 
-            OskLayoutMode.CZECH -> listOf(
-                digitRow,
-                listOf("á", "č", "ď", "é", "ě", "í", "ň", "ó", "ř", "š"),
-                listOf("ť", "ú", "ů", "ý", "ž", "ä", "ö", "ü", "ľ", "ĺ"),
-                listOf(".", ",", "-", ":", "/", "@", "?", "!", "'", "\"")
-            ).map { row ->
+            OskLayoutMode.CZECH -> when (resolvedLanguage) {
+                AppLanguage.RU -> listOf(
+                    digitRow,
+                    listOf("й", "ц", "у", "к", "е", "н", "г", "ш", "щ", "з", "х"),
+                    listOf("ф", "ы", "в", "а", "п", "р", "о", "л", "д", "ж", "э"),
+                    listOf("я", "ч", "с", "м", "и", "т", "ь", "б", "ю", "ё", "ъ")
+                )
+                AppLanguage.UK -> listOf(
+                    digitRow,
+                    listOf("й", "ц", "у", "к", "е", "н", "г", "ш", "щ", "з", "х"),
+                    listOf("ф", "і", "в", "а", "п", "р", "о", "л", "д", "ж", "є"),
+                    listOf("я", "ч", "с", "м", "и", "т", "ь", "б", "ю", "ї", "ґ")
+                )
+                else -> listOf(
+                    digitRow,
+                    listOf("á", "č", "ď", "é", "ě", "í", "ň", "ó", "ř", "š"),
+                    listOf("ť", "ú", "ů", "ý", "ž", "ä", "ö", "ü", "ľ", "ĺ"),
+                    listOf("ł", "ń", "ś", "ź", "ż", "ñ", "ç", "ß", "à", "è")
+                )
+            }.map { row ->
                 if (uppercase) row.map { it.uppercase() } else row
             }
 

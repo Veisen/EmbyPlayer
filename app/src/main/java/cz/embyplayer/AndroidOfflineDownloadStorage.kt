@@ -12,6 +12,7 @@ import android.os.Environment
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.storage.OfflineDownloadItem
 import cz.embyplayer.storage.OfflineDownloadStorage
 import cz.embyplayer.storage.sanitizeDownloadFileName
@@ -55,12 +56,13 @@ class AndroidOfflineDownloadStorage(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val p = AppStringsRegistry.current.platform
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Offline stahování",
+                    p.dlChannelName,
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Průběh a dokončení offline stahování filmů a epizod"
+                    description = p.dlChannelDesc
                     setShowBadge(false)
                 }
                 nm.createNotificationChannel(channel)
@@ -114,7 +116,7 @@ class AndroidOfflineDownloadStorage(
             val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(title)
-                .setContentText("Stahování zahájeno…")
+                .setContentText(AppStringsRegistry.current.platform.dlStarted)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setProgress(0, 0, true)
@@ -160,7 +162,8 @@ class AndroidOfflineDownloadStorage(
         lastProgressPercent.remove(itemId)
         if (!canPostNotifications()) return
         runCatching {
-            val text = if (totalBytes > 0L) "Staženo (${formatBytes(totalBytes)})" else "Staženo pro offline přehrávání"
+            val p = AppStringsRegistry.current.platform
+            val text = if (totalBytes > 0L) p.dlCompletedSize(formatBytes(totalBytes)) else p.dlCompletedOffline
             val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle(title)
@@ -180,7 +183,7 @@ class AndroidOfflineDownloadStorage(
         runCatching {
             val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_notify_error)
-                .setContentTitle("Chyba stahování: $title")
+                .setContentTitle(AppStringsRegistry.current.platform.dlErrorTitle(title))
                 .setContentText(errorMessage.take(120))
                 .setOngoing(false)
                 .setAutoCancel(true)
@@ -249,7 +252,7 @@ class AndroidOfflineDownloadStorage(
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
-                error("Server vrátil HTTP $code")
+                error(AppStringsRegistry.current.platform.dlServerHttpError(code))
             }
             val total = conn.contentLengthLong.coerceAtLeast(0L)
             var downloaded = 0L

@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioCapabilities
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.model.AudioCodec
 import cz.embyplayer.model.AudioPassthroughSettings
 import cz.embyplayer.model.DetectedAudioCapabilities
@@ -27,14 +28,15 @@ class AndroidAudioCapabilityDetector(private val context: Context) {
                 it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL
         }
         val activeDevice = externalDevice ?: outputs.firstOrNull()
+        val p = AppStringsRegistry.current.platform
         val deviceName = activeDevice?.productName?.toString()?.takeIf { it.isNotBlank() }
             ?: when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && activeDevice?.type == AudioDeviceInfo.TYPE_HDMI_EARC -> "HDMI eARC"
                 activeDevice?.type == AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI ARC"
-                activeDevice?.type == AudioDeviceInfo.TYPE_HDMI -> "HDMI výstup"
+                activeDevice?.type == AudioDeviceInfo.TYPE_HDMI -> p.hdmiOutput
                 activeDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth Audio"
-                activeDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Vestavěné reproduktory"
-                else -> "Výchozí výstup"
+                activeDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> p.builtinSpeakers
+                else -> p.defaultOutput
             }
 
         val supportedEncodings = mutableSetOf<Int>()
@@ -83,12 +85,9 @@ class AndroidAudioCapabilityDetector(private val context: Context) {
 
         val isHdmiOrDigital = externalDevice != null
         val note = when {
-            isHdmiOrDigital && codecs.isNotEmpty() ->
-                "Detekován digitální výstup ($deviceName). Zesilovač hlásí podporu passthrough."
-            isHdmiOrDigital ->
-                "Detekován HDMI výstup, ale systém nehlásí bitstream kodeky (možná je TV nastavena na PCM)."
-            else ->
-                "Přehráváš na interních reproduktorech / BT; passthrough se aktivuje po připojení k TV/AVR přes HDMI."
+            isHdmiOrDigital && codecs.isNotEmpty() -> p.audioNoteDigitalPassthrough(deviceName)
+            isHdmiOrDigital -> p.audioNoteHdmiNoBitstream
+            else -> p.audioNoteInternalPcm
         }
 
         return DetectedAudioCapabilities(

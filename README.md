@@ -1,5 +1,17 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="EmbyPlayer — multiplatformní klient pro Emby" width="100%" />
+  <img src="docs/banner.svg" alt="EmbyPlayer — Multiplatform Emby Client" width="100%" />
+</p>
+
+<p align="center">
+  <strong>English</strong> |
+  <a href="docs/readme/README.cs.md">Čeština</a> |
+  <a href="docs/readme/README.sk.md">Slovenčina</a> |
+  <a href="docs/readme/README.de.md">Deutsch</a> |
+  <a href="docs/readme/README.pl.md">Polski</a> |
+  <a href="docs/readme/README.es.md">Español</a> |
+  <a href="docs/readme/README.fr.md">Français</a> |
+  <a href="docs/readme/README.uk.md">Українська</a> |
+  <a href="docs/readme/README.ru.md">Русский</a>
 </p>
 
 <p align="center">
@@ -7,180 +19,256 @@
   <img alt="Compose Multiplatform" src="https://img.shields.io/badge/Compose_Multiplatform-1.13.0-12B5E5?logo=jetpackcompose&logoColor=white" />
   <img alt="Android" src="https://img.shields.io/badge/Android-API_30%2B_(Compile_37.1)-3DDC84?logo=android&logoColor=white" />
   <img alt="Desktop" src="https://img.shields.io/badge/Desktop-Windows_%7C_Linux_%7C_macOS-0B85C4" />
+  <img alt="Raspberry Pi Kiosk" src="https://img.shields.io/badge/Raspberry_Pi-Kiosk_arm64-C51A4A?logo=raspberrypi&logoColor=white" />
   <img alt="JDK 17" src="https://img.shields.io/badge/JDK-17-orange" />
+  <img alt="Languages" src="https://img.shields.io/badge/Languages-9-2EA44F" />
 </p>
 
-Rychlý, moderní multiplatformní klient pro **Emby Server**. Sdílené UI a logika v **Kotlin Multiplatform + Compose Multiplatform** pohání **Android (telefon, tablet, Android TV, Android Auto — audio)** i **Desktop (Windows, Linux, macOS)** z jedné kódové základny.
+A fast, modern multiplatform client for **Emby Server**. Shared UI and business logic built with **Kotlin Multiplatform + Compose Multiplatform** power **Android (phone, tablet, Android TV, Android Auto audio)**, **Desktop (Windows, Linux, macOS)**, and a turnkey **Raspberry Pi / Linux kiosk** from a single codebase.
 
 ---
 
-## Obsah
+## Table of Contents
 
-- [Hlavní funkce](#hlavní-funkce)
-- [Platformy a přehrávací enginy](#platformy-a-přehrávací-enginy)
-- [Cloudflare návod (vzdálený přístup s vlastním tokenem)](#cloudflare-návod-vzdálený-přístup-s-vlastním-tokenem)
-- [Přenos konfigurace (`EMBYCFG:` a QR kód)](#přenos-konfigurace-embycfg-a-qr-kód)
-- [Ovládání a klávesové zkratky](#ovládání-a-klávesové-zkratky)
-- [Kompilace a spuštění](#kompilace-a-spuštění)
+- [Key Features](#key-features)
+- [Languages & On-Screen Keyboard](#languages--on-screen-keyboard)
+- [Platforms & Playback Engines](#platforms--playback-engines)
+- [Built-in YouTube Player](#built-in-youtube-player)
+- [In-App Self-Updater](#in-app-self-updater)
+- [Raspberry Pi / Linux Kiosk Mode](#raspberry-pi--linux-kiosk-mode)
+- [Cloudflare WAF Guide (Remote Access with Custom Token)](#cloudflare-waf-guide-remote-access-with-custom-token)
+- [Configuration Transfer (`EMBYCFG:` & QR Code)](#configuration-transfer-embycfg--qr-code)
+- [Server Admin & System Controls](#server-admin--system-controls)
+- [Controls & Keyboard Shortcuts](#controls--keyboard-shortcuts)
+- [Build & Run](#build--run)
 - [CI/CD (GitHub Actions)](#cicd-github-actions)
-- [Umístění dat a cache](#umístění-dat-a-cache)
-- [Architektura projektu](#architektura-projektu)
-- [Časté problémy a FAQ](#časté-problémy-a-faq)
+- [Data & Cache Locations](#data--cache-locations)
+- [Project Architecture](#project-architecture)
+- [FAQ & Troubleshooting](#faq--troubleshooting)
 
 ---
 
-## Hlavní funkce
+## Key Features
 
-- **Moderní UI pro TV, mobil i myš** — plynulá navigace D-Padem na Android TV, dotykové ovládání na telefonech/tabletech a podpora myši na desktopu (vodorovné tažení i `Shift` + kolečko, nenápadné šipky `‹`/`›` v řadách).
-- **Direct Play, Direct Stream i transkódování** — podpora limitu bitratu a maximálního rozlišení Direct Play (4K / 1080p / 720p / 480p), preferovaný HEVC při transkódování a automatické přepínání rozlišení / obnovovací frekvence TV.
-- **Audio Passthrough** — AC-3, E-AC-3, TrueHD, DTS a DTS-HD bitstream s volitelným vícekanálovým PCM fallbackem a doladěním posunu zvuku i titulků.
-- **Plynulé sledování seriálů + ochrana před usnutím** — automatické přehrávání dalšího dílu **i přes konec série** (`S01E10 → S02E01`) a volitelná kontrola **„Stále sleduješ?“** po nastaveném počtu automaticky spuštěných epizod (výchozí 3., nastavitelné `Vypnuto` / `2.`–`6. díl`) se 60s odpočtem a zobrazením `SxxEyy • Název`.
-- **Offline stahování s notifikacemi** — filmy a epizody lze stáhnout z detailu položky i z kontextového menu. Notifikace se zobrazují přímo v aplikaci (plovoucí karta + `%` odznak u *Nastavení*) i na úrovni OS (Android notifikace s průběhem / Desktop system tray).
-- **Cloudflare WAF + LAN failover** — aplikace zkusí nejdříve domácí LAN (2 s) a mimo domov se automaticky přepne na vzdálenou URL s vlastní HTTP hlavičkou (`X-EmbyPlayer-Token`).
-- **Hlasové vyhledávání a AI asistent** — na Androidu systémové rozpoznávání řeči, na Desktopu offline **Vosk** (`vosk-model-small-cs-0.4-rhasspy`, fallback EN). Volitelný AI asistent podporuje presety **Gemini**, **Groq**, **OpenAI**, **OpenRouter**, **Ollama (lokální)** i vlastní OpenAI-kompatibilní API.
-- **Doplňkové funkce** — náhled na časové ose (live scrub preview), Sleep Timer, místní i vzdálené trailery, playlisty na domovské obrazovce, stahování titulků, úprava vzhledu titulků, rodičovský zámek (PIN), disková cache knihovny a na Windows bezrámečkový Fullscreen s uložením posledního stavu.
+- **Adaptive UI for TV, touch, and mouse** — smooth D-Pad focus navigation on Android TV, touch gestures (including drag scrolling) on phones, tablets, and kiosk touchscreens, and desktop mouse support (horizontal drag, `Shift` + wheel, subtle `‹`/`›` row arrows).
+- **Direct Play, Direct Stream & Transcoding** — configurable bitrate limit and max Direct Play resolution (4K / 1080p / 720p / 480p), preferred HEVC transcoding, and automatic TV display resolution / refresh-rate matching.
+- **Audio Passthrough** — AC-3, E-AC-3, TrueHD, DTS, and DTS-HD bitstream with optional multi-channel PCM fallback plus audio and subtitle delay adjustment.
+- **Binge-watching & "Still Watching?" protection** — automatic next-episode playback **across seasons** (`S01E10 → S02E01`) and an optional **"Still Watching?"** check after a configurable number of auto-played episodes (default 3; `Off` / `2`–`6`) with a 60 s countdown showing `SxxEyy • Title`.
+- **Offline downloads with notifications** — download movies and episodes from detail screens or context menus. Progress is shown both in-app (floating card + `%` badge on *Settings*) and at the OS level (Android progress notifications / Desktop system tray).
+- **Cloudflare WAF + LAN failover** — probes your local LAN URL first (2 s timeout) and automatically switches to the remote Cloudflare URL with a custom HTTP header (`X-EmbyPlayer-Token`) when away from home.
+- **Voice search & AI assistant** — Android system speech recognition on mobile/TV, offline **Vosk** on Desktop (`cs` small model with `en` fallback). Optional AI assistant supports **Gemini**, **Groq**, **OpenAI**, **OpenRouter**, **Ollama (local)**, and custom OpenAI-compatible APIs.
+- **Extras** — live timeline scrub preview, Sleep Timer, local & remote trailers, Home playlists, subtitle downloads & styling, parental PIN lock, disk library cache, and borderless fullscreen on Windows with saved window state.
 
 ---
 
-## Platformy a přehrávací enginy
+## Languages & On-Screen Keyboard
 
-| Platforma | Video / Audio engine | Poznámky |
+EmbyPlayer includes **9 built-in UI languages** plus automatic OS detection (`AUTO`, falls back to English) with **instant live switching** — no app restart required:
+
+| Code | Language | Native Name | Extended OSK Layout |
+| --- | --- | --- | --- |
+| `AUTO` | System default | System (fallback: English) | Depends on resolved language |
+| `EN` | English | English | Latin diacritics |
+| `CS` | Czech | Čeština | Latin diacritics (`á č ď é ě í ň ó ř š ...`) |
+| `SK` | Slovak | Slovenčina | Latin diacritics |
+| `DE` | German | Deutsch | Latin diacritics (`ä ö ü ß ...`) |
+| `PL` | Polish | Polski | Latin diacritics (`ł ń ś ź ż ...`) |
+| `ES` | Spanish | Español | Latin diacritics (`ñ ...`) |
+| `FR` | French | Français | Latin diacritics (`ç à è ...`) |
+| `UK` | Ukrainian | Українська | Ukrainian Cyrillic (`АБВ`, `і`, `ї`, `є`, `ґ`) |
+| `RU` | Russian | Русский | Russian Cyrillic (`АБВ`, `ы`, `э`, `ё`, `ъ`) |
+
+- Switch language anytime from the compact dropdown button on the **Login screen** or in **Settings**.
+- **Built-in On-Screen Keyboard (`OnScreenKeyboard`)** supports **3 visibility modes**:
+  - `AUTO` — automatically shown on touch/kiosk devices when no hardware USB/Bluetooth keyboard is attached (with 3 s hotplug polling on Linux/RPi).
+  - `ALWAYS` — always open when focusing text fields.
+  - `NEVER` — never shown (for dedicated physical keyboards/remotes).
+
+---
+
+## Platforms & Playback Engines
+
+| Platform | Video / Audio Engine | Notes |
 | --- | --- | --- |
-| **Android TV** | Media3 / ExoPlayer + `nextlib-media3ext` (FFmpeg) | D-Pad fokus, automatické přepínání rozlišení a Hz TV, Audio Passthrough |
-| **Android telefon / tablet** | Media3 / ExoPlayer + `nextlib-media3ext` | Dotykové UI, PiP, `POST_NOTIFICATIONS` pro offline stahování |
-| **Android Auto** | `EmbyMediaLibraryService` (Media3) | **Pouze audio** (hudba, audioknihy, podcasty) — klasické Android Auto veřejně neumožňuje přehrávání videa |
-| **Windows / Linux / macOS** | Přibalený **libmpv** (`MediaMP`) s fallbackem na `libVLC` / externí `mpv` | Všechny kodeky (`FFmpeg` + `dav1d` + `libass`), D3D11VA / VideoToolbox / VAAPI, Cloudflare HTTP hlavičky přímo v okně, bezrámečkový Fullscreen na Windows (`F11` / `Alt+Enter`) |
+| **Android TV** | Media3 / ExoPlayer + `nextlib-media3ext` (FFmpeg) | D-Pad focus, TV resolution/Hz switching, Audio Passthrough |
+| **Android phone / tablet** | Media3 / ExoPlayer + `nextlib-media3ext` | Touch UI, PiP, `POST_NOTIFICATIONS` for offline downloads |
+| **Android Auto** | `EmbyMediaLibraryService` (Media3) | **Audio only** (music, audiobooks, podcasts) — Android Auto restricts video playback while driving |
+| **Windows / Linux / macOS** | Bundled **libmpv** (`MediaMP`) with `libVLC` / external `mpv` fallback | Full codec support (`FFmpeg` + `dav1d` + `libass`), D3D11VA / VideoToolbox / VAAPI, native Cloudflare HTTP headers, Windows borderless fullscreen (`F11` / `Alt+Enter`) |
+| **Raspberry Pi / Linux Kiosk** | Bundled **libmpv** (`MediaMP`) on arm64/x64 | Dedicated kiosk launcher, HDMI-CEC, touchscreen drag, offline first-boot config, OTA tarball updater |
 
-> **Poznámka k Desktopu:** Na Windows (x64/arm64), macOS (x64/arm64) a Linuxu (x64) je **`libmpv` přibalený přímo v aplikaci** — není nutné instalovat externí VLC ani `mpv`, a to ani pro vzdálené streamování s Cloudflare WAF tokenem. `libVLC` a externí `mpv` zůstávají jen jako záložní fallback. *(Pozn.: Windows a macOS `libmpv` runtime je LGPL, Linux x64 runtime je GPL-3.0.)*
+> **Desktop note:** On Windows (x64/arm64), macOS (x64/arm64), and Linux (x64), **`libmpv` is bundled directly inside the app** — no external VLC or `mpv` installation is required, even for Cloudflare WAF remote streams. `libVLC` and external `mpv` serve only as fallbacks. *(Windows and macOS `libmpv` runtimes are LGPL; Linux x64 runtime is GPL-3.0.)*
 
 ---
 
-## Cloudflare návod (vzdálený přístup s vlastním tokenem)
+## Built-in YouTube Player
+
+EmbyPlayer ships an integrated YouTube experience powered by **NewPipeExtractor**:
+
+- Browse **Trending**, **Search**, **Channels**, **Playlists**, **Subscriptions**, and **Watch History**.
+- **SponsorBlock** automatic segment skipping and optional **Hide Shorts** filter.
+- **Google OAuth 2.0 Device Flow / QR login** for syncing subscriptions and account data without typing passwords on a TV.
+
+---
+
+## In-App Self-Updater
+
+Check for and install updates directly from the app with **SHA-256 checksum verification** and friendly, localized HTTP/network error messages:
+
+| Platform | Package | Install Mechanism |
+| --- | --- | --- |
+| **Windows** | `.msi` | Downloads, verifies SHA-256, and launches the installer |
+| **Linux Desktop** | `.deb` | Downloads, verifies SHA-256, and installs via `pkexec` |
+| **Raspberry Pi Kiosk** | `.tar.gz` | Downloads, verifies SHA-256, and applies atomically via [`rpi/embyplayer-update.sh`](rpi/embyplayer-update.sh) |
+| **Android** | `.apk` | Downloads release APK and hands off to the system installer |
+
+> **Note:** When pointing the updater at a GitHub repository, the repository must be public (or accessible) and contain tagged releases (`v*`) with matching checksum assets.
+
+---
+
+## Raspberry Pi / Linux Kiosk Mode
+
+Turn a Raspberry Pi 4/5 (64-bit) or Linux mini-PC into a dedicated EmbyPlayer media appliance using the scripts in [`rpi/`](rpi/):
+
+- **Turnkey SD image builder:** [`rpi/build-image.sh`](rpi/build-image.sh) builds a bootable Raspberry Pi OS Lite (arm64) kiosk image (automated in [`.github/workflows/build-rpi-image.yml`](.github/workflows/build-rpi-image.yml)).
+- **Existing Linux / RPi installer:** [`rpi/install-on-linux.sh`](rpi/install-on-linux.sh) and [`rpi/install-on-rpi.sh`](rpi/install-on-rpi.sh).
+- **Kiosk launcher & HDMI-CEC:** [`rpi/embyplayer-kiosk.sh`](rpi/embyplayer-kiosk.sh) and [`rpi/embyplayer-cec.py`](rpi/embyplayer-cec.py) let you control EmbyPlayer with your TV remote over HDMI.
+- **Headless first-boot config:** Copy [`rpi/embyplayer.conf.example`](rpi/embyplayer.conf.example) to `/boot/firmware/embyplayer.conf` to pre-configure Wi-Fi country/SSID/password, timezone, SSH, HDMI-CEC, and optional Emby server credentials before first boot. [`rpi/embyplayer-firstboot.sh`](rpi/embyplayer-firstboot.sh) applies it automatically and replaces it with `embyplayer.conf.applied` (without passwords).
+- **Pre-login Wi-Fi & touchscreen friendly:** Configure Wi-Fi directly from the login screen, drag-scroll rows and lists on touchscreens, and rely on automatic USB/Bluetooth keyboard hotplug detection for the on-screen keyboard.
+- **Privileged system actions & OTA updates:** [`rpi/sudoers-embyplayer`](rpi/sudoers-embyplayer) and [`rpi/50-embyplayer-nm.rules`](rpi/50-embyplayer-nm.rules) grant minimal scoped permissions for NetworkManager, power actions, and [`rpi/embyplayer-update.sh`](rpi/embyplayer-update.sh).
+
+See [`rpi/README.md`](rpi/README.md) for detailed appliance setup notes.
+
+---
+
+## Cloudflare WAF Guide (Remote Access with Custom Token)
 
 <p align="center">
-  <img src="docs/architecture-cf.svg" alt="Schéma LAN → Cloudflare WAF → Emby Server" width="100%" />
+  <img src="docs/architecture-cf.svg" alt="LAN → Cloudflare WAF → Emby Server architecture" width="100%" />
 </p>
 
-EmbyPlayer umožňuje zabezpečit Emby server vystavený přes **Cloudflare** (Tunnel nebo proxied DNS záznam) pomocí tajného tokenu v vlastní HTTP hlavičce. Tím odfiltruješ boty, skenery i neoprávněné přístupy ještě na okraji sítě Cloudflare — bez potřeby otevírat porty na routeru a bez interaktivní přihlašovací stránky, která by rozbíjela video streamery.
+Secure an Emby server exposed through **Cloudflare** (Tunnel or proxied DNS) using a secret token sent in a custom HTTP header. Bots, scanners, and unauthorized requests are blocked at the Cloudflare edge — no router port forwarding and no interactive login wall breaking video streamers.
 
-### 1. Zpřístupni Emby přes Cloudflare
+### 1. Expose Emby via Cloudflare
 
-Nejjednodušší a nejbezpečnější varianta je **Cloudflare Tunnel (`cloudflared`)**:
+The recommended option is a **Cloudflare Tunnel (`cloudflared`)**:
 
-1. V [Cloudflare Zero Trust Dashboard](https://one.dash.cloudflare.com/) přejdi do **Networks → Tunnels** a vytvoř nový tunnel (např. `home-emby`).
-2. Nainstaluj `cloudflared` na server v domácí síti (Docker, Linux systemd, Windows service).
-3. V záložce **Public Hostname** přidej směrování:
-   - **Subdomain / Domain:** např. `emby.domena.cz`
+1. In [Cloudflare Zero Trust Dashboard](https://one.dash.cloudflare.com/), go to **Networks → Tunnels** and create a tunnel (e.g., `home-emby`).
+2. Install `cloudflared` on your home server (Docker, Linux systemd, or Windows service).
+3. Under **Public Hostname**, route:
+   - **Subdomain / Domain:** e.g., `emby.example.com`
    - **Service Type:** `HTTP`
-   - **URL:** lokální adresa Emby serveru, např. `192.168.1.50:8096`
+   - **URL:** your local Emby address, e.g., `192.168.1.50:8096`
 
-> Alternativně lze použít klasický `A`/`AAAA` nebo `CNAME` DNS záznam s zapnutým **Proxy (oranžový obláček)** a TLS (např. před Nginx / Caddy / Traefik).
+> Alternatively, use a proxied (orange cloud) `A`/`AAAA`/`CNAME` DNS record behind a TLS reverse proxy (Nginx, Caddy, Traefik).
 
-### 2. Vygeneruj tajný token v EmbyPlayeru
+### 2. Generate a Secret Token in EmbyPlayer
 
-1. Otevři **EmbyPlayer** → na přihlašovací obrazovce rozbal **„Vzdálená adresa a vlastní token (Cloudflare)“** (nebo po přihlášení v **Nastavení → Připojený Emby server a vzdálený přístup**).
-2. Vyplň:
-   - **Vzdálená adresa:** `https://emby.domena.cz`
-   - **Název HTTP hlavičky:** výchozí je `X-EmbyPlayer-Token` (lze změnit)
-3. Klikni na **„Vygenerovat“** a ulož nastavení.
-4. Klikni na **„Kopírovat CF WAF pravidlo“** — aplikace ti do schránky složí přesný výraz.
+1. Open **EmbyPlayer** → on the Login screen expand **Remote URL & Custom Token (Cloudflare)** (or go to **Settings → Connected Emby Server & Remote Access**).
+2. Fill in:
+   - **Remote URL:** `https://emby.example.com`
+   - **HTTP Header Name:** defaults to `X-EmbyPlayer-Token` (customizable)
+3. Click **Generate** and save settings.
+4. Click **Copy CF WAF Rule** to copy the exact expression to your clipboard.
 
-### 3. Vytvoř WAF Custom Rule v Cloudflare
+### 3. Create a WAF Custom Rule in Cloudflare
 
-1. V [Cloudflare Dashboard](https://dash.cloudflare.com/) vyber svou doménu.
-2. Jdi do **Security → WAF → Custom rules → Create rule**.
-3. Pojmenuj pravidlo např. `EmbyPlayer Token Guard`.
-4. Klikni na **Edit expression** a vlož zkopírovaný výraz:
+1. Select your domain in the [Cloudflare Dashboard](https://dash.cloudflare.com/).
+2. Go to **Security → WAF → Custom rules → Create rule**.
+3. Name it e.g. `EmbyPlayer Token Guard`.
+4. Click **Edit expression** and paste:
 
    ```text
-   not any(http.request.headers["x-embyplayer-token"][*] eq "<TVŮJ_VYGENEROVANÝ_TOKEN>")
+   not any(http.request.headers["x-embyplayer-token"][*] eq "<YOUR_GENERATED_TOKEN>")
    ```
 
-   > **Doporučení:** Pokud na stejné doméně provozuješ i jiné weby/služby, omez pravidlo pouze na subdoménu Emby:
+   > **Tip:** If other services share the same domain, scope the rule to your Emby hostname:
    >
    > ```text
-   > (http.host eq "emby.domena.cz") and not any(http.request.headers["x-embyplayer-token"][*] eq "<TVŮJ_VYGENEROVANÝ_TOKEN>")
+   > (http.host eq "emby.example.com") and not any(http.request.headers["x-embyplayer-token"][*] eq "<YOUR_GENERATED_TOKEN>")
    > ```
 
-5. **Choose action:** vyber **Block**.
-6. Klikni na **Deploy**.
+5. **Choose action:** **Block**.
+6. Click **Deploy**.
 
-> **Pozor na velikost písmen:** Cloudflare ve WAF výrazech normalizuje názvy hlaviček na **malá písmena** (`x-embyplayer-token`). EmbyPlayer na to myslí a výraz generuje rovnou správně.
+> **Case sensitivity:** Cloudflare normalizes HTTP header names to **lowercase** (`x-embyplayer-token`) in WAF expressions. EmbyPlayer generates the expression in lowercase automatically.
 
-### 4. Jak funguje přepínání LAN ↔ Remote
+### 4. Automatic LAN ↔ Remote Failover
 
-- Aplikace vždy nejdříve otestuje **lokální LAN adresu** s limitem **2 s**.
-- Doma na Wi-Fi / Ethernetu tedy komunikuje přímo s Emby serverem maximální rychlostí a bez posílání tokenu přes internet.
-- Mimo domácí síť (mobilní data, cizí Wi-Fi) automaticky přepne na **vzdálenou Cloudflare URL** a ke všem API požadavkům i video/audio/titulkovým streamům přiloží hlavičku `X-EmbyPlayer-Token`.
+- EmbyPlayer always probes the **local LAN URL** first with a **2 s** timeout.
+- At home it connects directly to Emby at full LAN speed without sending the token over the internet.
+- Away from home it seamlessly switches to the **remote Cloudflare URL** and attaches `X-EmbyPlayer-Token` to all API calls and video/audio/subtitle streams.
 
-### 5. Desktop (Windows / Linux / macOS) + Cloudflare
+### 5. Security Tips
 
-Díky přibalenému **`libmpv` (`MediaMP`)** předává desktopový klient vlastní HTTP hlavičku (`X-EmbyPlayer-Token`) **nativně přímo uvnitř okna** — bez nutnosti cokoliv doinstalovávat. Pokud by se z jakéhokoliv důvodu aktivoval záložní `libVLC`/externí fallback, pro vzdálený stream s tokenem se použije systémový `mpv` (`winget install mpv` / `brew install mpv` / `sudo apt install mpv`).
-
-### 6. Bezpečnostní tipy
-
-- Token **nikdy** necommituj do veřejného repozitáře ani neposílej v URL query parametrech.
-- Token můžeš kdykoliv obnovit kliknutím na **Vygenerovat** v Nastavení — poté aktualizuj WAF pravidlo v Cloudflare a přenes novou konfiguraci do ostatních zařízení (viz níže).
-- Přístup přes standardní prohlížeč na `https://emby.domena.cz` bude po zapnutí pravidla zablokován (HTTP `403`). Pokud jej občas potřebuješ, zvaž přidání dočasné výjimky na svou IP nebo samostatné aplikace přes Cloudflare Access.
+- **Never** commit your token to a public repository or pass it in URL query strings.
+- Rotate your token anytime via **Generate** in Settings, update your Cloudflare WAF rule, and re-transfer config to your other devices.
+- Direct browser visits to `https://emby.example.com` will receive HTTP `403`. Use a temporary IP exception or Cloudflare Access if you occasionally need web UI access.
 
 ---
 
-## Přenos konfigurace (`EMBYCFG:` a QR kód)
+## Configuration Transfer (`EMBYCFG:` & QR Code)
 
-Aby nebylo nutné zdlouhavě opisovat adresy, token (a případně i nastavení AI asistenta) na telefonu nebo televizi:
+Avoid typing URLs, tokens, and optional AI keys on a TV or phone:
 
-1. Na již nastaveném zařízení otevři **Nastavení → Připojený Emby server a vzdálený přístup**.
-2. Buď:
-   - **naskenuj zobrazený QR kód** telefonem, nebo
-   - zkopíruj textový kód začínající na **`EMBYCFG:`**.
-3. Na druhém zařízení vlož kód do pole **„Import konfigu (EMBYCFG:...)“** (na přihlašovací obrazovce nebo v Nastavení) a potvrď **Import**.
+1. On a configured device, open **Settings → Connected Emby Server & Remote Access**.
+2. Either **scan the QR code** with your phone or copy the text string starting with **`EMBYCFG:`**.
+3. On the target device, paste it into **Import config (`EMBYCFG:...`)** on the Login screen or in Settings and confirm **Import**.
 
-> Kód `EMBYCFG:` obsahuje URL, hlavičku, tajný token i případný AI API klíč v Base64URL formátu — **zacházej s ním jako s heslem**.
+> An `EMBYCFG:` code contains your URLs, header name, secret token, and optional AI API key in Base64URL format — **treat it like a password**.
 
 ---
 
-## Ovládání a klávesové zkratky
+## Server Admin & System Controls
 
-### Globálně (Desktop & TV)
+Built-in management panels (when signed in with appropriate permissions or running on Linux/RPi kiosk):
 
-| Klávesa | Akce |
+- **Emby Server Admin:** browse server info, active sessions, scheduled tasks, libraries, users, and logs directly inside the app.
+- **System Controls (Linux / Raspberry Pi):** manage Display settings, Wi-Fi, Audio output, Bluetooth, HDMI-CEC, SSH, Timezone, Sleep/Power actions, and Backup/Restore.
+
+---
+
+## Controls & Keyboard Shortcuts
+
+### Global (Desktop & TV)
+
+| Key | Action |
 | --- | --- |
-| `↑` `↓` `←` `→` | Navigace po dlaždicích a panelech |
-| `Enter` / `OK` | Potvrzení / otevření položky |
-| `Menu` / `Info` / dlouhé podržení | Kontextové menu (včetně offline stahování) |
-| `Esc` / `Backspace` / `Zpět` | Návrat zpět / zavření dialogu |
-| `F2` / `Search` / `VoiceAssist` | Hlasové vyhledávání |
-| `F11` nebo `Alt+Enter` *(Desktop)* | Přepnutí Fullscreen (poslední stav se pamatuje) |
-| `Alt+F4` *(Desktop)* | Ukončení aplikace s uložením pozice přehrávání a stavu okna |
-| `Mezerník` *(Desktop, při přehrávání)* | Play / Pause |
+| `↑` `↓` `←` `→` | Navigate tiles and panels |
+| `Enter` / `OK` | Confirm / open item |
+| `Menu` / `Info` / long-press | Context menu (including offline download) |
+| `Esc` / `Backspace` / `Back` | Go back / close dialog |
+| `F2` / `Search` / `VoiceAssist` | Voice search |
+| `F11` or `Alt+Enter` *(Desktop)* | Toggle fullscreen (state is persisted) |
+| `Alt+F4` *(Desktop)* | Quit while saving playback position & window state |
+| `Space` *(Desktop, during playback)* | Play / Pause |
 
-### Během přehrávání videa
+### During Video Playback
 
-| Klávesa | Akce |
+| Key | Action |
 | --- | --- |
-| `Mezerník` / `MediaPlayPause` | Play / Pause |
-| `←` / `MediaRewind` *(skryté OSD)* | Skok zpět o **10 s** |
-| `→` / `MediaFastForward` *(skryté OSD)* | Skok vpřed o **30 s** |
-| `↑` / `↓` *(skryté OSD, více kapitol)* | Přesun po kapitolách (jinak zobrazí OSD) |
-| `MediaPrevious` / `MediaNext` | Předchozí / další kapitola nebo položka |
-| `Enter` / `OK` / `Info` / `Menu` | Zobrazení OSD ovládání |
-| `Backspace` / `MediaStop` | Zastavení přehrávání |
+| `Space` / `MediaPlayPause` | Play / Pause |
+| `←` / `MediaRewind` *(OSD hidden)* | Seek back **10 s** |
+| `→` / `MediaFastForward` *(OSD hidden)* | Seek forward **30 s** |
+| `↑` / `↓` *(OSD hidden, multiple chapters)* | Jump chapters (otherwise shows OSD) |
+| `MediaPrevious` / `MediaNext` | Previous / next chapter or item |
+| `Enter` / `OK` / `Info` / `Menu` | Show OSD controls |
+| `Backspace` / `MediaStop` | Stop playback |
 
 ---
 
-## Kompilace a spuštění
+## Build & Run
 
-### Požadavky
+### Prerequisites
 
-- **JDK 17** (např. Eclipse Temurin 17)
-- **Android SDK** s platformou **`android-37.1`** (pro modul `:app` a Android část `:shared`)
-- *(Volitelně pro Desktop)* **VLC Media Player** (`libvlc`) a/nebo **mpv**
-- *(Volitelně pro nativní balíčky)*
-  - Windows `.msi`: Gradle/jpackage využívá **WiX Toolset** (při prvním běhu na Windows jej Gradle/jpackage vyžaduje v systému)
+- **JDK 17** (e.g., Eclipse Temurin 17)
+- **Android SDK** with platform **`android-37.1`** (for `:app` and the Android target of `:shared`)
+- *(Optional for Desktop fallback)* **VLC Media Player** (`libvlc`) and/or **mpv**
+- *(Optional for native installers)*
+  - Windows `.msi`: WiX Toolset
   - Linux `.deb`: `sudo apt install fakeroot binutils`
-  - macOS `.dmg`: `hdiutil` a `codesign` (součást macOS)
+  - macOS `.dmg`: `hdiutil` and `codesign` (built into macOS)
 
-### Klonování
+### Clone
 
 ```bash
 git clone https://github.com/Veisen/EmbyPlayer.git
@@ -193,153 +281,168 @@ cd EmbyPlayer
 # Debug APK
 ./gradlew :app:assembleDebug
 
-# Release APK (podepsané, pokud je nastaven keystore — viz níže)
+# Release APK (signed when keystore is configured — see below)
 ./gradlew :app:assembleRelease
 ```
 
-*(Na Windows použij `.\gradlew.bat` místo `./gradlew`.)*
+*(On Windows, use `.\gradlew.bat` instead of `./gradlew`.)*
 
-Výstupní soubory:
+Outputs:
 - Debug: `app/build/outputs/apk/debug/app-debug.apk`
 - Release: `app/build/outputs/apk/release/app-release.apk`
 
-Instalace na připojené zařízení / Android TV přes ADB se zachováním dat:
+Install over ADB while preserving app data:
 
 ```bash
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-#### Podpis Release APK (lokálně)
+#### Local Release Signing
 
-Pro podepsané release buildy vytvoř v kořeni repozitáře soubor **`keystore.properties`** *(je v `.gitignore`, nikdy ho necommituj!)*:
+Create **`keystore.properties`** in the repository root *(git-ignored — never commit it!)*:
 
 ```properties
 storeFile=embyplayer-release.jks
-storePassword=<HESLO_KEYSTORU>
-keyAlias=<ALIAS_KLICE>
-keyPassword=<HESLO_KLICE>
+storePassword=<KEYSTORE_PASSWORD>
+keyAlias=<KEY_ALIAS>
+keyPassword=<KEY_PASSWORD>
 ```
 
-Stejné údaje lze předat i přes proměnné prostředí `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` a `ANDROID_KEY_PASSWORD` (tuto cestu používá CI). Pokud nejsou nastaveny, release build se vytvoří nepodepsaný.
+You can also pass `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` as environment variables (used by CI).
 
 ### Desktop (Windows, Linux, macOS)
 
 ```bash
-# Spuštění přímo z Gradle
+# Run directly from Gradle
 ./gradlew :desktopApp:run
 
-# Pouze kompilace
+# Compile only
 ./gradlew :desktopApp:compileKotlin
 
-# Nativní instalátory (každý se staví na cílovém OS)
-./gradlew :desktopApp:packageMsi       # Windows
-./gradlew :desktopApp:packageDeb       # Linux
-./gradlew :desktopApp:createDistributable  # macOS (.app pro zabalení do .dmg)
+# Native installers (build on each target OS)
+./gradlew :desktopApp:packageMsi           # Windows
+./gradlew :desktopApp:packageDeb           # Linux
+./gradlew :desktopApp:createDistributable  # macOS (.app for .dmg packaging)
 ```
 
-Výstupy nativních balíčků jsou v `desktopApp/build/compose/binaries/main/`.
+Outputs are written under `desktopApp/build/compose/binaries/main/`.
 
-### Testy
+### Tests
 
 ```bash
 ./gradlew :shared:desktopTest
 ```
 
-> **Poznámka k Windows:** Pokud uživatelský profil nebo cesta obsahuje diakritiku (např. `C:\Users\Jméno Příjmení`), může `:shared:desktopTest` lokálně selhat kvůli cestě k JVM/souborům — na Linux CI prochází bez potíží.
+> **Windows note:** If your Windows user profile path contains non-ASCII characters (diacritics), `:shared:desktopTest` may fail locally due to JVM path handling; it passes on Linux CI.
 
 ---
 
 ## CI/CD (GitHub Actions)
 
-Workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) běží při každém pushi do `main`, na tagu `v*`, u pull requestů i ručně (`workflow_dispatch`) a staví 4 artefakty (uchovávané 14 dní):
+### Main App Workflow — [`.github/workflows/build.yml`](.github/workflows/build.yml)
 
-| Job | Runner | Artefakt |
+Runs on pushes to `main`, `v*` tags, pull requests, and `workflow_dispatch` (artifacts retained for 14 days; `v*` tags publish a GitHub Release):
+
+| Job | Runner | Artifact |
 | --- | --- | --- |
-| `android` | `ubuntu-latest` | `EmbyPlayer-Android-Release-APK` (fallback `EmbyPlayer-Android-Debug-APK`) |
-| `windows` | `windows-latest` | `EmbyPlayer-Windows-MSI` |
-| `linux` | `ubuntu-latest` | `:shared:desktopTest` + `EmbyPlayer-Linux-DEB` |
-| `macos` | `macos-15` | `EmbyPlayer-macOS-DMG` (ad-hoc podepsané `codesign` + `hdiutil`) |
+| `android` | `ubuntu-latest` | `EmbyPlayer-Android-Release-APK` (falls back to `EmbyPlayer-Android-Debug-APK` if unsigned) |
+| `windows` | `windows-latest` | `EmbyPlayer-Windows-MSI` (`.msi` + `.sha256`) |
+| `linux` | `ubuntu-latest` | `:shared:desktopTest` + `EmbyPlayer-Linux-DEB` (`.deb` + `.sha256`) |
+| `macos` | `macos-15` | `EmbyPlayer-macOS-DMG` (ad-hoc signed via `codesign` + `hdiutil`) |
 
-### GitHub Secrets pro podepsané Android APK
+### Raspberry Pi Image Workflow — [`.github/workflows/build-rpi-image.yml`](.github/workflows/build-rpi-image.yml)
 
-Pokud chceš, aby CI vydávalo podepsané release APK místo debug fallbacku, nastav v **Settings → Secrets and variables → Actions**:
+Runs on `v*` and `rpi-v*` tags or manually (`workflow_dispatch`) on `ubuntu-24.04-arm`:
 
-- `ANDROID_KEYSTORE_BASE64` — obsah `.jks` souboru zakódovaný v Base64 (na jednom řádku)
-- `ANDROID_KEYSTORE_PASSWORD` — heslo ke keystoru
-- `ANDROID_KEY_ALIAS` — alias klíče
-- `ANDROID_KEY_PASSWORD` — heslo ke klíči
+- Builds the Linux ARM64 distributable and packages `EmbyPlayer-RPi-arm64.tar.gz` + `.sha256`.
+- Builds the flashable Raspberry Pi OS Lite kiosk image `EmbyPlayer-RPi-arm64.img.xz` via [`rpi/build-image.sh`](rpi/build-image.sh).
+- Uploads artifact `EmbyPlayer-RPi-arm64-img` and attaches all three files to the GitHub Release on tag pushes.
+
+### Android Signing Secrets
+
+To produce signed release APKs in CI, configure in **Settings → Secrets and variables → Actions**:
+
+- `ANDROID_KEYSTORE_BASE64` — single-line Base64-encoded `.jks` file
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
 
 ---
 
-## Umístění dat a cache
+## Data & Cache Locations
 
-| Typ dat | Android | Desktop (Windows / Linux / macOS) |
+| Data Type | Android | Desktop / Raspberry Pi |
 | --- | --- | --- |
-| **Offline stažené soubory** | `Android/data/cz.embyplayer/files/Download/EmbyPlayer/` | `~/Downloads/EmbyPlayer/` |
-| **Cache knihovny** | `<app cache>/emby_player_cache/` | `~/.embyplayer/cache/` |
-| **Index stažených souborů** | `downloads.json` ve složce stahování | `downloads.json` ve složce stahování |
+| **Offline downloads** | `Android/data/cz.embyplayer/files/Download/EmbyPlayer/` | `~/Downloads/EmbyPlayer/` |
+| **Library cache** | `<app cache>/emby_player_cache/` | `~/.embyplayer/cache/` |
+| **Download index** | `downloads.json` inside the download folder | `downloads.json` inside the download folder |
 
 ---
 
-## Architektura projektu
+## Project Architecture
 
 ```mermaid
 flowchart TD
     Shared[":shared<br/>(Kotlin Multiplatform + Compose UI)"]
     App[":app<br/>(Android · TV · Auto Audio)"]
-    Desktop[":desktopApp<br/>(Windows · Linux · macOS)"]
+    Desktop[":desktopApp<br/>(Windows · Linux · macOS · RPi Kiosk)"]
 
     App --> Shared
     Desktop --> Shared
 
-    Shared --> UI["ui/ — Obrazovky, OSD, dialogy, QR"]
+    Shared --> UI["ui/ — Screens, OSD, OSK, Modals, QR"]
+    Shared --> I18N["i18n/ — AppLanguage & 9 AppStrings"]
     Shared --> State["state/ — EmbyAppViewModel"]
-    Shared --> Emby["emby/ — API klient, DeviceProfile, LAN failover"]
-    Shared --> Voice["voice/ — Hlasové příkazy & AI asistent"]
+    Shared --> Emby["emby/ — API client, DeviceProfile, LAN failover"]
+    Shared --> Voice["voice/ — Voice commands & AI assistant"]
     App --> Media3["Media3 / ExoPlayer + nextlib · MediaLibraryService"]
-    Desktop --> MPV["MediaMP (bundled libmpv) + libVLC/mpv fallback · Vosk"]
+    Desktop --> MPV["MediaMP (bundled libmpv) + libVLC/mpv fallback · Vosk · LinuxSystemControls"]
 ```
 
 ```text
 EmbyPlayer/
 ├── shared/src/commonMain/kotlin/cz/embyplayer/
 │   ├── emby/      # EmbyApiClient, EmbyDeviceProfileBuilder, RemoteAuthHeaderStore, LanServerDiscovery
+│   ├── i18n/      # AppLanguage, AppStrings, Strings{En,Cs,Sk,De,Pl,Es,Fr,Uk,Ru}
 │   ├── model/     # AppSettings, EmbyModels, ConfigTransfer (EMBYCFG:)
-│   ├── player/    # Sdílené rozhraní PlayerController a PlayerUiState
-│   ├── state/     # EmbyAppViewModel (fronta, auto-play, StillWatching, download toast)
-│   ├── storage/   # Rozhraní pro preferences, cache a offline stahování
-│   ├── ui/        # Home, Library, Detail, Search, Login, Settings, PlayerOverlay, Modals, QrCode
+│   ├── player/    # Shared PlayerController interface & PlayerUiState
+│   ├── state/     # EmbyAppViewModel (queue, auto-play, StillWatching, download toast)
+│   ├── storage/   # Preferences, library cache, and offline download interfaces
+│   ├── ui/        # Home, Library, Detail, Search, Login, Settings, YouTube, ServerAdmin, SystemControls, OSK, PlayerOverlay, Modals, QrCode
 │   └── voice/     # VoiceCommandProcessor, AiAssistantClient, WebMovieSearchClient
 ├── app/src/main/java/cz/embyplayer/
 │   ├── MainActivity.kt, AndroidExoPlayerController.kt, AndroidAudioCapabilityDetector.kt
 │   ├── AndroidOfflineDownloadStorage.kt, AndroidLibraryCacheStorage.kt, AndroidPreferencesStorage.kt
-│   ├── AndroidVoiceSearchController.kt
+│   ├── AndroidVoiceSearchController.kt, TvLauncherPublisher.kt
 │   └── EmbyMediaLibraryService.kt, CarAwarePlayer.kt   # Android Auto (audio)
 ├── desktopApp/src/main/kotlin/cz/embyplayer/desktop/
-│   ├── Main.kt, WindowsBorderlessFullscreen.kt
-│   ├── DesktopMediampPlayerController.kt               # Primární přibalený libmpv (MediaMP)
-│   ├── DesktopEmbeddedPlayerController.kt, DesktopMpvPlayerController.kt  # Fallback
+│   ├── Main.kt, WindowsBorderlessFullscreen.kt, LinuxSystemControls.kt
+│   ├── DesktopMediampPlayerController.kt               # Primary bundled libmpv (MediaMP)
+│   ├── DesktopEmbeddedPlayerController.kt, DesktopMpvPlayerController.kt  # Fallbacks
 │   ├── DesktopOfflineDownloadStorage.kt, DesktopLibraryCacheStorage.kt, DesktopPreferencesStorage.kt
 │   └── DesktopVoiceSearchController.kt
+├── rpi/           # Kiosk image builder, installers, CEC bridge, first-boot config, OTA updater
 └── docs/
     ├── banner.svg
-    └── architecture-cf.svg
+    ├── architecture-cf.svg
+    └── readme/    # Localized READMEs (cs, sk, de, pl, es, fr, uk, ru)
 ```
 
-### Použité klíčové knihovny
+### Key Libraries
 
 - **Kotlin** `2.5.0`, **AGP** `9.5.3`, **Compose Multiplatform** `1.13.0`
-- **Ktor** `3.6.2` (OkHttp na Androidu, CIO na Desktopu), **Coil 3** `3.3.0`
+- **Ktor** `3.6.2` (OkHttp on Android, CIO on Desktop), **Coil 3** `3.3.0`
 - **kotlinx.coroutines** `1.11.0`, **kotlinx.serialization** `1.13.0`, **kotlinx.datetime** `0.8.0`
 - **AndroidX Media3** `1.11.1` + **nextlib-media3ext** `1.11.1-0.19.0`, **Car App** `1.7.0`, **TV Material** `1.1.0`, **DataStore** `1.3.0`
-- **MediaMP (`libmpv`)** `0.6.0`, **vlcj** `4.12.1` (fallback), **Vosk** `0.3.45`, **ZXing core** `3.6.0`
+- **MediaMP (`libmpv`)** `0.6.0`, **vlcj** `4.12.1` (fallback), **Vosk** `0.3.45`, **ZXing core** `3.6.0`, **NewPipeExtractor** `0.27.2`
 
 ---
 
-## Časté problémy a FAQ
+## FAQ & Troubleshooting
 
-- **Na starším Windows GPU se při přehrávání v `libmpv` objeví chyba Skiko redraweru:** Spusť desktop aplikaci s JVM parametrem `-Dskiko.renderApi=OPENGL` (přepne na OpenGL readback se zachováním D3D11VA dekódování).
-- **Záložní `libVLC` fallback hlásí, že VLC nebylo nalezeno:** Pokud se z nějakého důvodu nenačte přibalený `libmpv`, nainstaluj VLC Media Player (64-bit) z `videolan.org` nebo zadej vlastní cestu v **Nastavení**.
-- **Na Androidu se nezobrazují notifikace o stahování:** Na Androidu 13+ aplikace požádá o oprávnění `POST_NOTIFICATIONS` při prvním stahování. Pokud jsi ho zamítl, povol ho ručně v nastavení aplikace v systému.
-- **V Android Auto je vidět jen hudba, ne video:** Klasické Android Auto omezuje aplikace na audio režim (`MediaLibraryService`) a video aktivity pro bezpečnost řidiče skrývá. Přehrávání hudby, audioknih a podcastů funguje plně.
-- **Při upgradu APK na Androidu dojde k chybě podpisu:** Pokud byl na zařízení dříve nainstalovaný debug build, odinstaluj ho jednou a poté instaluj podepsaný release build (pak už budou upgrady přes `adb install -r` fungovat bez ztráty dat).
+- **Older Windows GPU throws a Skiko redrawer error during `libmpv` playback:** Launch with `-Dskiko.renderApi=OPENGL` to use OpenGL readback while keeping D3D11VA hardware decoding.
+- **`libVLC` fallback reports VLC not found:** If bundled `libmpv` fails to load, install 64-bit VLC Media Player from `videolan.org` or set a custom path in **Settings**.
+- **In-app updater returns HTTP 404:** Ensure the configured GitHub repository is public and has a published release tag matching the expected asset names.
+- **No download notifications on Android:** Android 13+ requests `POST_NOTIFICATIONS` on your first download. If denied, re-enable it in system app settings.
+- **Android Auto only shows audio, not video:** Android Auto restricts apps to audio (`MediaLibraryService`) and hides video activities for driver safety. Music, audiobooks, and podcasts work in full.
+- **Android APK signature mismatch on upgrade:** If a debug build was previously installed, uninstall it once before installing the signed release APK (subsequent `adb install -r` upgrades preserve data).

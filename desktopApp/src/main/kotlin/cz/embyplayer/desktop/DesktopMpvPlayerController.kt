@@ -1,6 +1,7 @@
 package cz.embyplayer.desktop
 
 import cz.embyplayer.emby.ResolvedPlayback
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.model.AudioCodec
 import cz.embyplayer.model.AudioPassthroughSettings
 import cz.embyplayer.model.DetectedAudioCapabilities
@@ -57,7 +58,7 @@ class DesktopMpvPlayerController : PlayerController {
             isExternalOrHdmi = true,
             supportedPassthroughCodecs = AudioCodec.entries.toSet(),
             maxChannelCount = 8,
-            note = "Na počítači zajišťuje bitstream passthrough přehrávač MPV (--audio-spdif)."
+            note = AppStringsRegistry.current.platform.mpvNote
         )
     }
 
@@ -105,7 +106,7 @@ class DesktopMpvPlayerController : PlayerController {
         val passthroughText = if (passthroughList.isNotEmpty() && resolved.playbackMethod != PlaybackMethod.TRANSCODE) {
             "MPV Passthrough (${passthroughList.joinToString(", ")})"
         } else {
-            "MPV PCM dekódování"
+            AppStringsRegistry.current.platform.mpvPcmDecoding
         }
 
         if (mpvBin == null) {
@@ -121,7 +122,7 @@ class DesktopMpvPlayerController : PlayerController {
                 passthroughActive = false,
                 passthroughInfoLabel = passthroughText,
                 isExternalDesktopWindow = true,
-                errorMessage = "MPV nebyl nalezen v PATH. Nainstaluj mpv (např. winget install mpv / brew install mpv / apt install mpv) nebo zadej cestu v Nastavení."
+                errorMessage = AppStringsRegistry.current.platform.mpvNotFoundMsg
             )
             return
         }
@@ -212,7 +213,7 @@ class DesktopMpvPlayerController : PlayerController {
                 exitCode = proc.waitFor()
             }.onFailure { err ->
                 _state.update {
-                    it.copy(isPlaying = false, errorMessage = "Chyba spuštění MPV: ${err.message}")
+                    it.copy(isPlaying = false, errorMessage = AppStringsRegistry.current.platform.mpvStartFailed(err.message.orEmpty()))
                 }
             }
 

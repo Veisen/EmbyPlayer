@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.sun.jna.NativeLibrary
 import cz.embyplayer.emby.ResolvedPlayback
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.model.AudioCodec
 import cz.embyplayer.model.AudioPassthroughSettings
 import cz.embyplayer.model.DetectedAudioCapabilities
@@ -82,7 +83,7 @@ class DesktopEmbeddedPlayerController : PlayerController {
             isExternalOrHdmi = true,
             supportedPassthroughCodecs = AudioCodec.entries.toSet(),
             maxChannelCount = 8,
-            note = "Vestavěný přehrávač (libVLC) s podporou HDMI/S/PDIF passthrough pro Windows, macOS i Linux."
+            note = AppStringsRegistry.current.platform.vlcNote
         )
     }
 
@@ -307,7 +308,7 @@ class DesktopEmbeddedPlayerController : PlayerController {
                     it.copy(
                         isPlaying = false,
                         isBuffering = false,
-                        errorMessage = "Chyba vestavěného přehrávače při dekódování streamu."
+                        errorMessage = AppStringsRegistry.current.platform.vlcDecodeError
                     )
                 }
             }
@@ -371,6 +372,7 @@ class DesktopEmbeddedPlayerController : PlayerController {
                 return
             }
 
+            val p = AppStringsRegistry.current.platform
             _state.value = PlayerUiState(
                 isActive = true,
                 isPlaying = false,
@@ -381,13 +383,9 @@ class DesktopEmbeddedPlayerController : PlayerController {
                 videoCodecLabel = resolved.videoCodec ?: "",
                 audioCodecLabel = resolved.audioCodec ?: "",
                 passthroughActive = false,
-                passthroughInfoLabel = if (requiresRemoteHeaders) "Vyžaduje MPV (Vzdálený token)" else "libVLC nenalezeno",
+                passthroughInfoLabel = if (requiresRemoteHeaders) p.vlcNeedsMpvRemote else p.vlcNotFound,
                 isExternalDesktopWindow = false,
-                errorMessage = if (requiresRemoteHeaders) {
-                    "Pro vzdálené streamování s vlastním tokenem (Cloudflare) na desktopu je potřeba přehrávač mpv (winget install mpv / brew install mpv / apt install mpv) nebo nastavit cestu v Nastavení. Na lokální LAN běží vestavěné libVLC."
-                } else {
-                    "Pro vestavěné přehrávání nainstaluj VLC Media Player (Windows/macOS: videolan.org, Linux: libvlc) nebo zadej cestu ke knihovně VLC v Nastavení."
-                }
+                errorMessage = if (requiresRemoteHeaders) p.vlcRemoteRequiresMpvMsg else p.vlcInstallHintMsg
             )
             return
         }
@@ -398,11 +396,12 @@ class DesktopEmbeddedPlayerController : PlayerController {
 
         val startMs = resolved.startPositionMs.coerceAtLeast(0L)
         val startSec = startMs / 1000.0
+        val p = AppStringsRegistry.current.platform
         val passthroughText = when {
             resolved.isPassthroughEligible -> "VLC Passthrough (${resolved.audioCodec ?: "Bitstream"})"
             audioSettings.passthroughEnabled && resolved.playbackMethod == PlaybackMethod.TRANSCODE ->
-                "Transkódování na serveru (PCM)"
-            else -> "VLC PCM dekódování"
+                p.vlcTranscodePcm
+            else -> p.vlcPcmDecoding
         }
 
         _state.value = PlayerUiState(
@@ -439,7 +438,7 @@ class DesktopEmbeddedPlayerController : PlayerController {
                     it.copy(
                         isPlaying = false,
                         isBuffering = false,
-                        errorMessage = "Nelze spustit přehrávání: ${err.message}"
+                        errorMessage = AppStringsRegistry.current.platform.vlcStartFailed(err.message.orEmpty())
                     )
                 }
             }

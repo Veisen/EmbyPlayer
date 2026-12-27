@@ -36,6 +36,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.system.AudioOutputInfo
 import cz.embyplayer.system.BluetoothDeviceInfo
 import cz.embyplayer.system.CecSettings
@@ -73,6 +74,8 @@ fun SystemControlsScreen(
     startOnWifi: Boolean = false,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
+    val sc = LocalAppStrings.current.systemControls
+    val common = LocalAppStrings.current.common
     val firstFocusRequester = remember { FocusRequester() }
     val initialTab = remember(startOnWifi) {
         if (startOnWifi) SystemControlsTab.WIFI else SystemControlsTab.DISPLAY
@@ -108,7 +111,7 @@ fun SystemControlsScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Nastavení systému (Raspberry Pi / Linux)",
+                    text = sc.title,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = EstuaryColors.TextPrimary
@@ -116,7 +119,7 @@ fun SystemControlsScreen(
                 val subtitleParts = buildList {
                     if (state.health.model.isNotBlank()) add(state.health.model)
                     if (state.health.ipAddresses.isNotBlank()) add("IP: ${state.health.ipAddresses}")
-                    if (state.health.displayBackend.isNotBlank()) add("Displej: ${state.health.displayBackend}")
+                    if (state.health.displayBackend.isNotBlank()) add(sc.displayLabelPrefix(state.health.displayBackend))
                 }
                 if (subtitleParts.isNotEmpty()) {
                     Text(
@@ -128,12 +131,12 @@ fun SystemControlsScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 EstuaryActionButton(
-                    text = "Obnovit",
+                    text = common.refresh,
                     isPrimary = false,
                     onClick = { controller.refreshAll() }
                 )
                 EstuaryActionButton(
-                    text = "Zpět",
+                    text = common.back,
                     isPrimary = false,
                     onClick = onBack
                 )
@@ -169,8 +172,16 @@ fun SystemControlsScreen(
                         }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
+                    val tabLabel = when (tab) {
+                        SystemControlsTab.DISPLAY -> sc.tabDisplay
+                        SystemControlsTab.WIFI -> sc.tabWifi
+                        SystemControlsTab.AUDIO -> sc.tabAudio
+                        SystemControlsTab.BLUETOOTH -> sc.tabBluetooth
+                        SystemControlsTab.SERVICES -> sc.tabServices
+                        SystemControlsTab.SYSTEM -> sc.tabSystem
+                    }
                     Text(
-                        text = tab.label,
+                        text = tabLabel,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) Color.White else EstuaryColors.TextSecondary
@@ -228,25 +239,25 @@ fun SystemControlsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
-                        text = "Ponechat nové rozlišení ${pending.newMode.label}?",
+                        text = sc.keepResBanner(pending.newMode.label),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = EstuaryColors.TextPrimary
                     )
                     Text(
-                        text = "Automatický návrat na ${pending.previousMode.label} za ${pending.remainingSeconds} s.",
+                        text = sc.revertAutoHint(pending.previousMode.label, pending.remainingSeconds),
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EstuaryActionButton(
-                        text = "Vrátit",
+                        text = sc.revert,
                         isPrimary = false,
                         onClick = { controller.revertDisplayMode() }
                     )
                     EstuaryActionButton(
-                        text = "Ponechat",
+                        text = sc.keep,
                         isPrimary = true,
                         onClick = { controller.confirmDisplayMode() }
                     )
@@ -280,9 +291,9 @@ fun SystemControlsScreen(
                 onDisconnect = { controller.disconnectWifi() },
                 onForget = { net ->
                     confirmSpec = SystemConfirmDialogSpec(
-                        title = "Zapomenout síť „${net.ssid}“?",
-                        message = "Uložené heslo k této Wi-Fi síti bude odstraněno.",
-                        confirmLabel = "Zapomenout",
+                        title = sc.forgetWifiTitle(net.ssid),
+                        message = sc.forgetWifiMsg,
+                        confirmLabel = sc.forget,
                         onConfirm = { controller.forgetWifi(net.ssid) }
                     )
                 }
@@ -304,9 +315,9 @@ fun SystemControlsScreen(
                 onDisconnect = { controller.disconnectBluetooth(it.mac) },
                 onRemove = { dev ->
                     confirmSpec = SystemConfirmDialogSpec(
-                        title = "Odebrat „${dev.name.ifBlank { dev.mac }}“?",
-                        message = "Zařízení bude odpárováno ze systému.",
-                        confirmLabel = "Odebrat",
+                        title = sc.removeBtTitle(dev.name.ifBlank { dev.mac }),
+                        message = sc.removeBtMsg,
+                        confirmLabel = sc.remove,
                         onConfirm = { controller.removeBluetooth(dev.mac) }
                     )
                 }
@@ -332,37 +343,37 @@ fun SystemControlsScreen(
                 onWakeDisplay = { controller.wakeDisplay() },
                 onSuspendDevice = {
                     confirmSpec = SystemConfirmDialogSpec(
-                        title = "Uspat systém (Suspend)?",
-                        message = "Systém přejde do hlubokého spánku (Suspend-to-RAM).",
-                        confirmLabel = "Uspat",
+                        title = sc.suspendTitle,
+                        message = sc.suspendMsg,
+                        confirmLabel = sc.suspendConfirm,
                         onConfirm = { controller.suspendDevice() }
                     )
                 },
                 onRestartApp = {
                     confirmSpec = SystemConfirmDialogSpec(
-                        title = "Restartovat aplikaci?",
-                        message = "EmbyPlayer se ukončí a v kiosku se automaticky za 2 s znovu spustí.",
-                        confirmLabel = "Restartovat",
+                        title = sc.restartAppTitle,
+                        message = sc.restartAppMsg,
+                        confirmLabel = sc.restartConfirm,
                         onConfirm = { controller.restartApp() }
                     )
                 },
                 onRequestReboot = {
                     confirmSpec = SystemConfirmDialogSpec(
-                        title = "Restartovat zařízení?",
-                        message = "Zařízení se restartuje a EmbyPlayer se po startu znovu spustí.",
-                        confirmLabel = "Restartovat",
+                        title = sc.rebootTitle,
+                        message = sc.rebootMsg,
+                        confirmLabel = sc.restartConfirm,
                         onConfirm = { controller.rebootDevice() }
                     )
                 },
                 onRequestShutdown = {
                     confirmSpec = SystemConfirmDialogSpec(
-                        title = "Vypnout zařízení?",
+                        title = sc.shutdownTitle,
                         message = if (state.cecSettings.turnOffTvOnShutdown && state.health.cecAvailable) {
-                            "Zařízení se bezpečně vypne a pošle signál k uspání TV přes HDMI-CEC."
+                            sc.shutdownMsgCec
                         } else {
-                            "Zařízení se bezpečně vypne. Pro zapnutí bude nutné odpojit a připojit napájení nebo stisknout tlačítko."
+                            sc.shutdownMsgNoCec
                         },
-                        confirmLabel = "Vypnout",
+                        confirmLabel = sc.shutdownConfirm,
                         onConfirm = { controller.shutdownDevice(standbyTv = state.cecSettings.turnOffTvOnShutdown) }
                     )
                 },
@@ -377,25 +388,23 @@ fun SystemControlsScreen(
         AlertDialog(
             onDismissRequest = { controller.revertDisplayMode() },
             containerColor = EstuaryColors.SurfaceSolid,
-            title = { Text("Ponechat rozlišení?", color = EstuaryColors.TextPrimary) },
+            title = { Text(sc.keepResDialogTitle, color = EstuaryColors.TextPrimary) },
             text = {
                 Text(
-                    "Nový režim: ${pending.newMode.label}\n" +
-                        "Předchozí režim: ${pending.previousMode.label}\n\n" +
-                        "Pokud nic nepotvrdíte, obnoví se předchozí rozlišení za ${pending.remainingSeconds} s.",
+                    sc.keepResDialogMsg(pending.newMode.label, pending.previousMode.label, pending.remainingSeconds),
                     color = EstuaryColors.TextSecondary
                 )
             },
             confirmButton = {
                 EstuaryActionButton(
-                    text = "Ponechat",
+                    text = sc.keep,
                     isPrimary = true,
                     onClick = { controller.confirmDisplayMode() }
                 )
             },
             dismissButton = {
                 EstuaryActionButton(
-                    text = "Vrátit zpět",
+                    text = sc.revertBack,
                     isPrimary = false,
                     onClick = { controller.revertDisplayMode() }
                 )
@@ -408,18 +417,18 @@ fun SystemControlsScreen(
         AlertDialog(
             onDismissRequest = { wifiPasswordTarget = null },
             containerColor = EstuaryColors.SurfaceSolid,
-            title = { Text("Připojit k „${target.ssid}“", color = EstuaryColors.TextPrimary) },
+            title = { Text(sc.connectWifiTitle(target.ssid), color = EstuaryColors.TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Zabezpečení: ${target.security} • Signál: ${target.signal} %",
+                        text = sc.wifiSecuritySignal(target.security, target.signal),
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
                     EstuaryTextInput(
                         value = wifiPasswordInput,
                         onValueChange = { wifiPasswordInput = it },
-                        label = "Heslo Wi-Fi",
+                        label = sc.wifiPasswordLabel,
                         isPassword = true,
                         colors = adminFieldColors(),
                         modifier = Modifier.fillMaxWidth()
@@ -428,7 +437,7 @@ fun SystemControlsScreen(
             },
             confirmButton = {
                 EstuaryActionButton(
-                    text = "Připojit",
+                    text = sc.connect,
                     isPrimary = true,
                     onClick = {
                         controller.connectWifi(target.ssid, wifiPasswordInput)
@@ -439,7 +448,7 @@ fun SystemControlsScreen(
             },
             dismissButton = {
                 EstuaryActionButton(
-                    text = "Zrušit",
+                    text = common.cancel,
                     isPrimary = false,
                     onClick = { wifiPasswordTarget = null }
                 )
@@ -452,11 +461,11 @@ fun SystemControlsScreen(
         AlertDialog(
             onDismissRequest = { showTimezoneDialog = false },
             containerColor = EstuaryColors.SurfaceSolid,
-            title = { Text("Časové pásmo", color = EstuaryColors.TextPrimary) },
+            title = { Text(sc.timezoneTitle, color = EstuaryColors.TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Vyberte časové pásmo nebo zadejte vlastní IANA název.",
+                        text = sc.timezoneDesc,
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
@@ -482,7 +491,7 @@ fun SystemControlsScreen(
                     EstuaryTextInput(
                         value = timezoneInput,
                         onValueChange = { timezoneInput = it },
-                        label = "Časové pásmo",
+                        label = sc.timezoneLabel,
                         colors = adminFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -490,7 +499,7 @@ fun SystemControlsScreen(
             },
             confirmButton = {
                 EstuaryActionButton(
-                    text = "Uložit",
+                    text = sc.save,
                     isPrimary = true,
                     onClick = {
                         val trimmed = timezoneInput.trim()
@@ -503,7 +512,7 @@ fun SystemControlsScreen(
             },
             dismissButton = {
                 EstuaryActionButton(
-                    text = "Zrušit",
+                    text = common.cancel,
                     isPrimary = false,
                     onClick = { showTimezoneDialog = false }
                 )
@@ -531,7 +540,7 @@ fun SystemControlsScreen(
             },
             dismissButton = {
                 EstuaryActionButton(
-                    text = "Zrušit",
+                    text = common.cancel,
                     isPrimary = false,
                     onClick = { confirmSpec = null }
                 )
@@ -547,20 +556,22 @@ private fun DisplayTabContent(
     onRefresh: () -> Unit,
     onApplyMode: (DisplayModeInfo) -> Unit
 ) {
-    SettingsCard(title = "Rozlišení a obnovovací frekvence") {
+    val sc = LocalAppStrings.current.systemControls
+    val common = LocalAppStrings.current.common
+    SettingsCard(title = sc.displayCardTitle) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (backend.isNotBlank()) "Aktivní backend: $backend" else "Ovládání přes wlr-randr (Wayland/cage) nebo xrandr (X11).",
+                text = if (backend.isNotBlank()) sc.activeBackend(backend) else sc.displayBackendHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = EstuaryColors.TextSecondary,
                 modifier = Modifier.weight(1f)
             )
             EstuaryActionButton(
-                text = "Načíst režimy",
+                text = sc.loadModes,
                 isPrimary = false,
                 onClick = onRefresh
             )
@@ -568,7 +579,7 @@ private fun DisplayTabContent(
         HorizontalDivider(color = EstuaryColors.BorderSubtle)
         if (modes.isEmpty()) {
             Text(
-                text = "Nebyly nalezeny žádné režimy zobrazení. Ujistěte se, že běží cage/Wayland (wlr-randr) nebo X11 (xrandr).",
+                text = sc.noDisplayModes,
                 style = MaterialTheme.typography.bodySmall,
                 color = EstuaryColors.TextSecondary
             )
@@ -597,20 +608,20 @@ private fun DisplayTabContent(
                             color = EstuaryColors.TextPrimary
                         )
                         Text(
-                            text = "Výstup: ${mode.outputName}",
+                            text = sc.outputPrefix(mode.outputName),
                             style = MaterialTheme.typography.labelSmall,
                             color = EstuaryColors.TextSecondary
                         )
                     }
                     if (mode.isCurrent) {
                         EstuaryBadge(
-                            text = "Aktivní",
+                            text = common.active,
                             containerColor = EstuaryColors.Success.copy(alpha = 0.25f),
                             contentColor = EstuaryColors.Success
                         )
                     } else {
                         EstuaryActionButton(
-                            text = "Použít",
+                            text = sc.apply,
                             isPrimary = false,
                             onClick = { onApplyMode(mode) }
                         )
@@ -631,42 +642,43 @@ private fun WifiTabContent(
     onDisconnect: () -> Unit,
     onForget: (WifiNetworkInfo) -> Unit
 ) {
-    SettingsCard(title = "Bezdrátová síť (Wi-Fi / NetworkManager)") {
+    val sc = LocalAppStrings.current.systemControls
+    SettingsCard(title = sc.wifiCardTitle) {
         SettingsToggleRow(
-            title = "Wi-Fi adaptér",
-            subtitle = if (wifiEnabled) "Zapnuto" else "Vypnuto",
+            title = sc.wifiAdapter,
+            subtitle = if (wifiEnabled) sc.on else sc.off,
             checked = wifiEnabled,
             onCheckedChange = onToggleWifi
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             EstuaryActionButton(
-                text = "Vyhledat sítě",
+                text = sc.scanNetworks,
                 isPrimary = true,
                 onClick = onRescan
             )
             if (networks.any { it.isActive }) {
                 EstuaryActionButton(
-                    text = "Odpojit",
+                    text = sc.disconnect,
                     isPrimary = false,
                     onClick = onDisconnect
                 )
             }
         }
         Text(
-            text = "Tip: Pro první start bez sítě a klávesnice lze Wi-Fi přednastavit v /boot/firmware/embyplayer.conf na SD kartě.",
+            text = sc.wifiPreconfigTip,
             style = MaterialTheme.typography.labelSmall,
             color = EstuaryColors.TextSecondary
         )
         HorizontalDivider(color = EstuaryColors.BorderSubtle)
         if (!wifiEnabled) {
             Text(
-                text = "Wi-Fi je vypnuté.",
+                text = sc.wifiOff,
                 style = MaterialTheme.typography.bodySmall,
                 color = EstuaryColors.TextSecondary
             )
         } else if (networks.isEmpty()) {
             Text(
-                text = "Žádné Wi-Fi sítě nenalezeny. Zkuste kliknout na „Vyhledat sítě“.",
+                text = sc.noWifiFound,
                 style = MaterialTheme.typography.bodySmall,
                 color = EstuaryColors.TextSecondary
             )
@@ -696,21 +708,21 @@ private fun WifiTabContent(
                             )
                             if (net.isActive) {
                                 EstuaryBadge(
-                                    text = "Připojeno",
+                                    text = sc.connected,
                                     containerColor = EstuaryColors.Success.copy(alpha = 0.25f),
                                     contentColor = EstuaryColors.Success
                                 )
                             } else if (net.isSaved) {
                                 EstuaryBadge(
-                                    text = "Uloženo",
+                                    text = sc.saved,
                                     containerColor = EstuaryColors.Accent.copy(alpha = 0.25f),
                                     contentColor = EstuaryColors.AccentBright
                                 )
                             }
                         }
-                        val sec = if (net.security.isBlank() || net.security == "--") "Otevřená" else net.security
+                        val sec = if (net.security.isBlank() || net.security == "--") sc.openSecurity else net.security
                         Text(
-                            text = "Signál: ${net.signal} % • $sec",
+                            text = sc.signalSecurityLine(net.signal, sec),
                             style = MaterialTheme.typography.labelSmall,
                             color = EstuaryColors.TextSecondary
                         )
@@ -718,14 +730,14 @@ private fun WifiTabContent(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (!net.isActive) {
                             EstuaryActionButton(
-                                text = "Připojit",
+                                text = sc.connect,
                                 isPrimary = true,
                                 onClick = { onConnect(net) }
                             )
                         }
                         if (net.isSaved) {
                             EstuaryActionButton(
-                                text = "Zapomenout",
+                                text = sc.forget,
                                 isPrimary = false,
                                 onClick = { onForget(net) }
                             )
@@ -746,20 +758,21 @@ private fun AudioTabContent(
     onSelectOutput: (AudioOutputInfo) -> Unit,
     onSetVolume: (Int) -> Unit
 ) {
-    SettingsCard(title = "Systémový zvuk (PipeWire / PulseAudio)") {
+    val sc = LocalAppStrings.current.systemControls
+    SettingsCard(title = sc.audioCardTitle) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Hlasitost: ${volumePercent?.let { "$it %" } ?: "neznámá"}",
+                text = sc.volumeLabel(volumePercent?.let { "$it %" } ?: sc.volumeUnknown),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = EstuaryColors.TextPrimary
             )
             EstuaryActionButton(
-                text = "Obnovit výstupy",
+                text = sc.refreshOutputs,
                 isPrimary = false,
                 onClick = onRefresh
             )
@@ -778,14 +791,14 @@ private fun AudioTabContent(
         }
         HorizontalDivider(color = EstuaryColors.BorderSubtle)
         Text(
-            text = "Výstupní zařízení",
+            text = sc.outputDevices,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = EstuaryColors.TextPrimary
         )
         if (outputs.isEmpty()) {
             Text(
-                text = "Žádné zvukové výstupy nebyly nalezeny (vyžaduje wpctl nebo pactl).",
+                text = sc.noAudioOutputs,
                 style = MaterialTheme.typography.bodySmall,
                 color = EstuaryColors.TextSecondary
             )
@@ -815,13 +828,13 @@ private fun AudioTabContent(
                     )
                     if (out.isDefault) {
                         EstuaryBadge(
-                            text = "Výchozí",
+                            text = sc.defaultBadge,
                             containerColor = EstuaryColors.Success.copy(alpha = 0.25f),
                             contentColor = EstuaryColors.Success
                         )
                     } else {
                         EstuaryActionButton(
-                            text = "Vybrat",
+                            text = sc.select,
                             isPrimary = false,
                             onClick = { onSelectOutput(out) }
                         )
@@ -843,16 +856,17 @@ private fun BluetoothTabContent(
     onDisconnect: (BluetoothDeviceInfo) -> Unit,
     onRemove: (BluetoothDeviceInfo) -> Unit
 ) {
-    SettingsCard(title = "Bluetooth (ovladače, sluchátka, repro)") {
+    val sc = LocalAppStrings.current.systemControls
+    SettingsCard(title = sc.btCardTitle) {
         SettingsToggleRow(
-            title = "Bluetooth adaptér",
-            subtitle = if (enabled) "Zapnuto" else "Vypnuto",
+            title = sc.btAdapter,
+            subtitle = if (enabled) sc.on else sc.off,
             checked = enabled,
             onCheckedChange = onToggleEnabled
         )
         if (enabled) {
             EstuaryActionButton(
-                text = if (scanning) "Vyhledávám…" else "Vyhledat zařízení",
+                text = if (scanning) sc.scanningBt else sc.scanDevices,
                 isPrimary = true,
                 onClick = { if (!scanning) onScan() }
             )
@@ -860,13 +874,13 @@ private fun BluetoothTabContent(
         HorizontalDivider(color = EstuaryColors.BorderSubtle)
         if (!enabled) {
             Text(
-                text = "Bluetooth je vypnutý.",
+                text = sc.btOff,
                 style = MaterialTheme.typography.bodySmall,
                 color = EstuaryColors.TextSecondary
             )
         } else if (devices.isEmpty()) {
             Text(
-                text = "Žádná Bluetooth zařízení nenalezena.",
+                text = sc.noBtFound,
                 style = MaterialTheme.typography.bodySmall,
                 color = EstuaryColors.TextSecondary
             )
@@ -896,13 +910,13 @@ private fun BluetoothTabContent(
                             )
                             if (dev.isConnected) {
                                 EstuaryBadge(
-                                    text = "Připojeno",
+                                    text = sc.connected,
                                     containerColor = EstuaryColors.Success.copy(alpha = 0.25f),
                                     contentColor = EstuaryColors.Success
                                 )
                             } else if (dev.isPaired) {
                                 EstuaryBadge(
-                                    text = "Spárováno",
+                                    text = sc.paired,
                                     containerColor = EstuaryColors.Accent.copy(alpha = 0.25f),
                                     contentColor = EstuaryColors.AccentBright
                                 )
@@ -917,20 +931,20 @@ private fun BluetoothTabContent(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (dev.isConnected) {
                             EstuaryActionButton(
-                                text = "Odpojit",
+                                text = sc.disconnect,
                                 isPrimary = false,
                                 onClick = { onDisconnect(dev) }
                             )
                         } else {
                             EstuaryActionButton(
-                                text = if (dev.isPaired) "Připojit" else "Párovat",
+                                text = if (dev.isPaired) sc.connect else sc.pair,
                                 isPrimary = true,
                                 onClick = { onPairConnect(dev) }
                             )
                         }
                         if (dev.isPaired) {
                             EstuaryActionButton(
-                                text = "Odebrat",
+                                text = sc.remove,
                                 isPrimary = false,
                                 onClick = { onRemove(dev) }
                             )
@@ -954,22 +968,19 @@ private fun ServicesTabContent(
     onCecActiveSource: () -> Unit,
     onToggleSsh: (Boolean) -> Unit
 ) {
+    val sc = LocalAppStrings.current.systemControls
     var osdNameDraft by remember(cecSettings.osdName) { mutableStateOf(cecSettings.osdName) }
 
-    SettingsCard(title = "HDMI-CEC (ovládání a napájení TV)") {
+    SettingsCard(title = sc.cecCardTitle) {
         SettingsToggleRow(
-            title = "Ovládání TV ovladačem (HDMI-CEC)",
-            subtitle = if (health.cecAvailable) {
-                "Služba embyplayer-cec.service převádí šipky, OK, Zpět, média a probuzení z TV ovladače"
-            } else {
-                "Služba embyplayer-cec.service nebo cec-client není na tomto systému nainstalován"
-            },
+            title = sc.cecTitle,
+            subtitle = if (health.cecAvailable) sc.cecDescAvailable else sc.cecDescUnavailable,
             checked = health.cecEnabled,
             onCheckedChange = onToggleCec
         )
         HorizontalDivider(color = EstuaryColors.BorderSubtle)
         Text(
-            text = "Název zařízení v menu TV (max. 13 znaků)",
+            text = sc.cecOsdHint,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = EstuaryColors.TextPrimary
@@ -997,44 +1008,44 @@ private fun ServicesTabContent(
             EstuaryTextInput(
                 value = osdNameDraft,
                 onValueChange = { osdNameDraft = it.take(13) },
-                label = "OSD název",
+                label = sc.cecOsdLabel,
                 colors = adminFieldColors(),
                 modifier = Modifier.weight(1f)
             )
             EstuaryActionButton(
-                text = "Uložit",
+                text = sc.save,
                 isPrimary = false,
                 onClick = { onUpdateCecSettings(cecSettings.copy(osdName = osdNameDraft)) }
             )
         }
         HorizontalDivider(color = EstuaryColors.BorderSubtle)
         SettingsToggleRow(
-            title = "Probudit TV při startu",
-            subtitle = "Po spuštění služby pošle signál k zapnutí TV a přepnutí HDMI vstupu",
+            title = sc.cecWakeOnStart,
+            subtitle = sc.cecWakeOnStartDesc,
             checked = cecSettings.wakeTvOnStart,
             onCheckedChange = { onUpdateCecSettings(cecSettings.copy(wakeTvOnStart = it)) }
         )
         SettingsToggleRow(
-            title = "Uspat TV při vypnutí RPi",
-            subtitle = "Při vypnutí nebo uspání systému pošle do TV příkaz standby",
+            title = sc.cecStandbyOnShutdown,
+            subtitle = sc.cecStandbyOnShutdownDesc,
             checked = cecSettings.turnOffTvOnShutdown,
             onCheckedChange = { onUpdateCecSettings(cecSettings.copy(turnOffTvOnShutdown = it)) }
         )
         SettingsToggleRow(
-            title = "Probouzet displej ovladačem",
-            subtitle = "Jakékoli tlačítko na TV ovladači (nebo zapnutí TV) probudí vypnutý HDMI výstup",
+            title = sc.cecWakeDisplayOnKey,
+            subtitle = sc.cecWakeDisplayOnKeyDesc,
             checked = cecSettings.wakeDisplayOnRemoteKey,
             onCheckedChange = { onUpdateCecSettings(cecSettings.copy(wakeDisplayOnRemoteKey = it)) }
         )
         SettingsToggleRow(
-            title = "Posílat hlasitost (Volume / Mute) do aplikace",
-            subtitle = "Vypnuto = hlasitost ovládá přímo TV nebo AV receiver",
+            title = sc.cecForwardVolume,
+            subtitle = sc.cecForwardVolumeDesc,
             checked = cecSettings.forwardVolumeKeys,
             onCheckedChange = { onUpdateCecSettings(cecSettings.copy(forwardVolumeKeys = it)) }
         )
         HorizontalDivider(color = EstuaryColors.BorderSubtle)
         Text(
-            text = "Chování při vypnutí TV",
+            text = sc.cecOnTvStandbyTitle,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = EstuaryColors.TextPrimary
@@ -1044,9 +1055,9 @@ private fun ServicesTabContent(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
-                "SCREEN_OFF" to "Vypnout obrazovku (úsporný režim)",
-                "SUSPEND" to "Uspat systém (Suspend)",
-                "NONE" to "Nedělat nic"
+                "SCREEN_OFF" to sc.cecActionScreenOff,
+                "SUSPEND" to sc.cecActionSuspend,
+                "NONE" to sc.cecActionNone
             ).forEach { entry ->
                 EstuaryFilterChip(
                     label = entry.second,
@@ -1057,7 +1068,7 @@ private fun ServicesTabContent(
         }
         HorizontalDivider(color = EstuaryColors.BorderSubtle)
         Text(
-            text = "Rychlý test HDMI-CEC",
+            text = sc.cecQuickTest,
             style = MaterialTheme.typography.bodySmall,
             color = EstuaryColors.TextSecondary
         )
@@ -1065,22 +1076,22 @@ private fun ServicesTabContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            EstuaryActionButton(text = "Probudit TV", isPrimary = true, onClick = onCecWakeTv)
-            EstuaryActionButton(text = "Přepnout HDMI na RPi", isPrimary = false, onClick = onCecActiveSource)
-            EstuaryActionButton(text = "Uspat TV", isPrimary = false, onClick = onCecStandbyTv)
+            EstuaryActionButton(text = sc.cecWakeTv, isPrimary = true, onClick = onCecWakeTv)
+            EstuaryActionButton(text = sc.cecSwitchHdmi, isPrimary = false, onClick = onCecActiveSource)
+            EstuaryActionButton(text = sc.cecStandbyTv, isPrimary = false, onClick = onCecStandbyTv)
         }
     }
 
-    SettingsCard(title = "Servisní služby") {
+    SettingsCard(title = sc.servicesCardTitle) {
         SettingsToggleRow(
-            title = "SSH vzdálený přístup",
-            subtitle = "Povolí přihlášení přes SSH pro servis a ladění (služba ssh / sshd)",
+            title = sc.sshTitle,
+            subtitle = sc.sshDesc,
             checked = health.sshEnabled,
             onCheckedChange = onToggleSsh
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Poznámka: Přepínání služeb, suspend a napájení vyžaduje sudoers profil (rpi/sudoers-embyplayer).",
+            text = sc.sudoersNote,
             style = MaterialTheme.typography.labelSmall,
             color = EstuaryColors.TextSecondary
         )
@@ -1102,9 +1113,10 @@ private fun SystemHealthTabContent(
     onExportBackup: (() -> Unit)? = null,
     onImportBackup: (() -> Unit)? = null
 ) {
-    SettingsCard(title = "Napájení a úsporný režim") {
+    val sc = LocalAppStrings.current.systemControls
+    SettingsCard(title = sc.powerCardTitle) {
         Text(
-            text = "Na Raspberry Pi se doporučuje úsporný režim s vypnutím HDMI výstupu — zařízení zůstane poslouchat na HDMI-CEC a probudí se okamžitě tlačítkem TV ovladače.",
+            text = sc.powerRpiHint,
             style = MaterialTheme.typography.bodySmall,
             color = EstuaryColors.TextSecondary
         )
@@ -1113,25 +1125,25 @@ private fun SystemHealthTabContent(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             EstuaryActionButton(
-                text = "Úsporný režim",
+                text = sc.sleepMode,
                 isPrimary = true,
                 onClick = { onEnterSleepMode(false) }
             )
             if (health.cecAvailable) {
                 EstuaryActionButton(
-                    text = "Úsporný režim + uspat TV",
+                    text = sc.sleepModeAndTv,
                     isPrimary = false,
                     onClick = { onEnterSleepMode(true) }
                 )
             }
             EstuaryActionButton(
-                text = "Probudit obrazovku",
+                text = sc.wakeScreen,
                 isPrimary = false,
                 onClick = onWakeDisplay
             )
             if (health.suspendSupported) {
                 EstuaryActionButton(
-                    text = "Uspat OS (Suspend)",
+                    text = sc.suspendOs,
                     isPrimary = false,
                     onClick = onSuspendDevice
                 )
@@ -1143,24 +1155,24 @@ private fun SystemHealthTabContent(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             EstuaryActionButton(
-                text = "Restartovat aplikaci",
+                text = sc.restartApp,
                 isPrimary = false,
                 onClick = onRestartApp
             )
             EstuaryActionButton(
-                text = "Restartovat zařízení",
+                text = sc.rebootDevice,
                 isPrimary = false,
                 onClick = onRequestReboot
             )
             EstuaryActionButton(
-                text = if (turnOffTvOnShutdown && health.cecAvailable) "Vypnout zařízení (+ TV)" else "Vypnout zařízení",
+                text = if (turnOffTvOnShutdown && health.cecAvailable) sc.shutdownDeviceAndTv else sc.shutdownDevice,
                 isPrimary = true,
                 onClick = onRequestShutdown
             )
         }
     }
 
-    SettingsCard(title = "Stav hardwaru a systému") {
+    SettingsCard(title = sc.hwCardTitle) {
         if (!health.throttlingWarning.isNullOrBlank()) {
             Box(
                 modifier = Modifier
@@ -1169,34 +1181,37 @@ private fun SystemHealthTabContent(
                     .padding(12.dp)
             ) {
                 Text(
-                    text = "Upozornění napájení/teploty: ${health.throttlingWarning}",
+                    text = sc.hwWarningPrefix(health.throttlingWarning),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = EstuaryColors.Warning
                 )
             }
         }
-        InfoRow("Zařízení", health.model.ifBlank { "Linux" })
-        InfoRow("Název hostitele", health.hostname.ifBlank { "—" })
-        InfoRow("IP adresy", health.ipAddresses.ifBlank { "—" })
-        InfoRow("Teplota CPU", health.cpuTempCelsius?.let { "${(it * 10).roundToInt() / 10.0} °C" } ?: "—")
+        InfoRow(sc.infoDevice, health.model.ifBlank { "Linux" })
+        InfoRow(sc.infoHostname, health.hostname.ifBlank { "—" })
+        InfoRow(sc.infoIp, health.ipAddresses.ifBlank { "—" })
+        InfoRow(sc.infoCpuTemp, health.cpuTempCelsius?.let { "${(it * 10).roundToInt() / 10.0} °C" } ?: "—")
         val memText = if (health.memoryTotalMb > 0L) "${health.memoryUsedMb} / ${health.memoryTotalMb} MB" else "—"
-        InfoRow("Paměť RAM", memText)
+        InfoRow(sc.infoRam, memText)
         val diskText = if (health.diskTotalGb > 0f) {
-            "${(health.diskFreeGb * 10).roundToInt() / 10.0} GB volných z ${(health.diskTotalGb * 10).roundToInt() / 10.0} GB"
+            sc.diskFreeOf(
+                ((health.diskFreeGb * 10).roundToInt() / 10.0).toString(),
+                ((health.diskTotalGb * 10).roundToInt() / 10.0).toString()
+            )
         } else "—"
-        InfoRow("Úložiště", diskText)
+        InfoRow(sc.infoStorage, diskText)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Časové pásmo", style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                Text(sc.timezoneLabel, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
                 Text(health.timezone.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium, color = EstuaryColors.TextPrimary)
             }
             EstuaryActionButton(
-                text = "Změnit",
+                text = sc.change,
                 isPrimary = false,
                 onClick = onEditTimezone
             )
@@ -1204,9 +1219,9 @@ private fun SystemHealthTabContent(
     }
 
     if (onExportBackup != null || onImportBackup != null) {
-        SettingsCard(title = "Záloha a obnova nastavení") {
+        SettingsCard(title = sc.backupCardTitle) {
             Text(
-                text = "Uloží a obnoví konfiguraci HDMI-CEC a nastavení přehrávání/spořiče do souboru ~/embyplayer-backup.json (a na připojené USB, pokud je zapisovatelné). Hesla a tokeny se nezálohují.",
+                text = sc.backupDesc,
                 style = MaterialTheme.typography.bodySmall,
                 color = EstuaryColors.TextSecondary
             )
@@ -1216,14 +1231,14 @@ private fun SystemHealthTabContent(
             ) {
                 if (onExportBackup != null) {
                     EstuaryActionButton(
-                        text = "Zálohovat nastavení",
+                        text = sc.backupBtn,
                         isPrimary = false,
                         onClick = onExportBackup
                     )
                 }
                 if (onImportBackup != null) {
                     EstuaryActionButton(
-                        text = "Obnovit ze zálohy",
+                        text = sc.restoreBtn,
                         isPrimary = false,
                         onClick = onImportBackup
                     )

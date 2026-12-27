@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.voice.VoiceSearchController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,7 +61,7 @@ class AndroidVoiceSearchController(
             } else {
                 Log.w(TAG, "RECORD_AUDIO permission denied")
                 if (isTvDevice) {
-                    finishError(token, "Pro hlasové zadávání povol přístup k mikrofonu.")
+                    finishError(token, AppStringsRegistry.current.platform.voiceMicPermissionRequired)
                 } else {
                     startIntentFallback(token)
                 }
@@ -80,7 +81,7 @@ class AndroidVoiceSearchController(
                     if (!spoken.isNullOrBlank()) {
                         finishResult(token, spoken)
                     } else {
-                        finishError(token, "Nepodařilo se rozpoznat řeč.")
+                        finishError(token, AppStringsRegistry.current.platform.voiceNotRecognized)
                     }
                 }
                 Activity.RESULT_CANCELED -> {
@@ -88,7 +89,7 @@ class AndroidVoiceSearchController(
                     finishError(token, "")
                 }
                 else -> {
-                    finishError(token, "Hlasové vyhledávání bylo přerušeno.")
+                    finishError(token, AppStringsRegistry.current.platform.voiceCancelled)
                 }
             }
         }
@@ -120,7 +121,7 @@ class AndroidVoiceSearchController(
                     startSpeechRecognizer(token)
                 } else {
                     Log.i(TAG, "Requesting RECORD_AUDIO permission for TV SpeechRecognizer")
-                    _statusMessage.value = "Povol přístup k mikrofonu…"
+                    _statusMessage.value = AppStringsRegistry.current.platform.voiceGrantMicPrompt
                     pendingPermissionToken = token
                     runCatching {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -155,18 +156,18 @@ class AndroidVoiceSearchController(
             return
         }
         speechRecognizer = recognizer
-        _statusMessage.value = "Poslouchám…"
+        _statusMessage.value = AppStringsRegistry.current.platform.voiceListening
 
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 if (token != activeToken) return
                 Log.i(TAG, "SpeechRecognizer ready for speech")
-                _statusMessage.value = "Mluv teď…"
+                _statusMessage.value = AppStringsRegistry.current.platform.voiceSpeakNow
             }
 
             override fun onBeginningOfSpeech() {
                 if (token != activeToken) return
-                _statusMessage.value = "Poslouchám…"
+                _statusMessage.value = AppStringsRegistry.current.platform.voiceListening
             }
 
             override fun onRmsChanged(rmsdB: Float) = Unit
@@ -175,7 +176,7 @@ class AndroidVoiceSearchController(
 
             override fun onEndOfSpeech() {
                 if (token != activeToken) return
-                _statusMessage.value = "Zpracovávám řeč…"
+                _statusMessage.value = AppStringsRegistry.current.platform.voiceProcessing
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -185,7 +186,7 @@ class AndroidVoiceSearchController(
                     ?.firstOrNull()
                     ?.trim()
                 if (!partial.isNullOrBlank()) {
-                    _statusMessage.value = "Rozpoznávám: „$partial“"
+                    _statusMessage.value = AppStringsRegistry.current.platform.voiceRecognizing(partial)
                 }
             }
 
@@ -200,7 +201,7 @@ class AndroidVoiceSearchController(
                 if (!spoken.isNullOrBlank()) {
                     finishResult(token, spoken)
                 } else {
-                    finishError(token, "Nepodařilo se rozpoznat řeč.")
+                    finishError(token, AppStringsRegistry.current.platform.voiceNotRecognized)
                 }
             }
 
@@ -233,7 +234,12 @@ class AndroidVoiceSearchController(
         runCatching {
             intentLauncher.launch(intent)
         }.onFailure { err ->
-            finishError(token, "Hlasové vyhledávání není dostupné: ${err.message ?: "Chyba"}")
+            finishError(
+                token,
+                AppStringsRegistry.current.platform.voiceUnavailable(
+                    err.message ?: AppStringsRegistry.current.common.unknownError
+                )
+            )
         }
     }
 
@@ -243,7 +249,7 @@ class AndroidVoiceSearchController(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, Locale.getDefault().toLanguageTag())
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Řekněte název filmu nebo seriálu...")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, AppStringsRegistry.current.platform.voicePromptMovieOrSeries)
             if (includePartialResults) {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             }
@@ -288,18 +294,21 @@ class AndroidVoiceSearchController(
         }
     }
 
-    private fun mapSpeechError(error: Int): String = when (error) {
-        SpeechRecognizer.ERROR_AUDIO -> "Chyba mikrofonu při nahrávání zvuku."
-        SpeechRecognizer.ERROR_CLIENT -> "Chyba klienta rozpoznávání řeči."
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Chybí oprávnění pro přístup k mikrofonu."
-        SpeechRecognizer.ERROR_NETWORK -> "Chyba sítě při rozpoznávání řeči."
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Vypršel časový limit sítě pro rozpoznávání řeči."
-        SpeechRecognizer.ERROR_NO_MATCH -> "Nepodařilo se rozpoznat žádný text."
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Rozpoznávání řeči je zaneprázdněné, zkus to znovu."
-        SpeechRecognizer.ERROR_SERVER -> "Služba rozpoznávání řeči vrátila chybu."
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Nebyl zachycen žádný hlas."
-        12 -> "Jazyk rozpoznávání řeči není podporován."
-        13 -> "Jazyk rozpoznávání řeči není k dispozici."
-        else -> "Hlasové vyhledávání selhalo (kód $error)."
+    private fun mapSpeechError(error: Int): String {
+        val p = AppStringsRegistry.current.platform
+        return when (error) {
+            SpeechRecognizer.ERROR_AUDIO -> p.voiceErrAudio
+            SpeechRecognizer.ERROR_CLIENT -> p.voiceErrClient
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> p.voiceErrPermissions
+            SpeechRecognizer.ERROR_NETWORK -> p.voiceErrNetwork
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> p.voiceErrNetworkTimeout
+            SpeechRecognizer.ERROR_NO_MATCH -> p.voiceErrNoMatch
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> p.voiceErrBusy
+            SpeechRecognizer.ERROR_SERVER -> p.voiceErrServer
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> p.voiceErrTimeout
+            12 -> p.voiceErrLangUnsupported
+            13 -> p.voiceErrLangUnavailable
+            else -> p.voiceErrGeneric(error)
+        }
     }
 }

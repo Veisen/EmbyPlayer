@@ -33,6 +33,7 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
 import cz.embyplayer.emby.ResolvedPlayback
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.model.AudioPassthroughSettings
 import cz.embyplayer.model.DetectedAudioCapabilities
 import cz.embyplayer.model.EmbyMediaStream
@@ -289,9 +290,9 @@ class AndroidExoPlayerController(
                             isBuffering = false,
                             isNetworkError = isNetworkFailure,
                             errorMessage = if (isNetworkFailure) {
-                                "Slabé nebo přerušené připojení (${error.errorCodeName}). Můžeš zkusit obnovit stream nebo snížit kvalitu."
+                                AppStringsRegistry.current.platform.exoNetworkError(error.errorCodeName)
                             } else {
-                                "Chyba přehrávače: ${error.errorCodeName} (${error.message ?: ""})"
+                                AppStringsRegistry.current.platform.exoPlayerError(error.errorCodeName, error.message ?: "")
                             }
                         )
                     }
@@ -372,11 +373,12 @@ class AndroidExoPlayerController(
             )
             .build()
 
+        val p = AppStringsRegistry.current.platform
         val passthroughText = when {
-            resolved.isPassthroughEligible -> "Passthrough aktivní (${resolved.audioCodec ?: "Bitstream"})"
+            resolved.isPassthroughEligible -> p.passthroughActive(resolved.audioCodec ?: "Bitstream")
             audioSettings.passthroughEnabled && resolved.playbackMethod == PlaybackMethod.TRANSCODE ->
-                "Transkódování na serveru (bez passthrough)"
-            else -> "PCM dekódování"
+                p.transcodeNoPassthrough
+            else -> p.pcmDecoding
         }
 
         val videoStream = resolved.mediaSource.mediaStreams.firstOrNull { it.type == "Video" }

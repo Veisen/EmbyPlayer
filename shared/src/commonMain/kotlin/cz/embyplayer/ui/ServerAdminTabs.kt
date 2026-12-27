@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyActivityLogEntry
 import cz.embyplayer.model.EmbyAdminUserSummary
 import cz.embyplayer.model.EmbyApiKeyInfo
@@ -53,12 +54,14 @@ internal fun UsersTabContent(
     onUpdatePassword: (EmbyAdminUserSummary, String, Boolean) -> Unit,
     onRequestDeleteUser: (EmbyAdminUserSummary) -> Unit
 ) {
+    val sa = LocalAppStrings.current.serverAdmin
+    val common = LocalAppStrings.current.common
     var showCreateDialog by remember { mutableStateOf(false) }
     var editPolicyUser by remember { mutableStateOf<EmbyAdminUserSummary?>(null) }
     var editPasswordUser by remember { mutableStateOf<EmbyAdminUserSummary?>(null) }
 
-    SettingsCard(title = "Správa uživatelů (${users.size})") {
-        EstuaryActionButton("Nový uživatel", isPrimary = true, onClick = { showCreateDialog = true })
+    SettingsCard(title = sa.usersMgmtTitle(users.size)) {
+        EstuaryActionButton(sa.newUser, isPrimary = true, onClick = { showCreateDialog = true })
     }
 
     users.forEach { user ->
@@ -69,43 +72,43 @@ internal fun UsersTabContent(
             ) {
                 if (user.isAdministrator) {
                     EstuaryBadge(
-                        text = "Správce",
+                        text = sa.adminBadge,
                         containerColor = EstuaryColors.Gold.copy(alpha = 0.25f),
                         contentColor = EstuaryColors.Gold
                     )
                 }
                 if (user.isDisabled) {
                     EstuaryBadge(
-                        text = "Zakázaný",
+                        text = sa.disabledBadge,
                         containerColor = EstuaryColors.Error.copy(alpha = 0.25f),
                         contentColor = EstuaryColors.Error
                     )
                 }
                 if (!user.hasPassword) {
                     EstuaryBadge(
-                        text = "Bez hesla",
+                        text = sa.noPasswordBadge,
                         containerColor = EstuaryColors.SurfaceElevated,
                         contentColor = EstuaryColors.TextSecondary
                     )
                 }
                 if (!user.enableRemoteAccess) {
                     EstuaryBadge(
-                        text = "Jen LAN",
+                        text = sa.lanOnlyBadge,
                         containerColor = EstuaryColors.SurfaceElevated,
                         contentColor = EstuaryColors.TextSecondary
                     )
                 }
             }
             user.lastActivityDate?.take(16)?.replace('T', ' ')?.let {
-                Text("Poslední aktivita: $it", style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
+                Text(sa.lastActivity(it), style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
             }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                EstuaryActionButton("Oprávnění", isPrimary = true, onClick = { editPolicyUser = user })
-                EstuaryActionButton("Heslo", isPrimary = false, onClick = { editPasswordUser = user })
-                EstuaryActionButton("Smazat", isPrimary = false, onClick = { onRequestDeleteUser(user) })
+                EstuaryActionButton(sa.permissions, isPrimary = true, onClick = { editPolicyUser = user })
+                EstuaryActionButton(sa.password, isPrimary = false, onClick = { editPasswordUser = user })
+                EstuaryActionButton(sa.delete, isPrimary = false, onClick = { onRequestDeleteUser(user) })
             }
         }
     }
@@ -116,18 +119,18 @@ internal fun UsersTabContent(
             onDismissRequest = { showCreateDialog = false },
             containerColor = EstuaryColors.Surface,
             titleContentColor = EstuaryColors.TextPrimary,
-            title = { Text("Vytvořit uživatele") },
+            title = { Text(sa.createUserTitle) },
             text = {
                 EstuaryTextInput(
                     value = name,
                     onValueChange = { name = it },
-                    label = "Uživatelské jméno",
+                    label = sa.usernameLabel,
                     colors = adminFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                EstuaryActionButton("Vytvořit", isPrimary = true, onClick = {
+                EstuaryActionButton(sa.create, isPrimary = true, onClick = {
                     if (name.isNotBlank()) {
                         onCreateUser(name)
                         showCreateDialog = false
@@ -135,7 +138,7 @@ internal fun UsersTabContent(
                 })
             },
             dismissButton = {
-                EstuaryActionButton("Zrušit", isPrimary = false, onClick = { showCreateDialog = false })
+                EstuaryActionButton(common.cancel, isPrimary = false, onClick = { showCreateDialog = false })
             }
         )
     }
@@ -162,7 +165,7 @@ internal fun UsersTabContent(
             onDismissRequest = { editPolicyUser = null },
             containerColor = EstuaryColors.Surface,
             titleContentColor = EstuaryColors.TextPrimary,
-            title = { Text("Oprávnění: ${user.name}") },
+            title = { Text(sa.permissionsTitle(user.name)) },
             text = {
                 val policyScrollState = rememberScrollState()
                 Column(
@@ -171,23 +174,23 @@ internal fun UsersTabContent(
                         .verticalScroll(policyScrollState),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    SettingsToggleRow("Správce (Administrator)", "Plný přístup k nastavení serveru", isAdmin) { isAdmin = it }
-                    SettingsToggleRow("Zakázat účet", "Zabrání přihlášení uživatele", isDisabled) { isDisabled = it }
-                    SettingsToggleRow("Skrýt na přihlašovací obrazovce", "Nebude v seznamu veřejných profilů", isHidden) { isHidden = it }
-                    SettingsToggleRow("Vzdálený přístup", "Povolí připojení mimo LAN", remoteAccess) { remoteAccess = it }
-                    SettingsToggleRow("Přehrávání médií", "Základní povolení přehrávání", mediaPlayback) { mediaPlayback = it }
-                    SettingsToggleRow("Transkódování videa", "Povolí přepočet videa na serveru", videoTranscode) { videoTranscode = it }
-                    SettingsToggleRow("Transkódování audia", "Povolí přepočet audia na serveru", audioTranscode) { audioTranscode = it }
-                    SettingsToggleRow("Remuxování", "Povolí změnu kontejneru bez překódování", remuxing) { remuxing = it }
-                    SettingsToggleRow("Stahování obsahu", "Offline stahování souborů", downloading) { downloading = it }
-                    SettingsToggleRow("Mazání obsahu", "Povolí mazat média z disku", deletion) { deletion = it }
+                    SettingsToggleRow(sa.permAdmin, sa.permAdminDesc, isAdmin) { isAdmin = it }
+                    SettingsToggleRow(sa.permDisable, sa.permDisableDesc, isDisabled) { isDisabled = it }
+                    SettingsToggleRow(sa.permHidden, sa.permHiddenDesc, isHidden) { isHidden = it }
+                    SettingsToggleRow(sa.permRemote, sa.permRemoteDesc, remoteAccess) { remoteAccess = it }
+                    SettingsToggleRow(sa.permPlayback, sa.permPlaybackDesc, mediaPlayback) { mediaPlayback = it }
+                    SettingsToggleRow(sa.permVideoTranscode, sa.permVideoTranscodeDesc, videoTranscode) { videoTranscode = it }
+                    SettingsToggleRow(sa.permAudioTranscode, sa.permAudioTranscodeDesc, audioTranscode) { audioTranscode = it }
+                    SettingsToggleRow(sa.permRemux, sa.permRemuxDesc, remuxing) { remuxing = it }
+                    SettingsToggleRow(sa.permDownload, sa.permDownloadDesc, downloading) { downloading = it }
+                    SettingsToggleRow(sa.permDelete, sa.permDeleteDesc, deletion) { deletion = it }
                     HorizontalDivider(color = EstuaryColors.BorderSubtle)
-                    SettingsToggleRow("Přístup ke všem knihovnám", "Vypni pro ruční výběr níže", allFolders) { allFolders = it }
+                    SettingsToggleRow(sa.permAllFolders, sa.permAllFoldersDesc, allFolders) { allFolders = it }
                     if (!allFolders) {
                         libraries.forEach { lib ->
                             val libId = lib.itemId ?: return@forEach
                             val checked = libId in enabledFolders
-                            SettingsToggleRow(lib.name, lib.collectionType ?: "knihovna", checked) { now ->
+                            SettingsToggleRow(lib.name, lib.collectionType ?: sa.folderFallback, checked) { now ->
                                 enabledFolders = if (now) enabledFolders + libId else enabledFolders - libId
                             }
                         }
@@ -196,28 +199,28 @@ internal fun UsersTabContent(
                     EstuaryTextInput(
                         value = bitrateMbps,
                         onValueChange = { bitrateMbps = it.filter(Char::isDigit) },
-                        label = "Limit vzdáleného bitrate (Mbps, 0 = bez limitu)",
+                        label = sa.remoteBitrateLimit,
                         colors = colors,
                         modifier = Modifier.fillMaxWidth()
                     )
                     EstuaryTextInput(
                         value = maxSessions,
                         onValueChange = { maxSessions = it.filter(Char::isDigit) },
-                        label = "Max aktivních relací (0 = neomezeno)",
+                        label = sa.maxActiveSessions,
                         colors = colors,
                         modifier = Modifier.fillMaxWidth()
                     )
                     EstuaryTextInput(
                         value = maxRating,
                         onValueChange = { maxRating = it.filter(Char::isDigit) },
-                        label = "Max rodičovské hodnocení (prázdné = bez limitu)",
+                        label = sa.maxParentalRating,
                         colors = colors,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
-                EstuaryActionButton("Uložit", isPrimary = true, onClick = {
+                EstuaryActionButton(sa.save, isPrimary = true, onClick = {
                     val bps = (bitrateMbps.toLongOrNull() ?: 0L) * 1_000_000L
                     val maxSess = maxSessions.toIntOrNull() ?: 0
                     val ratingEl = maxRating.toIntOrNull()?.let { JsonPrimitive(it) } ?: JsonNull
@@ -243,7 +246,7 @@ internal fun UsersTabContent(
                 })
             },
             dismissButton = {
-                EstuaryActionButton("Zrušit", isPrimary = false, onClick = { editPolicyUser = null })
+                EstuaryActionButton(common.cancel, isPrimary = false, onClick = { editPolicyUser = null })
             }
         )
     }
@@ -254,31 +257,31 @@ internal fun UsersTabContent(
             onDismissRequest = { editPasswordUser = null },
             containerColor = EstuaryColors.Surface,
             titleContentColor = EstuaryColors.TextPrimary,
-            title = { Text("Heslo: ${user.name}") },
+            title = { Text(sa.passwordTitle(user.name)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     EstuaryTextInput(
                         value = newPw,
                         onValueChange = { newPw = it },
-                        label = "Nové heslo",
+                        label = sa.newPasswordLabel,
                         isPassword = true,
                         colors = adminFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    EstuaryActionButton("Vymazat heslo (prázdné)", isPrimary = false, onClick = {
+                    EstuaryActionButton(sa.clearPassword, isPrimary = false, onClick = {
                         onUpdatePassword(user, "", true)
                         editPasswordUser = null
                     })
                 }
             },
             confirmButton = {
-                EstuaryActionButton("Nastavit heslo", isPrimary = true, onClick = {
+                EstuaryActionButton(sa.setPassword, isPrimary = true, onClick = {
                     onUpdatePassword(user, newPw, false)
                     editPasswordUser = null
                 })
             },
             dismissButton = {
-                EstuaryActionButton("Zrušit", isPrimary = false, onClick = { editPasswordUser = null })
+                EstuaryActionButton(common.cancel, isPrimary = false, onClick = { editPasswordUser = null })
             }
         )
     }
@@ -292,9 +295,10 @@ internal fun ConfigTabContent(
     onSaveEncoding: (JsonObject) -> Unit,
     onSaveNetwork: (JsonObject) -> Unit
 ) {
+    val sa = LocalAppStrings.current.serverAdmin
     if (bundle == null) {
-        SettingsCard(title = "Konfigurace serveru") {
-            Text("Konfigurace nebyla načtena.", style = MaterialTheme.typography.bodyMedium, color = EstuaryColors.TextSecondary)
+        SettingsCard(title = sa.configTitle) {
+            Text(sa.configNotLoaded, style = MaterialTheme.typography.bodyMedium, color = EstuaryColors.TextSecondary)
         }
         return
     }
@@ -313,17 +317,17 @@ internal fun ConfigTabContent(
         var minResumeSec by remember(raw) { mutableStateOf(raw.intVal("MinResumeDurationSeconds", 300).toString()) }
         var enableMetrics by remember(raw) { mutableStateOf(raw.boolVal("EnableMetrics", false)) }
 
-        SettingsCard(title = "Základní nastavení serveru") {
-            EstuaryTextInput(serverName, { serverName = it }, label = "Název serveru", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(uiCulture, { uiCulture = it }, label = "Jazyk UI (např. cs, en-US)", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(metaLang, { metaLang = it }, label = "Jazyk metadat (např. cs, en)", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(metaCountry, { metaCountry = it }, label = "Země metadat (např. CZ, US)", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(cachePath, { cachePath = it }, label = "Cesta ke cache (prázdné = výchozí)", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(minResumePct, { minResumePct = it.filter(Char::isDigit) }, label = "Min % pro rozkoukané", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(maxResumePct, { maxResumePct = it.filter(Char::isDigit) }, label = "Max % (nad touto hranicí označeno jako zhlédnuté)", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(minResumeSec, { minResumeSec = it.filter(Char::isDigit) }, label = "Minimální délka videa pro resume (s)", colors = colors, modifier = Modifier.fillMaxWidth())
-            SettingsToggleRow("Sdílet diagnostická data (Metrics)", "Volitelná telemetrie serveru", enableMetrics) { enableMetrics = it }
-            EstuaryActionButton("Uložit základní nastavení", isPrimary = true, onClick = {
+        SettingsCard(title = sa.mainSettingsTitle) {
+            EstuaryTextInput(serverName, { serverName = it }, label = sa.serverName, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(uiCulture, { uiCulture = it }, label = sa.uiCultureLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(metaLang, { metaLang = it }, label = sa.metaLangLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(metaCountry, { metaCountry = it }, label = sa.metaCountryLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(cachePath, { cachePath = it }, label = sa.cachePathLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(minResumePct, { minResumePct = it.filter(Char::isDigit) }, label = sa.minResumePctLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(maxResumePct, { maxResumePct = it.filter(Char::isDigit) }, label = sa.maxResumePctLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(minResumeSec, { minResumeSec = it.filter(Char::isDigit) }, label = sa.minResumeSecLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            SettingsToggleRow(sa.metricsTitle, sa.metricsDesc, enableMetrics) { enableMetrics = it }
+            EstuaryActionButton(sa.saveMainSettings, isPrimary = true, onClick = {
                 val updated = raw.withUpdatedFields(
                     "ServerName" to JsonPrimitive(serverName.trim()),
                     "UICulture" to JsonPrimitive(uiCulture.trim()),
@@ -351,22 +355,22 @@ internal fun ConfigTabContent(
         var crf by remember(raw) { mutableStateOf(raw.intVal("H264Crf", 23).toString()) }
         var preset by remember(raw) { mutableStateOf(raw.stringVal("H264Preset")) }
 
-        SettingsCard(title = "Transkódování a HW akcelerace") {
-            EstuaryTextInput(tempPath, { tempPath = it }, label = "Dočasná cesta transkódování", colors = colors, modifier = Modifier.fillMaxWidth())
-            Text("Režim HW akcelerace", style = MaterialTheme.typography.labelLarge, color = EstuaryColors.TextSecondary)
-            val hwOptions = listOf(0 to "Vypnuto", 1 to "Auto", 2 to "Pokročilé")
+        SettingsCard(title = sa.transcodingTitle) {
+            EstuaryTextInput(tempPath, { tempPath = it }, label = sa.tempTranscodePathLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            Text(sa.hwAccelModeLabel, style = MaterialTheme.typography.labelLarge, color = EstuaryColors.TextSecondary)
+            val hwOptions = listOf(0 to sa.hwOff, 1 to sa.hwAuto, 2 to sa.hwAdvanced)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 hwOptions.forEach { (code, label) ->
                     EstuaryActionButton(label, isPrimary = hwMode == code, onClick = { hwMode = code })
                 }
             }
-            SettingsToggleRow("Povolit HW enkódování", "Použije GPU/QuickSync/NVENC při přepočtu", enableHwEnc) { enableHwEnc = it }
-            SettingsToggleRow("Throttling transkódování", "Pozastaví přepočet, když je buffer dostatečný", enableThrottling) { enableThrottling = it }
-            SettingsToggleRow("Extrakce titulků za běhu", "Umožní rychlejší spuštění bez burn-in", enableSubExtract) { enableSubExtract = it }
-            SettingsToggleRow("Povolit HEVC enkódování", "Menší datový tok na moderních klientech", allowHevc) { allowHevc = it }
-            EstuaryTextInput(crf, { crf = it.filter(Char::isDigit) }, label = "H.264 CRF (nižší = vyšší kvalita)", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(preset, { preset = it }, label = "H.264 Preset (např. superfast, veryfast, auto)", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryActionButton("Uložit transkódování", isPrimary = true, onClick = {
+            SettingsToggleRow(sa.enableHwEnc, sa.enableHwEncDesc, enableHwEnc) { enableHwEnc = it }
+            SettingsToggleRow(sa.throttlingTitle, sa.throttlingDesc, enableThrottling) { enableThrottling = it }
+            SettingsToggleRow(sa.subExtractTitle, sa.subExtractDesc, enableSubExtract) { enableSubExtract = it }
+            SettingsToggleRow(sa.allowHevcTitle, sa.allowHevcDesc, allowHevc) { allowHevc = it }
+            EstuaryTextInput(crf, { crf = it.filter(Char::isDigit) }, label = sa.h264CrfLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(preset, { preset = it }, label = sa.h264PresetLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryActionButton(sa.saveTranscoding, isPrimary = true, onClick = {
                 val updated = raw.withUpdatedFields(
                     "TranscodingTempPath" to JsonPrimitive(tempPath.trim()),
                     "HardwareAccelerationMode" to JsonPrimitive(hwMode),
@@ -393,16 +397,16 @@ internal fun ConfigTabContent(
         var enableUpnp by remember(raw) { mutableStateOf(raw.boolVal("EnableUPnP", false)) }
         var bitrateMbps by remember(raw) { mutableStateOf((raw.longVal("RemoteClientBitrateLimit", 0L) / 1_000_000L).toString()) }
 
-        SettingsCard(title = "Síť a vzdálený přístup") {
-            SettingsToggleRow("Povolit vzdálený přístup", "Připojení k Emby z internetu", enableRemote) { enableRemote = it }
-            SettingsToggleRow("Vyžadovat HTTPS", "Všechna připojení přes šifrované HTTPS", requireHttps) { requireHttps = it }
-            SettingsToggleRow("Automatické mapování portů (UPnP)", "Vyžaduje podporu na routeru", enableUpnp) { enableUpnp = it }
-            EstuaryTextInput(httpPort, { httpPort = it.filter(Char::isDigit) }, label = "Lokální HTTP port", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(httpsPort, { httpsPort = it.filter(Char::isDigit) }, label = "Lokální HTTPS port", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(publicPort, { publicPort = it.filter(Char::isDigit) }, label = "Veřejný HTTP port", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(publicHttpsPort, { publicHttpsPort = it.filter(Char::isDigit) }, label = "Veřejný HTTPS port", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryTextInput(bitrateMbps, { bitrateMbps = it.filter(Char::isDigit) }, label = "Limit bitrate vzdálených klientů (Mbps, 0 = bez limitu)", colors = colors, modifier = Modifier.fillMaxWidth())
-            EstuaryActionButton("Uložit síťové nastavení", isPrimary = true, onClick = {
+        SettingsCard(title = sa.networkTitle) {
+            SettingsToggleRow(sa.enableRemoteTitle, sa.enableRemoteDesc, enableRemote) { enableRemote = it }
+            SettingsToggleRow(sa.requireHttpsTitle, sa.requireHttpsDesc, requireHttps) { requireHttps = it }
+            SettingsToggleRow(sa.upnpTitle, sa.upnpDesc, enableUpnp) { enableUpnp = it }
+            EstuaryTextInput(httpPort, { httpPort = it.filter(Char::isDigit) }, label = sa.localHttpPort, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(httpsPort, { httpsPort = it.filter(Char::isDigit) }, label = sa.localHttpsPort, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(publicPort, { publicPort = it.filter(Char::isDigit) }, label = sa.publicHttpPort, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(publicHttpsPort, { publicHttpsPort = it.filter(Char::isDigit) }, label = sa.publicHttpsPort, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryTextInput(bitrateMbps, { bitrateMbps = it.filter(Char::isDigit) }, label = sa.remoteClientBitrateLabel, colors = colors, modifier = Modifier.fillMaxWidth())
+            EstuaryActionButton(sa.saveNetwork, isPrimary = true, onClick = {
                 val updated = raw.withUpdatedFields(
                     "EnableRemoteAccess" to JsonPrimitive(enableRemote),
                     "RequireHttps" to JsonPrimitive(requireHttps),
@@ -429,14 +433,15 @@ internal fun LogsTabContent(
     onOpenLog: (String) -> Unit,
     onCloseLog: () -> Unit
 ) {
+    val sa = LocalAppStrings.current.serverAdmin
     if (selectedLogName != null) {
-        SettingsCard(title = "Log: $selectedLogName") {
-            EstuaryActionButton("Zavřít log", isPrimary = false, onClick = onCloseLog)
+        SettingsCard(title = sa.logTitlePrefix(selectedLogName)) {
+            EstuaryActionButton(sa.closeLog, isPrimary = false, onClick = onCloseLog)
             if (isLoadingLogContent) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = EstuaryColors.AccentBright)
             } else {
                 Text(
-                    text = selectedLogContent.orEmpty().ifBlank { "(Prázdný soubor)" },
+                    text = selectedLogContent.orEmpty().ifBlank { sa.emptyFile },
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     color = EstuaryColors.TextPrimary,
                     modifier = Modifier
@@ -449,9 +454,9 @@ internal fun LogsTabContent(
         return
     }
 
-    SettingsCard(title = "Log soubory") {
+    SettingsCard(title = sa.logFilesTitle) {
         if (logFiles.isEmpty()) {
-            Text("Žádné logy.", style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
+            Text(sa.noLogs, style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
         } else {
             logFiles.forEachIndexed { idx, file ->
                 Row(
@@ -464,7 +469,7 @@ internal fun LogsTabContent(
                         val kb = (file.size / 1024L).coerceAtLeast(1L)
                         Text("${kb} KB • ${file.dateModified?.take(16)?.replace('T', ' ').orEmpty()}", style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
                     }
-                    EstuaryActionButton("Zobrazit", isPrimary = false, onClick = { onOpenLog(file.name) })
+                    EstuaryActionButton(sa.view, isPrimary = false, onClick = { onOpenLog(file.name) })
                 }
                 if (idx < logFiles.lastIndex) {
                     HorizontalDivider(color = EstuaryColors.BorderSubtle)
@@ -473,9 +478,9 @@ internal fun LogsTabContent(
         }
     }
 
-    SettingsCard(title = "Poslední aktivita (${activityLog.size})") {
+    SettingsCard(title = sa.recentActivityTitle(activityLog.size)) {
         if (activityLog.isEmpty()) {
-            Text("Žádné události.", style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
+            Text(sa.noEvents, style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
         } else {
             activityLog.forEachIndexed { idx, entry ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -508,10 +513,12 @@ internal fun PluginsAndKeysTabContent(
     onCreateApiKey: (String) -> Unit,
     onRequestRevokeApiKey: (EmbyApiKeyInfo) -> Unit
 ) {
+    val sa = LocalAppStrings.current.serverAdmin
+    val common = LocalAppStrings.current.common
     var showCreateKey by remember { mutableStateOf(false) }
 
-    SettingsCard(title = "API klíče (${apiKeys.size})") {
-        EstuaryActionButton("Vytvořit API klíč", isPrimary = true, onClick = { showCreateKey = true })
+    SettingsCard(title = sa.apiKeysTitle(apiKeys.size)) {
+        EstuaryActionButton(sa.createApiKey, isPrimary = true, onClick = { showCreateKey = true })
         apiKeys.forEachIndexed { idx, key ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -519,14 +526,14 @@ internal fun PluginsAndKeysTabContent(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text(key.appName.ifBlank { "Aplikace" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = EstuaryColors.TextPrimary)
+                    Text(key.appName.ifBlank { sa.appFallback }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = EstuaryColors.TextPrimary)
                     Text(
                         text = key.accessToken.take(10) + "…" + key.accessToken.takeLast(4),
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = EstuaryColors.TextSecondary
                     )
                 }
-                EstuaryActionButton("Zrušit", isPrimary = false, onClick = { onRequestRevokeApiKey(key) })
+                EstuaryActionButton(sa.revoke, isPrimary = false, onClick = { onRequestRevokeApiKey(key) })
             }
             if (idx < apiKeys.lastIndex) {
                 HorizontalDivider(color = EstuaryColors.BorderSubtle)
@@ -534,9 +541,9 @@ internal fun PluginsAndKeysTabContent(
         }
     }
 
-    SettingsCard(title = "Nainstalované pluginy (${plugins.size})") {
+    SettingsCard(title = sa.pluginsTitle(plugins.size)) {
         if (plugins.isEmpty()) {
-            Text("Žádné pluginy.", style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
+            Text(sa.noPlugins, style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
         } else {
             plugins.forEachIndexed { idx, plugin ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -558,18 +565,18 @@ internal fun PluginsAndKeysTabContent(
             onDismissRequest = { showCreateKey = false },
             containerColor = EstuaryColors.Surface,
             titleContentColor = EstuaryColors.TextPrimary,
-            title = { Text("Vytvořit API klíč") },
+            title = { Text(sa.createApiKey) },
             text = {
                 EstuaryTextInput(
                     value = appName,
                     onValueChange = { appName = it },
-                    label = "Název aplikace / integrace",
+                    label = sa.appNameLabel,
                     colors = adminFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                EstuaryActionButton("Vytvořit", isPrimary = true, onClick = {
+                EstuaryActionButton(sa.create, isPrimary = true, onClick = {
                     if (appName.isNotBlank()) {
                         onCreateApiKey(appName)
                         showCreateKey = false
@@ -577,7 +584,7 @@ internal fun PluginsAndKeysTabContent(
                 })
             },
             dismissButton = {
-                EstuaryActionButton("Zrušit", isPrimary = false, onClick = { showCreateKey = false })
+                EstuaryActionButton(common.cancel, isPrimary = false, onClick = { showCreateKey = false })
             }
         )
     }

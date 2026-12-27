@@ -38,6 +38,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyScheduledTask
 import cz.embyplayer.model.EmbySessionInfo
 import cz.embyplayer.model.EmbySystemInfo
@@ -72,6 +73,8 @@ fun ServerAdminScreen(
     onBack: () -> Unit,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
+    val sa = LocalAppStrings.current.serverAdmin
+    val common = LocalAppStrings.current.common
     val firstFocusRequester = remember { FocusRequester() }
     var confirmSpec by remember { mutableStateOf<ConfirmDialogSpec?>(null) }
 
@@ -99,7 +102,7 @@ fun ServerAdminScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Správa Emby serveru",
+                    text = sa.title,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = EstuaryColors.TextPrimary
@@ -114,12 +117,12 @@ fun ServerAdminScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 EstuaryActionButton(
-                    text = "Obnovit",
+                    text = common.refresh,
                     isPrimary = false,
                     onClick = { controller.refreshCurrentTab() }
                 )
                 EstuaryActionButton(
-                    text = "Zpět",
+                    text = common.back,
                     isPrimary = false,
                     onClick = onBack
                 )
@@ -146,8 +149,18 @@ fun ServerAdminScreen(
                         .clickable { controller.selectTab(tab) }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
+                    val tabLabel = when (tab) {
+                        ServerAdminTab.OVERVIEW -> sa.tabOverview
+                        ServerAdminTab.SESSIONS -> sa.tabSessions
+                        ServerAdminTab.LIBRARIES -> sa.tabLibraries
+                        ServerAdminTab.TASKS -> sa.tabTasks
+                        ServerAdminTab.USERS -> sa.tabUsers
+                        ServerAdminTab.CONFIG -> sa.tabConfig
+                        ServerAdminTab.LOGS -> sa.tabLogs
+                        ServerAdminTab.PLUGINS_KEYS -> sa.tabPluginsKeys
+                    }
                     Text(
-                        text = tab.label,
+                        text = tabLabel,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) Color.White else EstuaryColors.TextSecondary
@@ -202,26 +215,26 @@ fun ServerAdminScreen(
                 onScanAll = { controller.triggerLibraryScanAll() },
                 onRequestRestart = {
                     confirmSpec = ConfirmDialogSpec(
-                        title = "Restartovat Emby server?",
-                        message = "Probíhající přehrávání se krátce přeruší a server se znovu spustí.",
-                        confirmLabel = "Restartovat",
+                        title = sa.restartServerTitle,
+                        message = sa.restartServerMsg,
+                        confirmLabel = sa.restart,
                         onConfirm = { controller.triggerRestartServer() }
                     )
                 },
                 onRequestShutdown = {
                     confirmSpec = ConfirmDialogSpec(
-                        title = "Vypnout Emby server?",
-                        message = "Server se úplně vypne a bude nutné jej spustit ručně na hostiteli.",
-                        confirmLabel = "Vypnout",
+                        title = sa.shutdownServerTitle,
+                        message = sa.shutdownServerMsg,
+                        confirmLabel = sa.shutdown,
                         onConfirm = { controller.triggerShutdownServer() }
                     )
                 }
             )
             ServerAdminTab.SESSIONS -> SessionsTabContent(
                 sessions = state.activeSessions,
-                onPause = { s -> controller.controlSession(s.id, "Pause", "Pauza") },
-                onUnpause = { s -> controller.controlSession(s.id, "Unpause", "Pokračovat") },
-                onStop = { s -> controller.controlSession(s.id, "Stop", "Zastavit") },
+                onPause = { s -> controller.controlSession(s.id, "Pause", sa.pause) },
+                onUnpause = { s -> controller.controlSession(s.id, "Unpause", sa.resume) },
+                onStop = { s -> controller.controlSession(s.id, "Stop", sa.stop) },
                 onSendMessage = { s, header, text -> controller.sendMessageToSession(s.id, header, text) }
             )
             ServerAdminTab.LIBRARIES -> LibrariesTabContent(
@@ -231,18 +244,18 @@ fun ServerAdminScreen(
                 onAddLibrary = { name, type, path -> controller.addLibrary(name, type, path) },
                 onRequestRemoveLibrary = { name ->
                     confirmSpec = ConfirmDialogSpec(
-                        title = "Odebrat knihovnu „$name“?",
-                        message = "Soubory na disku zůstanou, odebere se jen záznam knihovny z Emby.",
-                        confirmLabel = "Odebrat",
+                        title = sa.removeLibTitle(name),
+                        message = sa.removeLibMsg,
+                        confirmLabel = sa.remove,
                         onConfirm = { controller.removeLibrary(name) }
                     )
                 },
                 onAddPath = { libName, path -> controller.addPathToLibrary(libName, path) },
                 onRequestRemovePath = { libName, path ->
                     confirmSpec = ConfirmDialogSpec(
-                        title = "Odebrat složku z „$libName“?",
-                        message = "Cesta: $path",
-                        confirmLabel = "Odebrat",
+                        title = sa.removePathTitle(libName),
+                        message = sa.pathLabel(path),
+                        confirmLabel = sa.remove,
                         onConfirm = { controller.removePathFromLibrary(libName, path) }
                     )
                 }
@@ -260,9 +273,9 @@ fun ServerAdminScreen(
                 onUpdatePassword = { u, pw, reset -> controller.updateUserPassword(u.id, u.name, pw, reset) },
                 onRequestDeleteUser = { u ->
                     confirmSpec = ConfirmDialogSpec(
-                        title = "Smazat uživatele „${u.name}“?",
-                        message = "Tato akce odstraní účet i jeho historii sledování.",
-                        confirmLabel = "Smazat",
+                        title = sa.deleteUserTitle(u.name),
+                        message = sa.deleteUserMsg,
+                        confirmLabel = sa.delete,
                         onConfirm = { controller.deleteUser(u.id, u.name) }
                     )
                 }
@@ -288,9 +301,9 @@ fun ServerAdminScreen(
                 onCreateApiKey = { appName -> controller.createApiKey(appName) },
                 onRequestRevokeApiKey = { key ->
                     confirmSpec = ConfirmDialogSpec(
-                        title = "Zrušit API klíč „${key.appName}“?",
-                        message = "Aplikace používající tento klíč se přestanou připojovat.",
-                        confirmLabel = "Zrušit",
+                        title = sa.revokeKeyTitle(key.appName),
+                        message = sa.revokeKeyMsg,
+                        confirmLabel = sa.revoke,
                         onConfirm = { controller.revokeApiKey(key.accessToken, key.appName) }
                     )
                 }
@@ -320,7 +333,7 @@ fun ServerAdminScreen(
             },
             dismissButton = {
                 EstuaryActionButton(
-                    text = "Zrušit",
+                    text = common.cancel,
                     isPrimary = false,
                     onClick = { confirmSpec = null }
                 )
@@ -340,63 +353,64 @@ private fun OverviewTabContent(
     onRequestRestart: () -> Unit,
     onRequestShutdown: () -> Unit
 ) {
+    val sa = LocalAppStrings.current.serverAdmin
     val playingCount = activeSessions.count { it.nowPlayingItem != null }
     val runningTasks = scheduledTasks.count { it.state.equals("Running", ignoreCase = true) }
 
-    SettingsCard(title = "Rychlé akce serveru") {
+    SettingsCard(title = sa.quickActionsTitle) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            EstuaryActionButton(text = "Skenovat všechny knihovny", isPrimary = true, onClick = onScanAll)
-            EstuaryActionButton(text = "Restartovat server", isPrimary = false, onClick = onRequestRestart)
-            EstuaryActionButton(text = "Vypnout server", isPrimary = false, onClick = onRequestShutdown)
+            EstuaryActionButton(text = sa.scanAllLibraries, isPrimary = true, onClick = onScanAll)
+            EstuaryActionButton(text = sa.restartServer, isPrimary = false, onClick = onRequestRestart)
+            EstuaryActionButton(text = sa.shutdownServer, isPrimary = false, onClick = onRequestShutdown)
         }
         if (systemInfo?.hasPendingRestart == true) {
             Text(
-                text = "Server má čekající restart pro dokončení změn.",
+                text = sa.pendingRestart,
                 style = MaterialTheme.typography.bodySmall,
                 color = EstuaryColors.Gold
             )
         }
         if (systemInfo?.hasUpdateAvailable == true) {
             Text(
-                text = "Je dostupná nová aktualizace Emby Serveru.",
+                text = sa.updateAvailable,
                 style = MaterialTheme.typography.bodySmall,
                 color = EstuaryColors.AccentBright
             )
         }
     }
 
-    SettingsCard(title = "Souhrn") {
+    SettingsCard(title = sa.summaryTitle) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            AdminStatChip("Aktivní relace", "${activeSessions.size} (přehrává: $playingCount)")
-            AdminStatChip("Knihovny", virtualFolders.size.toString())
-            AdminStatChip("Běžící úlohy", "$runningTasks / ${scheduledTasks.size}")
+            AdminStatChip(sa.activeSessionsStat, sa.activeSessionsValue(activeSessions.size, playingCount))
+            AdminStatChip(sa.librariesStat, virtualFolders.size.toString())
+            AdminStatChip(sa.runningTasksStat, "$runningTasks / ${scheduledTasks.size}")
         }
     }
 
     if (systemInfo != null) {
-        SettingsCard(title = "Informace o systému a cestách") {
-            AdminInfoRow("Název serveru", systemInfo.serverName)
-            AdminInfoRow("Verze", systemInfo.version)
-            AdminInfoRow("Operační systém", "${systemInfo.operatingSystemDisplayName.ifBlank { systemInfo.operatingSystem }} (${systemInfo.systemArchitecture})")
-            AdminInfoRow("LAN adresa", "${systemInfo.localAddress} (HTTP ${systemInfo.httpServerPortNumber})")
+        SettingsCard(title = sa.sysInfoTitle) {
+            AdminInfoRow(sa.serverName, systemInfo.serverName)
+            AdminInfoRow(sa.version, systemInfo.version)
+            AdminInfoRow(sa.os, "${systemInfo.operatingSystemDisplayName.ifBlank { systemInfo.operatingSystem }} (${systemInfo.systemArchitecture})")
+            AdminInfoRow(sa.lanAddress, "${systemInfo.localAddress} (HTTP ${systemInfo.httpServerPortNumber})")
             if (systemInfo.wanAddress.isNotBlank()) {
-                AdminInfoRow("WAN adresa", systemInfo.wanAddress)
+                AdminInfoRow(sa.wanAddress, systemInfo.wanAddress)
             }
             if (systemInfo.supportsHttps) {
-                AdminInfoRow("HTTPS port", systemInfo.httpsPortNumber.toString())
+                AdminInfoRow(sa.httpsPort, systemInfo.httpsPortNumber.toString())
             }
             HorizontalDivider(color = EstuaryColors.BorderSubtle)
-            AdminInfoRow("Program Data", systemInfo.programDataPath)
-            AdminInfoRow("Cache", systemInfo.cachePath)
-            AdminInfoRow("Transkódování (temp)", systemInfo.transcodingTempPath)
-            AdminInfoRow("Logy", systemInfo.logPath)
-            AdminInfoRow("Metadata", systemInfo.internalMetadataPath)
+            AdminInfoRow(sa.programData, systemInfo.programDataPath)
+            AdminInfoRow(sa.cache, systemInfo.cachePath)
+            AdminInfoRow(sa.transcodingTemp, systemInfo.transcodingTempPath)
+            AdminInfoRow(sa.logs, systemInfo.logPath)
+            AdminInfoRow(sa.metadata, systemInfo.internalMetadataPath)
         }
     }
 }
@@ -445,11 +459,13 @@ private fun SessionsTabContent(
     onStop: (EmbySessionInfo) -> Unit,
     onSendMessage: (EmbySessionInfo, String, String) -> Unit
 ) {
+    val sa = LocalAppStrings.current.serverAdmin
+    val common = LocalAppStrings.current.common
     var messageTarget by remember { mutableStateOf<EmbySessionInfo?>(null) }
 
     if (sessions.isEmpty()) {
-        SettingsCard(title = "Aktivní relace") {
-            Text("Žádné aktivní relace.", style = MaterialTheme.typography.bodyMedium, color = EstuaryColors.TextSecondary)
+        SettingsCard(title = sa.activeSessionsTitle) {
+            Text(sa.noActiveSessions, style = MaterialTheme.typography.bodyMedium, color = EstuaryColors.TextSecondary)
         }
         return
     }
@@ -459,12 +475,12 @@ private fun SessionsTabContent(
         val isPaused = s.playState?.isPaused == true
         val transcode = s.transcodingInfo
         val methodLabel = when {
-            transcode != null -> "Transkódování"
+            transcode != null -> sa.transcoding
             item != null -> s.playState?.playMethod ?: "Direct Play"
-            else -> "Nečinný"
+            else -> sa.idle
         }
 
-        SettingsCard(title = "${s.userName ?: "Uživatel"} • ${s.deviceName.ifBlank { s.client }}") {
+        SettingsCard(title = "${s.userName ?: sa.userFallback} • ${s.deviceName.ifBlank { s.client }}") {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -488,7 +504,7 @@ private fun SessionsTabContent(
                     item.name
                 }
                 Text(
-                    text = (if (isPaused) "Pozastaveno: " else "Přehrává: ") + subtitle,
+                    text = (if (isPaused) sa.pausedPrefix else sa.playingPrefix) + subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = EstuaryColors.TextPrimary
@@ -529,42 +545,42 @@ private fun SessionsTabContent(
             ) {
                 if (item != null && s.supportsRemoteControl) {
                     if (isPaused) {
-                        EstuaryActionButton("Pokračovat", isPrimary = true, onClick = { onUnpause(s) })
+                        EstuaryActionButton(sa.resume, isPrimary = true, onClick = { onUnpause(s) })
                     } else {
-                        EstuaryActionButton("Pauza", isPrimary = false, onClick = { onPause(s) })
+                        EstuaryActionButton(sa.pause, isPrimary = false, onClick = { onPause(s) })
                     }
-                    EstuaryActionButton("Zastavit", isPrimary = false, onClick = { onStop(s) })
+                    EstuaryActionButton(sa.stop, isPrimary = false, onClick = { onStop(s) })
                 }
                 if (s.supportsRemoteControl) {
-                    EstuaryActionButton("Poslat zprávu", isPrimary = false, onClick = { messageTarget = s })
+                    EstuaryActionButton(sa.sendMessage, isPrimary = false, onClick = { messageTarget = s })
                 }
             }
         }
     }
 
     messageTarget?.let { target ->
-        var header by remember { mutableStateOf("Zpráva od správce") }
+        var header by remember { mutableStateOf(sa.defaultMsgHeader) }
         var body by remember { mutableStateOf("") }
         val colors = adminFieldColors()
         AlertDialog(
             onDismissRequest = { messageTarget = null },
             containerColor = EstuaryColors.Surface,
             titleContentColor = EstuaryColors.TextPrimary,
-            title = { Text("Zpráva pro ${target.deviceName.ifBlank { target.client }}") },
+            title = { Text(sa.msgForDevice(target.deviceName.ifBlank { target.client })) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     EstuaryTextInput(
                         value = header,
                         onValueChange = { header = it },
-                        label = "Nadpis",
+                        label = sa.msgHeaderLabel,
                         colors = colors,
                         modifier = Modifier.fillMaxWidth()
                     )
                     EstuaryTextInput(
                         value = body,
                         onValueChange = { body = it },
-                        label = "Text zprávy",
-                        placeholder = "Např. Za 5 min restart serveru",
+                        label = sa.msgBodyLabel,
+                        placeholder = sa.msgBodyPlaceholder,
                         colors = colors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -572,7 +588,7 @@ private fun SessionsTabContent(
             },
             confirmButton = {
                 EstuaryActionButton(
-                    text = "Odeslat",
+                    text = sa.send,
                     isPrimary = true,
                     onClick = {
                         if (body.isNotBlank()) {
@@ -583,7 +599,7 @@ private fun SessionsTabContent(
                 )
             },
             dismissButton = {
-                EstuaryActionButton("Zrušit", isPrimary = false, onClick = { messageTarget = null })
+                EstuaryActionButton(common.cancel, isPrimary = false, onClick = { messageTarget = null })
             }
         )
     }
@@ -600,16 +616,18 @@ private fun LibrariesTabContent(
     onAddPath: (libName: String, path: String) -> Unit,
     onRequestRemovePath: (libName: String, path: String) -> Unit
 ) {
+    val sa = LocalAppStrings.current.serverAdmin
+    val common = LocalAppStrings.current.common
     var showAddLibDialog by remember { mutableStateOf(false) }
     var addPathTargetLib by remember { mutableStateOf<String?>(null) }
 
-    SettingsCard(title = "Správa knihoven") {
+    SettingsCard(title = sa.libMgmtTitle) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            EstuaryActionButton("Skenovat vše", isPrimary = true, onClick = onScanAll)
-            EstuaryActionButton("Přidat knihovnu", isPrimary = false, onClick = { showAddLibDialog = true })
+            EstuaryActionButton(sa.scanAll, isPrimary = true, onClick = onScanAll)
+            EstuaryActionButton(sa.addLibrary, isPrimary = false, onClick = { showAddLibDialog = true })
         }
     }
 
@@ -617,13 +635,13 @@ private fun LibrariesTabContent(
         SettingsCard(title = "${lib.name} (${lib.collectionType ?: "mixed"})") {
             if (!lib.refreshStatus.isNullOrBlank() && lib.refreshStatus != "Idle") {
                 Text(
-                    text = "Skenování: ${lib.refreshStatus} ${lib.refreshProgress?.let { "(${it.roundToInt()} %)" }.orEmpty()}",
+                    text = sa.scanningStatus(lib.refreshStatus, lib.refreshProgress?.let { "(${it.roundToInt()} %)" }.orEmpty()),
                     style = MaterialTheme.typography.bodySmall,
                     color = EstuaryColors.AccentBright
                 )
             }
             if (lib.locations.isEmpty()) {
-                Text("Žádné složky", style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
+                Text(sa.noFolders, style = MaterialTheme.typography.bodySmall, color = EstuaryColors.TextSecondary)
             } else {
                 lib.locations.forEach { loc ->
                     Row(
@@ -637,7 +655,7 @@ private fun LibrariesTabContent(
                             color = EstuaryColors.TextPrimary,
                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
-                        EstuaryActionButton("Odebrat", isPrimary = false, onClick = {
+                        EstuaryActionButton(sa.remove, isPrimary = false, onClick = {
                             onRequestRemovePath(lib.name, loc)
                         })
                     }
@@ -648,10 +666,10 @@ private fun LibrariesTabContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!lib.itemId.isNullOrBlank()) {
-                    EstuaryActionButton("Skenovat", isPrimary = true, onClick = { onScanFolder(lib) })
+                    EstuaryActionButton(sa.scan, isPrimary = true, onClick = { onScanFolder(lib) })
                 }
-                EstuaryActionButton("Přidat složku", isPrimary = false, onClick = { addPathTargetLib = lib.name })
-                EstuaryActionButton("Smazat knihovnu", isPrimary = false, onClick = { onRequestRemoveLibrary(lib.name) })
+                EstuaryActionButton(sa.addFolder, isPrimary = false, onClick = { addPathTargetLib = lib.name })
+                EstuaryActionButton(sa.deleteLibrary, isPrimary = false, onClick = { onRequestRemoveLibrary(lib.name) })
             }
         }
     }
@@ -661,19 +679,19 @@ private fun LibrariesTabContent(
         var type by remember { mutableStateOf("movies") }
         var path by remember { mutableStateOf("") }
         val colors = adminFieldColors()
-        val types = listOf("movies" to "Filmy", "tvshows" to "Seriály", "music" to "Hudba", "homevideos" to "Domácí videa", "books" to "Knihy")
+        val types = listOf("movies" to sa.typeMovies, "tvshows" to sa.typeSeries, "music" to sa.typeMusic, "homevideos" to sa.typeHomeVideos, "books" to sa.typeBooks)
         AlertDialog(
             onDismissRequest = { showAddLibDialog = false },
             containerColor = EstuaryColors.Surface,
             titleContentColor = EstuaryColors.TextPrimary,
-            title = { Text("Přidat knihovnu") },
+            title = { Text(sa.addLibrary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     EstuaryTextInput(
                         value = name,
                         onValueChange = { name = it },
-                        label = "Název knihovny",
-                        placeholder = "Např. Filmy 4K",
+                        label = sa.libNameLabel,
+                        placeholder = sa.libNamePlaceholder,
                         colors = colors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -689,15 +707,15 @@ private fun LibrariesTabContent(
                     EstuaryTextInput(
                         value = path,
                         onValueChange = { path = it },
-                        label = "Cesta na serveru (volitelné)",
-                        placeholder = "/media/movies nebo D:\\Filmy",
+                        label = sa.serverPathOptional,
+                        placeholder = sa.serverPathPlaceholder,
                         colors = colors,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
-                EstuaryActionButton("Přidat", isPrimary = true, onClick = {
+                EstuaryActionButton(sa.add, isPrimary = true, onClick = {
                     if (name.isNotBlank()) {
                         onAddLibrary(name, type, path)
                         showAddLibDialog = false
@@ -705,7 +723,7 @@ private fun LibrariesTabContent(
                 })
             },
             dismissButton = {
-                EstuaryActionButton("Zrušit", isPrimary = false, onClick = { showAddLibDialog = false })
+                EstuaryActionButton(common.cancel, isPrimary = false, onClick = { showAddLibDialog = false })
             }
         )
     }
@@ -716,19 +734,19 @@ private fun LibrariesTabContent(
             onDismissRequest = { addPathTargetLib = null },
             containerColor = EstuaryColors.Surface,
             titleContentColor = EstuaryColors.TextPrimary,
-            title = { Text("Přidat složku do „$libName“") },
+            title = { Text(sa.addFolderToTitle(libName)) },
             text = {
                 EstuaryTextInput(
                     value = path,
                     onValueChange = { path = it },
-                    label = "Cesta na disku serveru",
+                    label = sa.serverDiskPath,
                     placeholder = "/mnt/data/filmy",
                     colors = adminFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                EstuaryActionButton("Přidat", isPrimary = true, onClick = {
+                EstuaryActionButton(sa.add, isPrimary = true, onClick = {
                     if (path.isNotBlank()) {
                         onAddPath(libName, path)
                         addPathTargetLib = null
@@ -736,7 +754,7 @@ private fun LibrariesTabContent(
                 })
             },
             dismissButton = {
-                EstuaryActionButton("Zrušit", isPrimary = false, onClick = { addPathTargetLib = null })
+                EstuaryActionButton(common.cancel, isPrimary = false, onClick = { addPathTargetLib = null })
             }
         )
     }
@@ -748,10 +766,11 @@ private fun TasksTabContent(
     onStart: (EmbyScheduledTask) -> Unit,
     onStop: (EmbyScheduledTask) -> Unit
 ) {
-    val grouped = remember(tasks) { tasks.groupBy { it.category.ifBlank { "Ostatní" } } }
+    val sa = LocalAppStrings.current.serverAdmin
+    val grouped = remember(tasks, sa.otherCategory) { tasks.groupBy { it.category.ifBlank { sa.otherCategory } } }
     if (grouped.isEmpty()) {
-        SettingsCard(title = "Plánované úlohy") {
-            Text("Žádné úlohy.", style = MaterialTheme.typography.bodyMedium, color = EstuaryColors.TextSecondary)
+        SettingsCard(title = sa.scheduledTasksTitle) {
+            Text(sa.noTasks, style = MaterialTheme.typography.bodyMedium, color = EstuaryColors.TextSecondary)
         }
         return
     }
@@ -786,16 +805,19 @@ private fun TasksTabContent(
                                     EstuaryColors.Gold
                                 }
                                 Text(
-                                    text = "Poslední: ${last.status ?: "?"}${last.endTimeUtc?.take(16)?.replace('T', ' ')?.let { " • $it" }.orEmpty()}",
+                                    text = sa.lastRunPrefix(
+                                        last.status ?: "?",
+                                        last.endTimeUtc?.take(16)?.replace('T', ' ')?.let { " • $it" }.orEmpty()
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = statusColor
                                 )
                             }
                         }
                         if (isRunning) {
-                            EstuaryActionButton("Zastavit", isPrimary = false, onClick = { onStop(task) })
+                            EstuaryActionButton(sa.stop, isPrimary = false, onClick = { onStop(task) })
                         } else {
-                            EstuaryActionButton("Spustit", isPrimary = true, onClick = { onStart(task) })
+                            EstuaryActionButton(sa.start, isPrimary = true, onClick = { onStart(task) })
                         }
                     }
                     if (isRunning) {

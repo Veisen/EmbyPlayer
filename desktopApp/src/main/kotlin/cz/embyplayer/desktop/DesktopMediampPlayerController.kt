@@ -2,6 +2,7 @@ package cz.embyplayer.desktop
 
 import androidx.compose.ui.graphics.ImageBitmap
 import cz.embyplayer.emby.ResolvedPlayback
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.model.AudioCodec
 import cz.embyplayer.model.AudioPassthroughSettings
 import cz.embyplayer.model.DetectedAudioCapabilities
@@ -80,7 +81,7 @@ class DesktopMediampPlayerController : PlayerController {
             isExternalOrHdmi = true,
             supportedPassthroughCodecs = AudioCodec.entries.toSet(),
             maxChannelCount = 8,
-            note = "Vestavěný přehrávač libmpv (FFmpeg + dav1d + libass) — Direct Play všech kodeků i Cloudflare HTTP hlaviček bez nutnosti instalovat VLC/mpv."
+            note = AppStringsRegistry.current.platform.libmpvNote
         )
     }
 
@@ -388,7 +389,7 @@ class DesktopMediampPlayerController : PlayerController {
                             it.copy(
                                 isPlaying = false,
                                 isBuffering = false,
-                                errorMessage = "Nepodařilo se otevřít stream (libmpv): ${msg.ifBlank { e.javaClass.simpleName }}"
+                                errorMessage = AppStringsRegistry.current.platform.libmpvOpenFailed(msg.ifBlank { e.javaClass.simpleName })
                             )
                         }
                     }

@@ -1016,8 +1016,14 @@ fun EmbyApp(
                                     val hwWarning = systemState.health.throttlingWarning
                                     if (viewModel.systemControls.isSupported && (!hwWarning.isNullOrBlank() || tempHigh)) {
                                         val badgeLabel = when {
-                                            hwWarning?.contains("Podpětí", ignoreCase = true) == true -> appStrings.shell.undervoltageBadge
-                                            hwWarning?.contains("Přehřívání", ignoreCase = true) == true || tempHigh ->
+                                            hwWarning?.contains("Podpětí", ignoreCase = true) == true ||
+                                                hwWarning?.contains("Undervoltage", ignoreCase = true) == true ||
+                                                hwWarning?.equals(appStrings.systemControls.linuxWarnUndervoltage, ignoreCase = true) == true ->
+                                                appStrings.shell.undervoltageBadge
+                                            hwWarning?.contains("Přehřívání", ignoreCase = true) == true ||
+                                                hwWarning?.contains("overheat", ignoreCase = true) == true ||
+                                                hwWarning?.contains("throttl", ignoreCase = true) == true ||
+                                                tempHigh ->
                                                 appStrings.shell.tempBadge(systemState.health.cpuTempCelsius?.toInt()?.toString().orEmpty())
                                             else -> appStrings.shell.powerBadge
                                         }

@@ -233,7 +233,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code při stahování modelu")
+                throw IllegalStateException(AppStringsRegistry.current.platform.voskDownloadHttpErr(code))
             }
             conn.inputStream.use { input ->
                 FileOutputStream(destFile).use { output ->
@@ -276,7 +276,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
             while (entry != null) {
                 val outFile = File(destRoot, entry.name)
                 if (!outFile.canonicalPath.startsWith(canonicalRoot)) {
-                    throw SecurityException("Neplatná cesta v archivu: ${entry.name}")
+                    throw SecurityException(AppStringsRegistry.current.platform.voskInvalidZipPath(entry.name))
                 }
                 if (entry.isDirectory) {
                     outFile.mkdirs()

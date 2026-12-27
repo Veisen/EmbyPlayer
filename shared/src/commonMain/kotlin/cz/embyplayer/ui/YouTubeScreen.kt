@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.youtube.YouTubeAuthState
 import cz.embyplayer.youtube.YouTubeChannelItem
 import cz.embyplayer.youtube.YouTubeComment
@@ -138,6 +139,8 @@ fun YouTubeScreen(
         { items -> if (state.localState.hideShorts) items.filterNot { it.isShort } else items }
     }
 
+    val yt = LocalAppStrings.current.youtube
+    val common = LocalAppStrings.current.common
     var showSettingsDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -189,7 +192,7 @@ fun YouTubeScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = if (state.selectedPlaylist != null) "Zpět z playlistu" else "Zpět z kanálu",
+                            contentDescription = if (state.selectedPlaylist != null) yt.backFromPlaylist else yt.backFromChannel,
                             tint = if (backFocused) Color.White else EstuaryColors.TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -261,8 +264,15 @@ fun YouTubeScreen(
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
+                            val tabLabel = when (tab) {
+                                YouTubeTab.TRENDING -> yt.tabTrending
+                                YouTubeTab.SUBSCRIPTIONS -> yt.tabSubscriptions
+                                YouTubeTab.LIBRARY -> yt.tabLibrary
+                                YouTubeTab.HISTORY -> yt.tabHistory
+                                YouTubeTab.SEARCH -> yt.tabSearch
+                            }
                             Text(
-                                text = tab.label,
+                                text = tabLabel,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected || tabFocused) FontWeight.Bold else FontWeight.Medium,
                                 color = if (selected || tabFocused) Color.White else EstuaryColors.TextSecondary,
@@ -307,7 +317,7 @@ fun YouTubeScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Tune,
-                        contentDescription = "Nastavení YouTube",
+                        contentDescription = yt.settingsDesc,
                         tint = if (settingsFocused) Color.White else EstuaryColors.AccentBright,
                         modifier = Modifier.size(16.dp)
                     )
@@ -412,7 +422,7 @@ fun YouTubeScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "Obnovit",
+                        contentDescription = common.refresh,
                         tint = if (refreshFocused) Color.White else EstuaryColors.TextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -464,8 +474,16 @@ fun YouTubeScreen(
                             .clickable { controller.selectTrendingCategory(cat) }
                             .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
+                        val catLabel = when (cat) {
+                            YouTubeTrendingCategory.ALL -> yt.catAll
+                            YouTubeTrendingCategory.GAMING -> yt.catGaming
+                            YouTubeTrendingCategory.PODCASTS -> yt.catPodcasts
+                            YouTubeTrendingCategory.LIVE -> yt.catLive
+                            YouTubeTrendingCategory.MUSIC -> yt.catMusic
+                            YouTubeTrendingCategory.MOVIES -> yt.catMovies
+                        }
                         Text(
-                            text = cat.label,
+                            text = catLabel,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (isSelected || chipFocused) FontWeight.Bold else FontWeight.Medium,
                             color = if (isSelected || chipFocused) Color.White else EstuaryColors.TextSecondary,
@@ -494,13 +512,13 @@ fun YouTubeScreen(
                 EstuaryTextInput(
                     value = state.searchQuery,
                     onValueChange = { controller.updateSearchQuery(it) },
-                    label = "Hledat na YouTube",
-                    placeholder = "Název videa, kanálu nebo téma…",
+                    label = yt.searchLabel,
+                    placeholder = yt.searchPlaceholder,
                     colors = fieldColors,
                     modifier = Modifier.weight(1f)
                 )
                 EstuaryActionButton(
-                    text = "Hledat",
+                    text = common.search,
                     isPrimary = true,
                     onClick = { controller.search() },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
@@ -523,7 +541,7 @@ fun YouTubeScreen(
                                 color = Color.White
                             )
                         } else {
-                            Icon(Icons.Default.Mic, contentDescription = "Hlasem", tint = EstuaryColors.AccentBright)
+                            Icon(Icons.Default.Mic, contentDescription = yt.voiceDesc, tint = EstuaryColors.AccentBright)
                         }
                     }
                 }
@@ -596,7 +614,7 @@ fun YouTubeScreen(
                     }
                 }
                 EstuaryActionButton(
-                    text = if (isSubscribed) "Odebíráno ✓" else "Odebírat",
+                    text = if (isSubscribed) yt.subscribed else yt.subscribe,
                     isPrimary = !isSubscribed,
                     onClick = { controller.toggleSubscribe(channel) },
                     leadingIcon = { Icon(Icons.Default.Subscriptions, contentDescription = null) }
@@ -643,7 +661,7 @@ fun YouTubeScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (playlist.itemCount > 0) "${playlist.itemCount} videí v playlistu" else "${state.playlistVideos.size} načtených videí",
+                        text = if (playlist.itemCount > 0) yt.playlistCount(playlist.itemCount) else yt.playlistLoadedCount(state.playlistVideos.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
@@ -666,23 +684,23 @@ fun YouTubeScreen(
             ) {
                 Text(
                     text = if (state.localState.auth.isSignedIn) {
-                        "Google odběry: ${state.googleSubscriptions.size} • Lokální: ${localOnly.size}"
+                        yt.subsSummarySignedIn(state.googleSubscriptions.size, localOnly.size)
                     } else {
-                        "Lokální odběry: ${state.localState.subscribedChannels.size}"
+                        yt.subsSummaryLocal(state.localState.subscribedChannels.size)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = EstuaryColors.TextSecondary
                 )
                 if (state.localState.auth.isSignedIn) {
                     EstuaryActionButton(
-                        text = if (state.isSyncingAccount) "Synchronizuji…" else "Synchronizovat",
+                        text = if (state.isSyncingAccount) yt.syncing else yt.sync,
                         isPrimary = false,
                         onClick = { controller.syncGoogleAccount() },
                         leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null) }
                     )
                 } else {
                     EstuaryActionButton(
-                        text = "Přihlásit Google",
+                        text = yt.signInGoogle,
                         isPrimary = true,
                         onClick = { controller.openAuthDialog() },
                         leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null) }
@@ -698,18 +716,14 @@ fun YouTubeScreen(
                         modifier = Modifier.padding(24.dp)
                     ) {
                         Text(
-                            text = if (state.isSyncingAccount) {
-                                "Synchronizuji odběry z Google účtu…"
-                            } else {
-                                "Zatím nemáš žádné odběry. Přihlas se přes Google kód (QR) pro synchronizaci svých odběrů, nebo otevři libovolný kanál a klepni na „Odebírat“."
-                            },
+                            text = if (state.isSyncingAccount) yt.syncingSubsHint else yt.noSubsHint,
                             style = MaterialTheme.typography.bodyMedium,
                             color = EstuaryColors.TextSecondary,
                             textAlign = TextAlign.Center
                         )
                         if (!state.localState.auth.isSignedIn && !state.isSyncingAccount) {
                             EstuaryActionButton(
-                                text = "Přihlásit přes Google kód (QR)",
+                                text = yt.signInQrButton,
                                 isPrimary = true,
                                 onClick = { controller.openAuthDialog() },
                                 leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null) }
@@ -730,7 +744,7 @@ fun YouTubeScreen(
                     if (state.googleSubscriptions.isNotEmpty()) {
                         item(key = "header_google_subs", span = { GridItemSpan(maxLineSpan) }) {
                             Text(
-                                text = "Google účet (${state.googleSubscriptions.size})",
+                                text = yt.googleAccountCount(state.googleSubscriptions.size),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = EstuaryColors.AccentBright,
@@ -744,7 +758,7 @@ fun YouTubeScreen(
                     if (localOnly.isNotEmpty()) {
                         item(key = "header_local_subs", span = { GridItemSpan(maxLineSpan) }) {
                             Text(
-                                text = "Lokální odběry (${localOnly.size})",
+                                text = yt.localSubsCount(localOnly.size),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = EstuaryColors.TextPrimary,
@@ -777,25 +791,25 @@ fun YouTubeScreen(
                             modifier = Modifier.size(48.dp)
                         )
                         Text(
-                            text = "Propojit Google účet",
+                            text = yt.connectGoogleTitle,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = EstuaryColors.TextPrimary
                         )
                         Text(
-                            text = "Po přihlášení přes Google OAuth 2.0 Device Flow (QR kód) získáš přístup ke svým odběrům, playlistům a oblíbeným videím. Přehrávání nadále běží bez reklam.",
+                            text = yt.connectGoogleDesc,
                             style = MaterialTheme.typography.bodyMedium,
                             color = EstuaryColors.TextSecondary,
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Poznámka: Google již přes Data API v3 nezpřístupňuje historii sledování účtu. Lokální historie sledování zůstává dostupná na záložce „Historie“.",
+                            text = yt.connectGoogleHistoryNote,
                             style = MaterialTheme.typography.labelSmall,
                             color = EstuaryColors.TextSecondary,
                             textAlign = TextAlign.Center
                         )
                         EstuaryActionButton(
-                            text = "Přihlásit přes Google kód (QR)",
+                            text = yt.signInQrButton,
                             isPrimary = true,
                             onClick = { controller.openAuthDialog() },
                             leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null) }
@@ -822,7 +836,11 @@ fun YouTubeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Účet: ${state.localState.auth.accountName.ifBlank { "Google účet" }} • ${state.googlePlaylists.size} playlistů • ${liked.size} oblíbených",
+                                text = yt.librarySummary(
+                                    state.localState.auth.accountName.ifBlank { yt.accountFallback },
+                                    state.googlePlaylists.size,
+                                    liked.size
+                                ),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = EstuaryColors.TextSecondary,
                                 maxLines = 1,
@@ -830,7 +848,7 @@ fun YouTubeScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             EstuaryActionButton(
-                                text = if (state.isSyncingAccount) "Synchronizuji…" else "Synchronizovat",
+                                text = if (state.isSyncingAccount) yt.syncing else yt.sync,
                                 isPrimary = false,
                                 onClick = { controller.syncGoogleAccount() },
                                 leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null) }
@@ -852,7 +870,7 @@ fun YouTubeScreen(
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = "Načítám playlisty a oblíbená videa…",
+                                    text = yt.loadingLibrary,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = EstuaryColors.TextSecondary
                                 )
@@ -862,7 +880,7 @@ fun YouTubeScreen(
                         if (state.googlePlaylists.isNotEmpty()) {
                             item(key = "lib_playlists_header", span = { GridItemSpan(maxLineSpan) }) {
                                 Text(
-                                    text = "Moje playlisty (${state.googlePlaylists.size})",
+                                    text = yt.myPlaylistsCount(state.googlePlaylists.size),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = EstuaryColors.TextPrimary
@@ -887,7 +905,7 @@ fun YouTubeScreen(
                         }
                         item(key = "lib_liked_header", span = { GridItemSpan(maxLineSpan) }) {
                             Text(
-                                text = "Oblíbená videa (${liked.size})",
+                                text = yt.likedVideosCount(liked.size),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = EstuaryColors.TextPrimary,
@@ -897,7 +915,7 @@ fun YouTubeScreen(
                         if (liked.isEmpty()) {
                             item(key = "lib_liked_empty", span = { GridItemSpan(maxLineSpan) }) {
                                 Text(
-                                    text = "Zatím nebyla nalezena žádná oblíbená videa.",
+                                    text = yt.noLikedVideos,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = EstuaryColors.TextSecondary,
                                     modifier = Modifier.padding(vertical = 12.dp)
@@ -944,7 +962,7 @@ fun YouTubeScreen(
                     horizontalArrangement = Arrangement.End
                 ) {
                     EstuaryActionButton(
-                        text = "Vymazat historii",
+                        text = yt.clearHistory,
                         isPrimary = false,
                         onClick = { controller.clearHistory() },
                         leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null) }
@@ -956,12 +974,10 @@ fun YouTubeScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = when {
-                            state.selectedPlaylist != null -> "Tento playlist neobsahuje žádná videa."
-                            state.activeTab == YouTubeTab.SEARCH && state.searchQuery.isBlank() ->
-                                "Zadej dotaz výše a klepni na „Hledat“."
-                            state.activeTab == YouTubeTab.HISTORY ->
-                                "Historie sledování je zatím prázdná."
-                            else -> "Žádná videa nenalezena."
+                            state.selectedPlaylist != null -> yt.emptyPlaylist
+                            state.activeTab == YouTubeTab.SEARCH && state.searchQuery.isBlank() -> yt.emptySearchHint
+                            state.activeTab == YouTubeTab.HISTORY -> yt.emptyHistory
+                            else -> yt.noVideosFound
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = EstuaryColors.TextSecondary
@@ -1119,7 +1135,7 @@ private fun YouTubeChannelCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Otevřít kanál",
+                text = LocalAppStrings.current.youtube.openChannel,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (isFocused) EstuaryColors.AccentBright else EstuaryColors.TextSecondary
             )
@@ -1217,6 +1233,8 @@ private fun YouTubeSettingsDialog(
     onToggleHideShorts: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val yt = LocalAppStrings.current.youtube
+    val common = LocalAppStrings.current.common
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = EstuaryColors.SurfaceSolid,
@@ -1227,7 +1245,7 @@ private fun YouTubeSettingsDialog(
             ) {
                 Icon(Icons.Default.Tune, contentDescription = null, tint = EstuaryColors.AccentBright)
                 Text(
-                    text = "Nastavení YouTube",
+                    text = yt.settingsTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = EstuaryColors.TextPrimary
@@ -1238,7 +1256,7 @@ private fun YouTubeSettingsDialog(
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Maximální kvalita přehrávání",
+                        text = yt.maxQualityTitle,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
@@ -1264,12 +1282,12 @@ private fun YouTubeSettingsDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("SponsorBlock", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = EstuaryColors.TextPrimary)
-                        Text("Automaticky přeskakuje sponzorované pasáže", style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                        Text(yt.sponsorBlockDesc, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
                     }
                     EstuaryFilterChip(
                         selected = sponsorBlockEnabled,
                         onClick = onToggleSponsorBlock,
-                        label = if (sponsorBlockEnabled) "Zapnuto ✓" else "Vypnuto"
+                        label = if (sponsorBlockEnabled) yt.onCheck else yt.off
                     )
                 }
                 Row(
@@ -1278,19 +1296,19 @@ private fun YouTubeSettingsDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Skrýt YouTube Shorts", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = EstuaryColors.TextPrimary)
-                        Text("Odfiltruje krátká vertikální videa", style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                        Text(yt.hideShortsTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = EstuaryColors.TextPrimary)
+                        Text(yt.hideShortsDesc, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
                     }
                     EstuaryFilterChip(
                         selected = hideShorts,
                         onClick = onToggleHideShorts,
-                        label = if (hideShorts) "Skryté ✓" else "Zobrazené"
+                        label = if (hideShorts) yt.hiddenCheck else yt.shown
                     )
                 }
             }
         },
         confirmButton = {
-            EstuaryActionButton(text = "Hotovo", isPrimary = true, onClick = onDismiss)
+            EstuaryActionButton(text = common.done, isPrimary = true, onClick = onDismiss)
         }
     )
 }
@@ -1347,6 +1365,8 @@ private fun YouTubeGoogleAuthDialog(
         unfocusedLabelColor = EstuaryColors.TextSecondary
     )
 
+    val yt = LocalAppStrings.current.youtube
+    val common = LocalAppStrings.current.common
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = EstuaryColors.SurfaceSolid,
@@ -1358,9 +1378,9 @@ private fun YouTubeGoogleAuthDialog(
                 Icon(Icons.Default.AccountCircle, contentDescription = null, tint = EstuaryColors.AccentBright)
                 Text(
                     text = when {
-                        deviceCodeInfo != null -> "Potvrď přihlášení u Google"
-                        auth.isSignedIn -> "Google účet"
-                        else -> "Přihlášení k Google účtu"
+                        deviceCodeInfo != null -> yt.authTitleConfirm
+                        auth.isSignedIn -> yt.authTitleAccount
+                        else -> yt.authTitleSignIn
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
@@ -1381,7 +1401,7 @@ private fun YouTubeGoogleAuthDialog(
                 when {
                     deviceCodeInfo != null -> {
                         Text(
-                            text = "Naskenuj QR kód telefonem nebo otevři adresu níže a zadej kód:",
+                            text = yt.authScanQrHint,
                             style = MaterialTheme.typography.bodySmall,
                             color = EstuaryColors.TextSecondary,
                             textAlign = TextAlign.Center
@@ -1412,7 +1432,7 @@ private fun YouTubeGoogleAuthDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             EstuaryActionButton(
-                                text = if (codeCopied) "Zkopírováno ✓" else "Zkopírovat kód",
+                                text = if (codeCopied) yt.copiedCheck else yt.copyCode,
                                 isPrimary = false,
                                 onClick = {
                                     clipboard.setText(AnnotatedString(deviceCodeInfo.userCode))
@@ -1421,7 +1441,7 @@ private fun YouTubeGoogleAuthDialog(
                                 leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
                             )
                             EstuaryActionButton(
-                                text = "Otevřít prohlížeč",
+                                text = yt.openBrowser,
                                 isPrimary = true,
                                 onClick = {
                                     clipboard.setText(AnnotatedString(deviceCodeInfo.userCode))
@@ -1445,7 +1465,7 @@ private fun YouTubeGoogleAuthDialog(
                                 color = EstuaryColors.AccentBright
                             )
                             Text(
-                                text = statusMessage ?: "Čekám na potvrzení v prohlížeči…",
+                                text = statusMessage ?: yt.waitingBrowser,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = EstuaryColors.TextSecondary
                             )
@@ -1478,13 +1498,13 @@ private fun YouTubeGoogleAuthDialog(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = auth.accountName.ifBlank { "Google účet" },
+                                    text = auth.accountName.ifBlank { yt.accountFallback },
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = EstuaryColors.TextPrimary
                                 )
                                 Text(
-                                    text = "Přihlášeno (YouTube Data API v3 – pouze pro čtení)",
+                                    text = yt.signedInReadOnly,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EstuaryColors.Success
                                 )
@@ -1495,17 +1515,17 @@ private fun YouTubeGoogleAuthDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             EstuaryBadge(
-                                text = "Odběry: $subscriptionsCount",
+                                text = yt.badgeSubs(subscriptionsCount),
                                 containerColor = EstuaryColors.SurfaceElevated,
                                 contentColor = EstuaryColors.TextPrimary
                             )
                             EstuaryBadge(
-                                text = "Playlisty: $playlistsCount",
+                                text = yt.badgePlaylists(playlistsCount),
                                 containerColor = EstuaryColors.SurfaceElevated,
                                 contentColor = EstuaryColors.TextPrimary
                             )
                             EstuaryBadge(
-                                text = "Oblíbená: $likedCount",
+                                text = yt.badgeLiked(likedCount),
                                 containerColor = EstuaryColors.SurfaceElevated,
                                 contentColor = EstuaryColors.TextPrimary
                             )
@@ -1525,7 +1545,7 @@ private fun YouTubeGoogleAuthDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             EstuaryActionButton(
-                                text = if (lanHandle != null) "Skrýt QR" else "Poslat z mobilu (QR)",
+                                text = if (lanHandle != null) yt.hideQr else yt.sendFromPhoneQr,
                                 isPrimary = lanHandle == null,
                                 onClick = {
                                     localError = null
@@ -1540,13 +1560,13 @@ private fun YouTubeGoogleAuthDialog(
                                             clientId = rxId
                                             clientSecret = rxSecret
                                             localError = null
-                                            localHint = "Údaje přijaty z mobilu – generuji přihlašovací kód…"
+                                            localHint = yt.receivedFromPhoneHint
                                             onStartLogin(rxId, rxSecret)
                                         }
                                         if (started != null) {
                                             lanHandle = started
                                         } else {
-                                            localError = "Nepodařilo se spustit lokální server na domácí síti."
+                                            localError = yt.lanServerFailed
                                         }
                                     }
                                 },
@@ -1554,7 +1574,7 @@ private fun YouTubeGoogleAuthDialog(
                             )
                             if (supportsJsonPicker) {
                                 EstuaryActionButton(
-                                    text = "Načíst JSON",
+                                    text = yt.loadJson,
                                     isPrimary = false,
                                     onClick = {
                                         localError = null
@@ -1563,7 +1583,7 @@ private fun YouTubeGoogleAuthDialog(
                                             onResult = { rxId, rxSecret ->
                                                 clientId = rxId
                                                 clientSecret = rxSecret
-                                                localHint = "JSON načten – generuji přihlašovací kód…"
+                                                localHint = yt.jsonLoadedHint
                                                 onStartLogin(rxId, rxSecret)
                                             },
                                             onError = { err -> localError = err }
@@ -1593,7 +1613,7 @@ private fun YouTubeGoogleAuthDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Naskenuj mobilem (na stejné Wi-Fi) – můžeš rovnou nahrát soubor client_secret.json nebo vložit údaje:",
+                                    text = yt.lanQrDesc,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = EstuaryColors.TextPrimary,
                                     textAlign = TextAlign.Center
@@ -1618,7 +1638,7 @@ private fun YouTubeGoogleAuthDialog(
                                         color = EstuaryColors.AccentBright
                                     )
                                     Text(
-                                        text = "Čekám na odeslání z mobilu…",
+                                        text = yt.waitingPhone,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = EstuaryColors.TextSecondary
                                     )
@@ -1636,23 +1656,23 @@ private fun YouTubeGoogleAuthDialog(
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Text(
-                                    text = "Jednorázové nastavení (zdarma, oficiální Google API):",
+                                    text = yt.setupTitle,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = EstuaryColors.TextPrimary
                                 )
                                 Text(
-                                    text = "1. V Google Cloud Console zapni „YouTube Data API v3“.",
+                                    text = yt.setupStep1,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EstuaryColors.TextSecondary
                                 )
                                 Text(
-                                    text = "2. Vytvoř OAuth 2.0 klienta typu „TVs and Limited Input devices“ a stáhni JSON.",
+                                    text = yt.setupStep2,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EstuaryColors.TextSecondary
                                 )
                                 Text(
-                                    text = "3. Nahraj JSON výše, pošli z mobilu přes QR, nebo vlož údaje ručně níže.",
+                                    text = yt.setupStep3,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EstuaryColors.TextSecondary
                                 )
@@ -1684,11 +1704,11 @@ private fun YouTubeGoogleAuthDialog(
                             EstuaryFilterChip(
                                 selected = showSecret,
                                 onClick = { showSecret = !showSecret },
-                                label = if (showSecret) "Skrýt" else "Zobrazit"
+                                label = if (showSecret) yt.hide else yt.show
                             )
                         }
                         Text(
-                            text = "Tip: Pokud je projekt v testovacím režimu, přidej svůj e-mail do „Test users“ na OAuth consent screen.",
+                            text = yt.testUsersTip,
                             style = MaterialTheme.typography.labelSmall,
                             color = EstuaryColors.TextSecondary
                         )
@@ -1717,7 +1737,7 @@ private fun YouTubeGoogleAuthDialog(
                                     color = EstuaryColors.AccentBright
                                 )
                                 Text(
-                                    text = statusMessage ?: "Žádám o kód…",
+                                    text = statusMessage ?: yt.requestingCode,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EstuaryColors.TextSecondary
                                 )
@@ -1739,12 +1759,12 @@ private fun YouTubeGoogleAuthDialog(
                 auth.isSignedIn -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         EstuaryActionButton(
-                            text = "Odhlásit se",
+                            text = yt.signOut,
                             isPrimary = false,
                             onClick = onSignOut
                         )
                         EstuaryActionButton(
-                            text = if (isSyncing) "Synchronizuji…" else "Synchronizovat nyní",
+                            text = if (isSyncing) yt.syncing else yt.syncNow,
                             isPrimary = true,
                             onClick = onSync,
                             leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null) }
@@ -1753,7 +1773,7 @@ private fun YouTubeGoogleAuthDialog(
                 }
                 else -> {
                     EstuaryActionButton(
-                        text = if (isLoading) "Čekej…" else "Vygenerovat kód",
+                        text = if (isLoading) yt.pleaseWait else yt.generateCode,
                         isPrimary = true,
                         onClick = { if (!isLoading) onStartLogin(clientId, clientSecret) }
                     )
@@ -1762,7 +1782,7 @@ private fun YouTubeGoogleAuthDialog(
         },
         dismissButton = {
             EstuaryActionButton(
-                text = if (deviceCodeInfo != null) "Zrušit" else "Zavřít",
+                text = if (deviceCodeInfo != null) common.cancel else common.close,
                 isPrimary = false,
                 onClick = onDismiss
             )
@@ -1907,6 +1927,8 @@ private fun YouTubeVideoDetailDialog(
         )
     }
 
+    val yt = LocalAppStrings.current.youtube
+    val common = LocalAppStrings.current.common
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = EstuaryColors.SurfaceSolid,
@@ -1973,7 +1995,7 @@ private fun YouTubeVideoDetailDialog(
                             onClick = onOpenChannel
                         )
                         EstuaryActionButton(
-                            text = if (isSubscribed) "Odebíráno ✓" else "Odebírat",
+                            text = if (isSubscribed) yt.subscribed else yt.subscribe,
                             isPrimary = false,
                             onClick = onToggleSubscribe
                         )
@@ -2027,7 +2049,7 @@ private fun YouTubeVideoDetailDialog(
                         }
                         if (sponsorSegments.isNotEmpty()) {
                             EstuaryBadge(
-                                text = "SponsorBlock: ${sponsorSegments.size} segmentů",
+                                text = yt.sponsorBlockCount(sponsorSegments.size),
                                 containerColor = EstuaryColors.Success.copy(alpha = 0.22f),
                                 contentColor = EstuaryColors.Success
                             )
@@ -2038,7 +2060,7 @@ private fun YouTubeVideoDetailDialog(
                 // Quality chips
                 if (!info.isHls && info.availableQualities.isNotEmpty()) {
                     Text(
-                        text = "Kvalita streamu",
+                        text = yt.streamQuality,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
@@ -2057,7 +2079,7 @@ private fun YouTubeVideoDetailDialog(
                     }
                 } else if (info.isHls) {
                     Text(
-                        text = "Živý přenos (HLS)",
+                        text = yt.liveHls,
                         style = MaterialTheme.typography.labelLarge,
                         color = EstuaryColors.AccentBright
                     )
@@ -2067,7 +2089,7 @@ private fun YouTubeVideoDetailDialog(
                 if (info.chapters.isNotEmpty()) {
                     HorizontalDivider(color = EstuaryColors.BorderSubtle)
                     Text(
-                        text = "Kapitoly (${info.chapters.size})",
+                        text = yt.chaptersCount(info.chapters.size),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
@@ -2100,7 +2122,7 @@ private fun YouTubeVideoDetailDialog(
                 if (info.relatedVideos.isNotEmpty()) {
                     HorizontalDivider(color = EstuaryColors.BorderSubtle)
                     Text(
-                        text = "Související videa",
+                        text = yt.relatedVideos,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
@@ -2167,14 +2189,14 @@ private fun YouTubeVideoDetailDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (commentsLoaded && comments.isNotEmpty()) "Komentáře (${comments.size})" else "Komentáře",
+                        text = if (commentsLoaded && comments.isNotEmpty()) yt.commentsCount(comments.size) else yt.commentsTitle,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
                     )
                     if (!commentsLoaded && !isLoadingComments) {
                         EstuaryActionButton(
-                            text = "Načíst komentáře",
+                            text = yt.loadComments,
                             isPrimary = false,
                             onClick = onLoadComments
                         )
@@ -2190,12 +2212,12 @@ private fun YouTubeVideoDetailDialog(
                             strokeWidth = 2.dp,
                             color = EstuaryColors.AccentBright
                         )
-                        Text("Načítám komentáře…", style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                        Text(yt.loadingComments, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
                     }
                 } else if (!commentsError.isNullOrBlank()) {
                     Text(commentsError, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.Error)
                 } else if (commentsLoaded && comments.isEmpty()) {
-                    Text("Komentáře jsou vypnuté nebo prázdné.", style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                    Text(yt.commentsDisabled, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
                 } else if (comments.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         comments.take(20).forEach { comment ->
@@ -2265,7 +2287,7 @@ private fun YouTubeVideoDetailDialog(
         },
         confirmButton = {
             EstuaryActionButton(
-                text = "Přehrát",
+                text = common.play,
                 isPrimary = true,
                 onClick = { onPlay(selectedQuality, 0) },
                 leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
@@ -2273,7 +2295,7 @@ private fun YouTubeVideoDetailDialog(
         },
         dismissButton = {
             EstuaryActionButton(
-                text = "Zavřít",
+                text = common.close,
                 isPrimary = false,
                 onClick = onDismiss
             )

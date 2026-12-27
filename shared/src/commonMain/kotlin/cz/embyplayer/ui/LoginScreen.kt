@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
@@ -42,6 +43,8 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -214,27 +217,64 @@ fun LoginScreen(
                             color = EstuaryColors.TextSecondary
                         )
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppLanguage.entries.forEach { lang ->
-                            val isSelected = selectedLanguage == lang
-                            val pillShape = RoundedCornerShape(6.dp)
-                            Text(
-                                text = lang.shortCode,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else EstuaryColors.TextSecondary,
-                                modifier = Modifier
-                                    .clip(pillShape)
-                                    .estuaryFocusBorder(shape = pillShape, scaleOnFocus = 1.05f)
-                                    .background(
-                                        if (isSelected) EstuaryColors.Accent else EstuaryColors.SurfaceElevated
-                                    )
-                                    .clickable { onSelectLanguage(lang) }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    var langMenuExpanded by remember { mutableStateOf(false) }
+                    Box {
+                        val pillShape = RoundedCornerShape(8.dp)
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .estuaryFocusBorder(shape = pillShape, scaleOnFocus = 1.05f)
+                                .background(EstuaryColors.SurfaceElevated)
+                                .clickable { langMenuExpanded = true }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = l.languageLabel,
+                                tint = EstuaryColors.AccentBright,
+                                modifier = Modifier.size(16.dp)
                             )
+                            Text(
+                                text = selectedLanguage.shortCode,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = EstuaryColors.TextPrimary
+                            )
+                            Icon(
+                                imageVector = if (langMenuExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = EstuaryColors.TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = langMenuExpanded,
+                            onDismissRequest = { langMenuExpanded = false },
+                            containerColor = EstuaryColors.SurfaceElevated
+                        ) {
+                            AppLanguage.entries.forEach { lang ->
+                                val isSelected = selectedLanguage == lang
+                                val itemText = if (lang == AppLanguage.SYSTEM) {
+                                    "${lang.shortCode} • ${LocalAppStrings.current.settingsLang.systemDefaultLabel}"
+                                } else {
+                                    "${lang.shortCode} • ${lang.nativeName}"
+                                }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = itemText,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) EstuaryColors.AccentBright else EstuaryColors.TextPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        langMenuExpanded = false
+                                        onSelectLanguage(lang)
+                                    }
+                                )
+                            }
                         }
                     }
                     if (isSystemControlsSupported) {

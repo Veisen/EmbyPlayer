@@ -1,5 +1,6 @@
 package cz.embyplayer.desktop
 
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.storage.OfflineDownloadItem
 import cz.embyplayer.storage.OfflineDownloadStorage
 import cz.embyplayer.storage.sanitizeDownloadFileName
@@ -75,16 +76,16 @@ class DesktopOfflineDownloadStorage : OfflineDownloadStorage {
     }
 
     override fun onDownloadStarted(itemId: String, title: String) {
-        showSystemToast("Stahování zahájeno", title, TrayIcon.MessageType.INFO)
+        showSystemToast(AppStringsRegistry.current.platform.dlToastStarted, title, TrayIcon.MessageType.INFO)
     }
 
     override fun onDownloadCompleted(itemId: String, title: String, totalBytes: Long) {
         val suffix = if (totalBytes > 0L) " (${formatBytes(totalBytes)})" else ""
-        showSystemToast("Staženo pro offline", "$title$suffix", TrayIcon.MessageType.INFO)
+        showSystemToast(AppStringsRegistry.current.platform.dlToastCompleted, "$title$suffix", TrayIcon.MessageType.INFO)
     }
 
     override fun onDownloadFailed(itemId: String, title: String, errorMessage: String) {
-        showSystemToast("Chyba stahování", "$title — ${errorMessage.take(100)}", TrayIcon.MessageType.ERROR)
+        showSystemToast(AppStringsRegistry.current.platform.dlToastError, "$title — ${errorMessage.take(100)}", TrayIcon.MessageType.ERROR)
     }
 
     override fun release() {
@@ -159,7 +160,7 @@ class DesktopOfflineDownloadStorage : OfflineDownloadStorage {
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
-                error("Server vrátil HTTP $code")
+                error(AppStringsRegistry.current.platform.dlServerHttpError(code))
             }
             val total = conn.contentLengthLong.coerceAtLeast(0L)
             var downloaded = 0L

@@ -19,6 +19,7 @@ import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.WatchNextProgram
 import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.HomeSection
@@ -139,13 +140,14 @@ object TvLauncherPublisher {
                     resolvePoster = ::resolvePoster
                 )
 
+                val p = AppStringsRegistry.current.platform
                 // 2) Custom Preview Channels
                 val nextUpEntries = nextUpItems.take(MAX_CHANNEL_ITEMS)
                 syncPreviewChannel(
                     context = appContext,
                     internalId = CHANNEL_NEXT_UP,
-                    displayName = "Další epizody",
-                    description = "Další díly rozkoukaných seriálů z Emby",
+                    displayName = p.tvChannelNextUp,
+                    description = p.tvChannelNextUpDesc,
                     items = nextUpEntries,
                     directPlay = true,
                     resolvePoster = ::resolvePoster
@@ -155,8 +157,8 @@ object TvLauncherPublisher {
                 syncPreviewChannel(
                     context = appContext,
                     internalId = CHANNEL_LATEST_MOVIES,
-                    displayName = "Nedávno přidané: Filmy",
-                    description = "Nejnovější filmy přidané do Emby",
+                    displayName = p.tvChannelMovies,
+                    description = p.tvChannelMoviesDesc,
                     items = movieEntries,
                     directPlay = false,
                     resolvePoster = ::resolvePoster
@@ -166,8 +168,8 @@ object TvLauncherPublisher {
                 syncPreviewChannel(
                     context = appContext,
                     internalId = CHANNEL_LATEST_TV,
-                    displayName = "Nedávno přidané: Seriály",
-                    description = "Nejnovější seriály a epizody přidané do Emby",
+                    displayName = p.tvChannelSeries,
+                    description = p.tvChannelSeriesDesc,
                     items = tvEntries,
                     directPlay = false,
                     resolvePoster = ::resolvePoster

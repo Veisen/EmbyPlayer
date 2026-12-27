@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.AiAssistantSettings
 import cz.embyplayer.model.AiProviderPreset
 import cz.embyplayer.model.AudioPassthroughSettings
@@ -124,6 +125,8 @@ fun SidebarCategoryPreviewPane(
         onDispose { onRegisterRecoverFocus(null) }
     }
 
+    val strings = LocalAppStrings.current
+    val sp = strings.sidebarPreview
     val (rowTitle, cards) = remember(
         target,
         session,
@@ -135,16 +138,17 @@ fun SidebarCategoryPreviewPane(
         cacheStats,
         offlineDownloadsCount,
         isSystemControlsSupported,
-        voiceSearchSupported
+        voiceSearchSupported,
+        strings
     ) {
         when (target) {
-            SidebarPreviewTarget.Search -> "Vyhledávání v knihovně" to buildList {
+            SidebarPreviewTarget.Search -> sp.searchHeader to buildList {
                 add(
                     HomePreviewCardData(
                         id = "search-open",
-                        title = "Otevřít vyhledávání",
-                        subtitle = "Najdi filmy, seriály, epizody a hudbu podle názvu",
-                        badge = "HLEDAT",
+                        title = sp.searchOpenTitle,
+                        subtitle = sp.searchOpenSubtitle,
+                        badge = sp.searchBadge,
                         icon = Icons.Default.Search,
                         onClick = onOpenSearch
                     )
@@ -153,9 +157,9 @@ fun SidebarCategoryPreviewPane(
                     add(
                         HomePreviewCardData(
                             id = "search-voice",
-                            title = "Hlasové vyhledávání",
-                            subtitle = "Řekni název filmu nebo příkaz česky",
-                            badge = "HLAS",
+                            title = sp.voiceSearchTitle,
+                            subtitle = sp.voiceSearchSubtitle,
+                            badge = sp.voiceBadge,
                             icon = Icons.Default.Mic,
                             onClick = onStartVoiceSearch
                         )
@@ -164,8 +168,8 @@ fun SidebarCategoryPreviewPane(
                 add(
                     HomePreviewCardData(
                         id = "search-ai",
-                        title = "Hledat podle děje (AI)",
-                        subtitle = "Popiš děj, téma nebo náladu vlastními slovy",
+                        title = sp.aiPlotTitle,
+                        subtitle = sp.aiPlotSubtitle,
                         badge = "AI",
                         icon = Icons.Default.AutoAwesome,
                         onClick = onOpenAiAssistant
@@ -173,75 +177,75 @@ fun SidebarCategoryPreviewPane(
                 )
             }
 
-            SidebarPreviewTarget.Voice -> "Hlasové ovládání" to listOf(
+            SidebarPreviewTarget.Voice -> sp.voiceHeader to listOf(
                 HomePreviewCardData(
                     id = "voice-start",
-                    title = "Spustit hlasový příkaz",
-                    subtitle = "Klepni nebo stiskni OK a řekni příkaz",
-                    badge = "MIKROFON",
+                    title = sp.voiceStartTitle,
+                    subtitle = sp.voiceStartSubtitle,
+                    badge = sp.micBadge,
                     icon = Icons.Default.Mic,
                     onClick = onStartVoiceSearch
                 ),
                 HomePreviewCardData(
                     id = "voice-ex1",
-                    title = "„Pusť Matrix“",
-                    subtitle = "Okamžitě najde a spustí film nebo seriál",
-                    badge = "PŘÍKLAD",
+                    title = sp.voiceEx1Title,
+                    subtitle = sp.voiceEx1Subtitle,
+                    badge = sp.exampleBadge,
                     icon = Icons.Default.SmartDisplay,
                     onClick = onStartVoiceSearch
                 ),
                 HomePreviewCardData(
                     id = "voice-ex2",
-                    title = "„Najdi neshlédnuté filmy“",
-                    subtitle = "Otevře knihovnu a použije požadovaný filtr",
-                    badge = "FILTR",
+                    title = sp.voiceEx2Title,
+                    subtitle = sp.voiceEx2Subtitle,
+                    badge = sp.filterBadge,
                     icon = Icons.Default.Search,
                     onClick = onStartVoiceSearch
                 )
             )
 
-            SidebarPreviewTarget.AiAssistant -> "AI Asistent & Doporučení" to listOf(
+            SidebarPreviewTarget.AiAssistant -> sp.aiHeader to listOf(
                 HomePreviewCardData(
                     id = "ai-open",
-                    title = "Otevřít AI Asistenta",
-                    subtitle = "Interaktivní vyhledávání podle děje i nálady",
-                    badge = if (aiSettings.isLlmConfigured()) aiSettings.modelName else "LOKÁLNÍ",
+                    title = sp.aiOpenTitle,
+                    subtitle = sp.aiOpenSubtitle,
+                    badge = if (aiSettings.isLlmConfigured()) aiSettings.modelName else sp.localBadge,
                     icon = Icons.Default.AutoAwesome,
                     onClick = onOpenAiAssistant
                 ),
                 HomePreviewCardData(
                     id = "ai-p1",
-                    title = "Večerní sci-fi nebo thriller",
-                    subtitle = "Doporučí nejlepší tituly z tvého serveru",
-                    badge = "TIP",
+                    title = sp.aiSciFiTitle,
+                    subtitle = sp.aiSciFiSubtitle,
+                    badge = sp.tipBadge,
                     icon = Icons.Default.SmartDisplay,
-                    onClick = { onSubmitAiPreset("Doporuč dobrý večerní sci-fi nebo thriller z mé knihovny") }
+                    onClick = { onSubmitAiPreset(sp.aiSciFiPrompt) }
                 ),
                 HomePreviewCardData(
                     id = "ai-p2",
-                    title = "Neshlédnuté komedie",
-                    subtitle = "Rychlý výběr filmů, které jsi ještě neviděl",
-                    badge = "TIP",
+                    title = sp.aiComedyTitle,
+                    subtitle = sp.aiComedySubtitle,
+                    badge = sp.tipBadge,
                     icon = Icons.Default.Search,
-                    onClick = { onSubmitAiPreset("Jaké mám v knihovně dobré neshlédnuté komedie?") }
+                    onClick = { onSubmitAiPreset(sp.aiComedyPrompt) }
                 ),
                 HomePreviewCardData(
                     id = "ai-cfg",
-                    title = "Nastavení AI modelu",
+                    title = sp.aiCfgTitle,
                     subtitle = AiProviderPreset.fromId(aiSettings.providerPreset).label,
-                    badge = "NASTAVENÍ",
+                    badge = sp.settingsBadge,
                     icon = Icons.Default.Settings,
                     onClick = { onOpenSettings(SettingsCategory.AI_VOICE) }
                 )
             )
 
-            SidebarPreviewTarget.SwitchUser -> "Uživatelé a server" to buildList {
+            SidebarPreviewTarget.SwitchUser -> sp.usersHeader to buildList {
                 add(
                     HomePreviewCardData(
                         id = "user-active",
                         title = session.username,
-                        subtitle = "Aktivní profil • ${session.serverName}",
-                        badge = "PŘIHLÁŠEN",
+                        subtitle = sp.activeProfilePrefix(session.serverName),
+                        badge = sp.signedInBadge,
                         icon = Icons.Default.Person,
                         accent = EstuaryColors.Success,
                         onClick = onLogout
@@ -255,7 +259,7 @@ fun SidebarCategoryPreviewPane(
                                 id = "user-${saved.userId}-${saved.serverUrl}",
                                 title = saved.username,
                                 subtitle = saved.serverName,
-                                badge = "PŘEPNOUT",
+                                badge = sp.switchBadge,
                                 icon = Icons.Default.Person,
                                 onClick = { onSwitchSession(saved) }
                             )
@@ -264,9 +268,9 @@ fun SidebarCategoryPreviewPane(
                 add(
                     HomePreviewCardData(
                         id = "user-logout",
-                        title = "Přihlásit jiný účet",
-                        subtitle = "Odhlásí aktuální relaci a otevře výběr serveru",
-                        badge = "ODHLÁSIT",
+                        title = sp.otherAccountTitle,
+                        subtitle = sp.otherAccountSubtitle,
+                        badge = sp.logoutBadge,
                         icon = Icons.AutoMirrored.Filled.Logout,
                         accent = EstuaryColors.Warning,
                         onClick = onLogout
@@ -274,15 +278,15 @@ fun SidebarCategoryPreviewPane(
                 )
             }
 
-            SidebarPreviewTarget.Settings -> "Nastavení systému a přehrávání" to buildList {
+            SidebarPreviewTarget.Settings -> sp.settingsHeader to buildList {
                 add(
                     HomePreviewCardData(
                         id = "cfg-playback",
-                        title = SettingsCategory.PLAYBACK.label,
+                        title = SettingsCategory.PLAYBACK.localizedLabel(strings),
                         subtitle = buildString {
                             append(if (playbackSettings.maxBitrateMbps == 0) "Direct Play" else "Max ${playbackSettings.maxBitrateMbps} Mbps")
                             if (playbackSettings.forceTranscoding) append(" • Transcode")
-                            if (playbackSettings.autoPlayNextEpisode) append(" • Další díl")
+                            if (playbackSettings.autoPlayNextEpisode) append(" • ${sp.nextEpisodeShort}")
                         },
                         badge = if (playbackSettings.maxBitrateMbps == 0) "DIRECT" else "${playbackSettings.maxBitrateMbps} MBPS",
                         icon = SettingsCategory.PLAYBACK.icon,
@@ -292,11 +296,11 @@ fun SidebarCategoryPreviewPane(
                 add(
                     HomePreviewCardData(
                         id = "cfg-audio",
-                        title = SettingsCategory.AUDIO.label,
+                        title = SettingsCategory.AUDIO.localizedLabel(strings),
                         subtitle = if (audioSettings.passthroughEnabled) {
                             "Passthrough • ${detectedCapabilities.outputDeviceName}"
                         } else {
-                            "PCM dekódování • ${detectedCapabilities.outputDeviceName}"
+                            sp.pcmDecodingDevice(detectedCapabilities.outputDeviceName)
                         },
                         badge = if (audioSettings.passthroughEnabled) "PASSTHROUGH" else "PCM",
                         icon = SettingsCategory.AUDIO.icon,
@@ -307,8 +311,8 @@ fun SidebarCategoryPreviewPane(
                 add(
                     HomePreviewCardData(
                         id = "cfg-subtitles",
-                        title = SettingsCategory.SUBTITLES.label,
-                        subtitle = "Zvuk: ${playbackSettings.preferredAudioLanguage.uppercase()} • Titulky: ${playbackSettings.preferredSubtitleLanguage.uppercase()}",
+                        title = SettingsCategory.SUBTITLES.localizedLabel(strings),
+                        subtitle = sp.audioSubSummary(playbackSettings.preferredAudioLanguage.uppercase(), playbackSettings.preferredSubtitleLanguage.uppercase()),
                         badge = "${(playbackSettings.subtitleFontScale * 100).toInt()} %",
                         icon = SettingsCategory.SUBTITLES.icon,
                         onClick = { onOpenSettings(SettingsCategory.SUBTITLES) }
@@ -317,14 +321,20 @@ fun SidebarCategoryPreviewPane(
                 add(
                     HomePreviewCardData(
                         id = "cfg-display",
-                        title = SettingsCategory.DISPLAY.label,
+                        title = SettingsCategory.DISPLAY.localizedLabel(strings),
                         subtitle = if (playbackSettings.screensaverEnabled) {
                             val theme = ScreensaverTheme.fromId(playbackSettings.screensaverTheme)
-                            "${theme.label} • ${playbackSettings.screensaverTimeoutMinutes} min"
+                            val themeLabel = when (theme) {
+                                ScreensaverTheme.FANART_FADE -> strings.model.saverFanartLabel
+                                ScreensaverTheme.BLACK -> strings.model.saverBlackLabel
+                                ScreensaverTheme.DIM -> strings.model.saverDimLabel
+                                ScreensaverTheme.CLOCK_ONLY -> strings.model.saverClockLabel
+                            }
+                            "$themeLabel • ${playbackSettings.screensaverTimeoutMinutes} min"
                         } else {
-                            "Spořič obrazovky vypnut"
+                            sp.screensaverOff
                         },
-                        badge = if (playbackSettings.screensaverEnabled) "SPOŘIČ ON" else "VYPNUTO",
+                        badge = if (playbackSettings.screensaverEnabled) sp.saverOnBadge else sp.offBadge,
                         icon = SettingsCategory.DISPLAY.icon,
                         accent = if (playbackSettings.screensaverEnabled) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
                         onClick = { onOpenSettings(SettingsCategory.DISPLAY) }
@@ -333,13 +343,13 @@ fun SidebarCategoryPreviewPane(
                 add(
                     HomePreviewCardData(
                         id = "cfg-ai",
-                        title = SettingsCategory.AI_VOICE.label,
+                        title = SettingsCategory.AI_VOICE.localizedLabel(strings),
                         subtitle = if (aiSettings.isLlmConfigured()) {
                             "${AiProviderPreset.fromId(aiSettings.providerPreset).label} • ${aiSettings.modelName}"
                         } else {
-                            "Lokální vyhledávání v dějích"
+                            sp.localPlotSearch
                         },
-                        badge = if (aiSettings.enabled) "ZAPNUTO" else "VYPNUTO",
+                        badge = if (aiSettings.enabled) sp.onBadge else sp.offBadge,
                         icon = SettingsCategory.AI_VOICE.icon,
                         onClick = { onOpenSettings(SettingsCategory.AI_VOICE) }
                     )
@@ -347,9 +357,9 @@ fun SidebarCategoryPreviewPane(
                 add(
                     HomePreviewCardData(
                         id = "cfg-server",
-                        title = SettingsCategory.SERVER.label,
+                        title = SettingsCategory.SERVER.localizedLabel(strings),
                         subtitle = "${session.serverName} • ${session.username}",
-                        badge = if (session.isUsingRemoteUrl) "VZDÁLENĚ" else "LAN",
+                        badge = if (session.isUsingRemoteUrl) sp.remoteBadge else "LAN",
                         icon = SettingsCategory.SERVER.icon,
                         onClick = { onOpenSettings(SettingsCategory.SERVER) }
                     )
@@ -357,8 +367,8 @@ fun SidebarCategoryPreviewPane(
                 add(
                     HomePreviewCardData(
                         id = "cfg-offline",
-                        title = SettingsCategory.OFFLINE.label,
-                        subtitle = "$offlineDownloadsCount staženo • ${cacheStats.fileCount} v cache (${((cacheStats.totalBytes / (1024.0 * 1024.0)) * 10).toInt() / 10.0} MB)",
+                        title = SettingsCategory.OFFLINE.localizedLabel(strings),
+                        subtitle = sp.offlineCacheSummary(offlineDownloadsCount, cacheStats.fileCount, "${((cacheStats.totalBytes / (1024.0 * 1024.0)) * 10).toInt() / 10.0}"),
                         badge = "CACHE",
                         icon = SettingsCategory.OFFLINE.icon,
                         onClick = { onOpenSettings(SettingsCategory.OFFLINE) }
@@ -367,13 +377,13 @@ fun SidebarCategoryPreviewPane(
                 add(
                     HomePreviewCardData(
                         id = "cfg-security",
-                        title = SettingsCategory.SECURITY.label,
+                        title = SettingsCategory.SECURITY.localizedLabel(strings),
                         subtitle = if (playbackSettings.parentalPin.isNotBlank()) {
-                            "Rodičovský zámek (PIN) je aktivní"
+                            sp.pinActive
                         } else {
-                            "PIN není nastaven"
+                            sp.pinNotSet
                         },
-                        badge = if (playbackSettings.parentalPin.isNotBlank()) "PIN ON" else "VOLNÉ",
+                        badge = if (playbackSettings.parentalPin.isNotBlank()) "PIN ON" else sp.pinOpenBadge,
                         icon = SettingsCategory.SECURITY.icon,
                         accent = if (playbackSettings.parentalPin.isNotBlank()) EstuaryColors.Success else EstuaryColors.TextSecondary,
                         onClick = { onOpenSettings(SettingsCategory.SECURITY) }
@@ -383,9 +393,9 @@ fun SidebarCategoryPreviewPane(
                     add(
                         HomePreviewCardData(
                             id = "cfg-system",
-                            title = SettingsCategory.SYSTEM.label,
-                            subtitle = SettingsCategory.SYSTEM.subtitle,
-                            badge = "SYSTÉM",
+                            title = SettingsCategory.SYSTEM.localizedLabel(strings),
+                            subtitle = SettingsCategory.SYSTEM.localizedSubtitle(strings),
+                            badge = sp.systemBadge,
                             icon = SettingsCategory.SYSTEM.icon,
                             onClick = { onOpenSettings(SettingsCategory.SYSTEM) }
                         )
@@ -472,7 +482,7 @@ fun SidebarCategoryPreviewPane(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = if (target == SidebarPreviewTarget.AiAssistant) "Doporučené / Nedávné položky" else "Nedávno přidané na serveru",
+                            text = if (target == SidebarPreviewTarget.AiAssistant) sp.recommendedRecent else sp.recentlyAddedServer,
                             color = Color.White,
                             fontSize = if (isCompactWidth || isCompactHeight) 15.sp else 19.sp,
                             fontWeight = FontWeight.Normal,

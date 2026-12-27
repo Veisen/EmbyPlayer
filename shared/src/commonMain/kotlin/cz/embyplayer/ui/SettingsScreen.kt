@@ -135,41 +135,41 @@ enum class SettingsCategory(
 
 private data class BitrateOption(val mbps: Int, val label: String)
 
-private val BITRATE_OPTIONS = listOf(
-    BitrateOption(0, "Neomezeno (Direct Play)"),
+private fun bitrateOptions(s: cz.embyplayer.i18n.SettingsStrings) = listOf(
+    BitrateOption(0, s.bitrateUnlimited),
     BitrateOption(80, "80 Mbps"),
     BitrateOption(40, "40 Mbps"),
     BitrateOption(20, "20 Mbps"),
     BitrateOption(10, "10 Mbps"),
-    BitrateOption(4, "4 Mbps (Mobilní)")
+    BitrateOption(4, s.bitrateMobile)
 )
 
 private data class LanguageOption(val code: String, val label: String)
 
-private val AUDIO_LANGUAGE_OPTIONS = listOf(
-    LanguageOption("auto", "Ze souboru (Auto)"),
-    LanguageOption("ces", "Čeština"),
-    LanguageOption("slk", "Slovenština"),
-    LanguageOption("eng", "Angličtina"),
-    LanguageOption("deu", "Němčina"),
-    LanguageOption("pol", "Polština"),
-    LanguageOption("jpn", "Japonština")
+private fun audioLanguageOptions(s: cz.embyplayer.i18n.SettingsStrings) = listOf(
+    LanguageOption("auto", s.langAutoFile),
+    LanguageOption("ces", s.langCzech),
+    LanguageOption("slk", s.langSlovak),
+    LanguageOption("eng", s.langEnglish),
+    LanguageOption("deu", s.langGerman),
+    LanguageOption("pol", s.langPolish),
+    LanguageOption("jpn", s.langJapanese)
 )
 
-private val SUBTITLE_LANGUAGE_OPTIONS = listOf(
-    LanguageOption("off", "Vypnuto"),
-    LanguageOption("ces", "Čeština"),
-    LanguageOption("slk", "Slovenština"),
-    LanguageOption("eng", "Angličtina"),
-    LanguageOption("deu", "Němčina"),
-    LanguageOption("pol", "Polština"),
-    LanguageOption("auto", "Ze souboru (Auto)")
+private fun subtitleLanguageOptions(s: cz.embyplayer.i18n.SettingsStrings) = listOf(
+    LanguageOption("off", s.langOff),
+    LanguageOption("ces", s.langCzech),
+    LanguageOption("slk", s.langSlovak),
+    LanguageOption("eng", s.langEnglish),
+    LanguageOption("deu", s.langGerman),
+    LanguageOption("pol", s.langPolish),
+    LanguageOption("auto", s.langAutoFile)
 )
 
 private data class ResolutionOption(val height: Int, val label: String)
 
-private val DIRECT_PLAY_RESOLUTION_OPTIONS = listOf(
-    ResolutionOption(0, "Neomezeno"),
+private fun directPlayResolutionOptions(s: cz.embyplayer.i18n.SettingsStrings) = listOf(
+    ResolutionOption(0, s.resUnlimited),
     ResolutionOption(2160, "4K (2160p)"),
     ResolutionOption(1080, "Full HD (1080p)"),
     ResolutionOption(720, "HD (720p)"),
@@ -252,17 +252,21 @@ fun SettingsScreen(
     }
 
     val renderActiveCategory: @Composable () -> Unit = {
+        val strings = LocalAppStrings.current
+        val st = strings.settings
+        val common = strings.common
+        val detail = strings.detail
         when (selectedCategory) {
             SettingsCategory.PLAYBACK -> {
-                SettingsCard(title = "Video a Transkódování (Emby)") {
+                SettingsCard(title = st.playbackCardTitle) {
                     Text(
-                        text = "Maximální datový tok (Bitrate)",
+                        text = st.maxBitrateLabel,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
                     )
                     Text(
-                        text = "Při omezení datového toku Emby server automaticky spustí HLS transkódování.",
+                        text = st.maxBitrateHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
@@ -270,7 +274,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        BITRATE_OPTIONS.forEach { option ->
+                        bitrateOptions(st).forEach { option ->
                             val selected = playbackSettings.maxBitrateMbps == option.mbps
                             EstuaryFilterChip(
                                 selected = selected,
@@ -285,13 +289,13 @@ fun SettingsScreen(
                     HorizontalDivider(color = EstuaryColors.BorderSubtle)
 
                     Text(
-                        text = "Maximální rozlišení pro Direct Play",
+                        text = st.maxDirectPlayResLabel,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
                     )
                     Text(
-                        text = "Videa s vyšším rozlišením, než je zde nastaveno, se automaticky přetranskódují na serveru na zvolené rozlišení.",
+                        text = st.maxDirectPlayResHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
@@ -299,7 +303,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        DIRECT_PLAY_RESOLUTION_OPTIONS.forEach { option ->
+                        directPlayResolutionOptions(st).forEach { option ->
                             EstuaryFilterChip(
                                 selected = playbackSettings.maxDirectPlayHeight == option.height,
                                 onClick = {
@@ -313,8 +317,8 @@ fun SettingsScreen(
                     HorizontalDivider(color = EstuaryColors.BorderSubtle)
 
                     SettingsToggleRow(
-                        title = "Vynutit transkódování na serveru",
-                        subtitle = "Vždy přehrávat přes HLS transkódování (užitečné pro testování nebo slabší klienty)",
+                        title = st.forceTranscodeTitle,
+                        subtitle = st.forceTranscodeSubtitle,
                         checked = playbackSettings.forceTranscoding,
                         onCheckedChange = {
                             onUpdatePlaybackSettings(playbackSettings.copy(forceTranscoding = it))
@@ -322,8 +326,8 @@ fun SettingsScreen(
                     )
 
                     SettingsToggleRow(
-                        title = "Preferovat HEVC při transkódování",
-                        subtitle = "Nižší datový tok při stejné kvalitě, pokud server podporuje HEVC enkodér",
+                        title = st.preferHevcTitle,
+                        subtitle = st.preferHevcSubtitle,
                         checked = playbackSettings.preferHevcInTranscode,
                         onCheckedChange = {
                             onUpdatePlaybackSettings(playbackSettings.copy(preferHevcInTranscode = it))
@@ -332,8 +336,8 @@ fun SettingsScreen(
 
                     if (platformKind != PlatformKind.DESKTOP) {
                         SettingsToggleRow(
-                            title = "Automaticky přepínat rozlišení a Hz TV",
-                            subtitle = "Přepne HDMI výstup podle videa (4K / 1080p / 720p a snímkové frekvence) a po skončení vrátí výchozí režim",
+                            title = st.autoSwitchDisplayTitle,
+                            subtitle = st.autoSwitchDisplaySubtitle,
                             checked = playbackSettings.autoSwitchDisplayMode,
                             onCheckedChange = {
                                 onUpdatePlaybackSettings(playbackSettings.copy(autoSwitchDisplayMode = it))
@@ -342,8 +346,8 @@ fun SettingsScreen(
                     }
 
                     SettingsToggleRow(
-                        title = "Automaticky přehrát další díl seriálu",
-                        subtitle = "Před koncem epizody zobrazí odpočet a spustí následující díl (i přes konec série)",
+                        title = st.autoPlayNextTitle,
+                        subtitle = st.autoPlayNextSubtitle,
                         checked = playbackSettings.autoPlayNextEpisode,
                         onCheckedChange = {
                             onUpdatePlaybackSettings(playbackSettings.copy(autoPlayNextEpisode = it))
@@ -352,13 +356,13 @@ fun SettingsScreen(
 
                     if (playbackSettings.autoPlayNextEpisode) {
                         Text(
-                            text = "Kontrola „Stále sleduješ?“ (ochrana před usnutím)",
+                            text = st.stillWatchingTitle,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = EstuaryColors.TextPrimary
                         )
                         Text(
-                            text = "Po zvoleném počtu automatických přechodů bez potvrzení se přehrávání pozastaví (jinak se po 60 s vypne).",
+                            text = st.stillWatchingHint,
                             style = MaterialTheme.typography.bodySmall,
                             color = EstuaryColors.TextSecondary
                         )
@@ -367,12 +371,12 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(
-                                0 to "Vypnuto",
-                                2 to "2. díl",
-                                3 to "3. díl",
-                                4 to "4. díl",
-                                5 to "5. díl",
-                                6 to "6. díl"
+                                0 to st.langOff,
+                                2 to st.episodeNth(2),
+                                3 to st.episodeNth(3),
+                                4 to st.episodeNth(4),
+                                5 to st.episodeNth(5),
+                                6 to st.episodeNth(6)
                             ).forEach { (limit, label) ->
                                 EstuaryFilterChip(
                                     selected = playbackSettings.stillWatchingEpisodeLimit == limit,
@@ -386,8 +390,8 @@ fun SettingsScreen(
                     }
 
                     SettingsToggleRow(
-                        title = "Automaticky přeskakovat znělku (Intro)",
-                        subtitle = "Pokud má epizoda značku Intro/Znělka, přeskočí ji automaticky bez nutnosti kliknutí",
+                        title = st.autoSkipIntroTitle,
+                        subtitle = st.autoSkipIntroSubtitle,
                         checked = playbackSettings.autoSkipIntro,
                         onCheckedChange = {
                             onUpdatePlaybackSettings(playbackSettings.copy(autoSkipIntro = it))
@@ -397,8 +401,8 @@ fun SettingsScreen(
                     if (platformKind == PlatformKind.DESKTOP) {
                         if (onSetDesktopFullscreen != null) {
                             SettingsToggleRow(
-                                title = "Celoobrazovkový režim (Fullscreen)",
-                                subtitle = "Přepne okno a celou obrazovku (také F11 nebo Alt+Enter). Poslední stav se uloží a obnoví při dalším spuštění.",
+                                title = st.fullscreenTitle,
+                                subtitle = st.fullscreenSubtitle,
                                 checked = isDesktopFullscreen,
                                 onCheckedChange = onSetDesktopFullscreen
                             )
@@ -409,8 +413,8 @@ fun SettingsScreen(
                             onValueChange = {
                                 onUpdatePlaybackSettings(playbackSettings.copy(vlcLibraryPath = it))
                             },
-                            label = "Složka s libVLC (volitelné, pro vestavěný přehrávač)",
-                            placeholder = "např. C:\\Program Files\\VideoLAN\\VLC nebo /Applications/VLC.app/Contents/MacOS/lib",
+                            label = st.vlcPathLabel,
+                            placeholder = "C:\\Program Files\\VideoLAN\\VLC / /Applications/VLC.app/Contents/MacOS/lib",
                             modifier = Modifier.fillMaxWidth()
                         )
                         EstuaryTextInput(
@@ -418,8 +422,8 @@ fun SettingsScreen(
                             onValueChange = {
                                 onUpdatePlaybackSettings(playbackSettings.copy(mpvExecutablePath = it))
                             },
-                            label = "Záložní cesta k mpv (pokud není dostupné libVLC)",
-                            placeholder = "např. /usr/bin/mpv nebo C:\\mpv\\mpv.exe",
+                            label = st.mpvPathLabel,
+                            placeholder = "/usr/bin/mpv / C:\\mpv\\mpv.exe",
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -427,7 +431,7 @@ fun SettingsScreen(
             }
 
             SettingsCategory.AUDIO -> {
-                SettingsCard(title = "Zvuk a průchod na zesilovač (Passthrough)") {
+                SettingsCard(title = st.audioCardTitle) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -437,18 +441,18 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Detekovaný výstup: ${detectedCapabilities.outputDeviceName}",
+                                text = st.detectedOutput(detectedCapabilities.outputDeviceName),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = EstuaryColors.AccentBright
                             )
                             val hwCodecs = if (detectedCapabilities.supportedPassthroughCodecs.isEmpty()) {
-                                "Pouze PCM / bez hardwarového passthrough"
+                                st.pcmOnlyNoHw
                             } else {
                                 detectedCapabilities.supportedPassthroughCodecs.joinToString(", ") { it.displayName }
                             }
                             Text(
-                                text = "Podporováno zařízením: $hwCodecs (max ${detectedCapabilities.maxChannelCount} kanálů)",
+                                text = st.supportedByDevice(hwCodecs, detectedCapabilities.maxChannelCount),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = EstuaryColors.TextSecondary
                             )
@@ -461,7 +465,7 @@ fun SettingsScreen(
                             }
                         }
                         EstuaryActionButton(
-                            text = "Obnovit",
+                            text = common.refresh,
                             isPrimary = false,
                             onClick = onRefreshCapabilities
                         )
@@ -470,8 +474,8 @@ fun SettingsScreen(
                     HorizontalDivider(color = EstuaryColors.BorderSubtle)
 
                     SettingsToggleRow(
-                        title = "Povolit průchod zvuku (Audio Passthrough)",
-                        subtitle = "Pošle zakódovaný bitstream přímo do AVR/soundbaru místo dekódování na PCM",
+                        title = st.enablePassthroughTitle,
+                        subtitle = st.enablePassthroughSubtitle,
                         checked = audioSettings.passthroughEnabled,
                         onCheckedChange = onTogglePassthrough
                     )
@@ -480,15 +484,22 @@ fun SettingsScreen(
                         AudioCodec.entries.forEach { codec ->
                             val hwSupported = detectedCapabilities.supportedPassthroughCodecs.contains(codec)
                             val hwHint = if (detectedCapabilities.isExternalOrHdmi && hwSupported) {
-                                " • Detekováno na HDMI"
+                                st.detectedOnHdmi
                             } else if (detectedCapabilities.isExternalOrHdmi) {
-                                " • Nedetekováno na HDMI (na vlastní riziko)"
+                                st.notDetectedOnHdmi
                             } else {
                                 ""
                             }
+                            val codecDesc = when (codec) {
+                                cz.embyplayer.model.AudioCodec.AC3 -> strings.model.codecAc3Desc
+                                cz.embyplayer.model.AudioCodec.EAC3 -> strings.model.codecEac3Desc
+                                cz.embyplayer.model.AudioCodec.TRUEHD -> strings.model.codecTrueHdDesc
+                                cz.embyplayer.model.AudioCodec.DTS -> strings.model.codecDtsDesc
+                                cz.embyplayer.model.AudioCodec.DTS_HD -> strings.model.codecDtsHdDesc
+                            }
                             SettingsToggleRow(
                                 title = codec.displayName,
-                                subtitle = codec.description + hwHint,
+                                subtitle = codecDesc + hwHint,
                                 checked = audioSettings.isCodecEnabled(codec),
                                 onCheckedChange = { onToggleCodec(codec, it) }
                             )
@@ -496,16 +507,16 @@ fun SettingsScreen(
                     }
 
                     SettingsToggleRow(
-                        title = "Povolit vícekánálový PCM fallback",
-                        subtitle = "Když je passthrough vypnutý, dekódovat AC-3/E-AC-3 lokálně místo transkódování na serveru",
+                        title = st.pcmFallbackTitle,
+                        subtitle = st.pcmFallbackSubtitle,
                         checked = audioSettings.preferMultichannelPcmFallback,
                         onCheckedChange = onTogglePcmFallback
                     )
                 }
 
-                SettingsCard(title = "Výchozí jazyk zvuku") {
+                SettingsCard(title = st.audioLangCardTitle) {
                     Text(
-                        text = "Výchozí jazyk zvuku (pokud je dostupný)",
+                        text = st.defaultAudioLang,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
@@ -514,7 +525,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        AUDIO_LANGUAGE_OPTIONS.forEach { lang ->
+                        audioLanguageOptions(st).forEach { lang ->
                             EstuaryFilterChip(
                                 selected = playbackSettings.preferredAudioLanguage.equals(lang.code, ignoreCase = true),
                                 onClick = {
@@ -526,7 +537,7 @@ fun SettingsScreen(
                     }
 
                     Text(
-                        text = "Záložní jazyk zvuku (když výchozí není dostupný)",
+                        text = st.fallbackAudioLang,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
@@ -535,7 +546,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        AUDIO_LANGUAGE_OPTIONS.forEach { lang ->
+                        audioLanguageOptions(st).forEach { lang ->
                             EstuaryFilterChip(
                                 selected = playbackSettings.fallbackAudioLanguage.equals(lang.code, ignoreCase = true),
                                 onClick = {
@@ -549,9 +560,9 @@ fun SettingsScreen(
             }
 
             SettingsCategory.SUBTITLES -> {
-                SettingsCard(title = "Výchozí jazyk titulků") {
+                SettingsCard(title = st.subLangCardTitle) {
                     Text(
-                        text = "Výchozí jazyk titulků (pokud jsou dostupné)",
+                        text = st.defaultSubLang,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
@@ -560,7 +571,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        SUBTITLE_LANGUAGE_OPTIONS.forEach { lang ->
+                        subtitleLanguageOptions(st).forEach { lang ->
                             EstuaryFilterChip(
                                 selected = playbackSettings.preferredSubtitleLanguage.equals(lang.code, ignoreCase = true),
                                 onClick = {
@@ -572,7 +583,7 @@ fun SettingsScreen(
                     }
 
                     Text(
-                        text = "Záložní jazyk titulků (když výchozí nejsou dostupné)",
+                        text = st.fallbackSubLang,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = EstuaryColors.TextPrimary
@@ -581,7 +592,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        SUBTITLE_LANGUAGE_OPTIONS.forEach { lang ->
+                        subtitleLanguageOptions(st).forEach { lang ->
                             EstuaryFilterChip(
                                 selected = playbackSettings.fallbackSubtitleLanguage.equals(lang.code, ignoreCase = true),
                                 onClick = {
@@ -594,9 +605,9 @@ fun SettingsScreen(
                 }
 
                 if (platformKind != PlatformKind.DESKTOP) {
-                    SettingsCard(title = "Vzhled titulků") {
+                    SettingsCard(title = st.subAppearanceCardTitle) {
                         Text(
-                            text = "Velikost textu",
+                            text = st.textSizeLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = EstuaryColors.TextPrimary
@@ -605,7 +616,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(0.8f to "Menší (80 %)", 1.0f to "Normální", 1.25f to "Větší (125 %)", 1.5f to "Velké (150 %)").forEach { (scale, label) ->
+                            listOf(0.8f to st.sizeSmaller80, 1.0f to st.sizeNormal, 1.25f to st.sizeLarger125, 1.5f to st.sizeLarge150).forEach { (scale, label) ->
                                 EstuaryFilterChip(
                                     selected = kotlin.math.abs(playbackSettings.subtitleFontScale - scale) < 0.05f,
                                     onClick = { onUpdatePlaybackSettings(playbackSettings.copy(subtitleFontScale = scale)) },
@@ -615,7 +626,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Pozadí pod titulky",
+                            text = st.subBackgroundLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = EstuaryColors.TextPrimary
@@ -624,7 +635,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(0.0f to "Žádné", 0.55f to "Poloprůhledné", 0.85f to "Tmavé").forEach { (opacity, label) ->
+                            listOf(0.0f to st.bgNone, 0.55f to st.bgSemiTransparent, 0.85f to st.bgDark).forEach { (opacity, label) ->
                                 EstuaryFilterChip(
                                     selected = kotlin.math.abs(playbackSettings.subtitleBackgroundOpacity - opacity) < 0.05f,
                                     onClick = { onUpdatePlaybackSettings(playbackSettings.copy(subtitleBackgroundOpacity = opacity)) },
@@ -634,7 +645,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Barva textu",
+                            text = st.textColorLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = EstuaryColors.TextPrimary
@@ -643,7 +654,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf("WHITE" to "Bílá", "YELLOW" to "Žlutá", "CYAN" to "Tyrkysová").forEach { (code, label) ->
+                            listOf("WHITE" to st.colorWhite, "YELLOW" to st.colorYellow, "CYAN" to st.colorCyan).forEach { (code, label) ->
                                 EstuaryFilterChip(
                                     selected = playbackSettings.subtitleTextColor.equals(code, ignoreCase = true),
                                     onClick = { onUpdatePlaybackSettings(playbackSettings.copy(subtitleTextColor = code)) },
@@ -693,17 +704,17 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsCard(title = "Spořič obrazovky") {
+                SettingsCard(title = st.saverCardTitle) {
                     val activeTheme = ScreensaverTheme.fromId(playbackSettings.screensaverTheme)
                     Text(
-                        text = "Aktivuje se při nečinnosti mimo přehrávání videa. Spořič nedrží obrazovku zapnutou — systémové vypnutí TV / uspání při nečinnosti (Android TV i Raspberry Pi / Linux) funguje dál beze změny.",
+                        text = st.saverDescription,
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
 
                     SettingsToggleRow(
-                        title = "Povolit spořič obrazovky",
-                        subtitle = "Spustí zvolený motiv po nastavené době nečinnosti",
+                        title = st.saverEnableTitle,
+                        subtitle = st.saverEnableSubtitle,
                         checked = playbackSettings.screensaverEnabled,
                         onCheckedChange = {
                             onUpdatePlaybackSettings(playbackSettings.copy(screensaverEnabled = it))
@@ -717,7 +728,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Spustit po nečinnosti: ${playbackSettings.screensaverTimeoutMinutes} min",
+                                text = st.saverStartAfter(playbackSettings.screensaverTimeoutMinutes),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = EstuaryColors.TextPrimary
@@ -766,7 +777,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Motiv spořiče",
+                            text = st.saverThemeLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = EstuaryColors.TextPrimary
@@ -776,17 +787,29 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             ScreensaverTheme.entries.forEach { theme ->
+                                val themeLabel = when (theme) {
+                                    ScreensaverTheme.FANART_FADE -> strings.model.saverFanartLabel
+                                    ScreensaverTheme.BLACK -> strings.model.saverBlackLabel
+                                    ScreensaverTheme.DIM -> strings.model.saverDimLabel
+                                    ScreensaverTheme.CLOCK_ONLY -> strings.model.saverClockLabel
+                                }
                                 EstuaryFilterChip(
                                     selected = activeTheme == theme,
                                     onClick = {
                                         onUpdatePlaybackSettings(playbackSettings.copy(screensaverTheme = theme.id))
                                     },
-                                    label = theme.label
+                                    label = themeLabel
                                 )
                             }
                         }
+                        val activeThemeDesc = when (activeTheme) {
+                            ScreensaverTheme.FANART_FADE -> strings.model.saverFanartDesc
+                            ScreensaverTheme.BLACK -> strings.model.saverBlackDesc
+                            ScreensaverTheme.DIM -> strings.model.saverDimDesc
+                            ScreensaverTheme.CLOCK_ONLY -> strings.model.saverClockDesc
+                        }
                         Text(
-                            text = activeTheme.description,
+                            text = activeThemeDesc,
                             style = MaterialTheme.typography.labelSmall,
                             color = EstuaryColors.TextSecondary
                         )
@@ -798,7 +821,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Interval změny obrázku: ${playbackSettings.screensaverSlideSeconds} s",
+                                    text = st.saverSlideInterval(playbackSettings.screensaverSlideSeconds),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = EstuaryColors.TextPrimary
@@ -848,8 +871,8 @@ fun SettingsScreen(
                         HorizontalDivider(color = EstuaryColors.BorderSubtle)
 
                         SettingsToggleRow(
-                            title = "Zobrazovat čas (hodiny)",
-                            subtitle = "Hodiny se jemně posouvají po obrazovce proti vypálení OLED",
+                            title = st.saverShowClockTitle,
+                            subtitle = st.saverShowClockSubtitle,
                             checked = playbackSettings.screensaverShowClock,
                             onCheckedChange = {
                                 onUpdatePlaybackSettings(playbackSettings.copy(screensaverShowClock = it))
@@ -858,8 +881,8 @@ fun SettingsScreen(
 
                         if (playbackSettings.screensaverShowClock) {
                             SettingsToggleRow(
-                                title = "Zobrazovat datum pod hodinami",
-                                subtitle = "Např. středa 23. 12. 2026",
+                                title = st.saverShowDateTitle,
+                                subtitle = st.saverShowDateSubtitle,
                                 checked = playbackSettings.screensaverShowDate,
                                 onCheckedChange = {
                                     onUpdatePlaybackSettings(playbackSettings.copy(screensaverShowDate = it))
@@ -867,7 +890,7 @@ fun SettingsScreen(
                             )
 
                             Text(
-                                text = "Velikost hodin",
+                                text = st.saverClockSizeLabel,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = EstuaryColors.TextPrimary
@@ -877,9 +900,9 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 listOf(
-                                    0.75f to "Menší",
-                                    1.0f to "Normální",
-                                    1.3f to "Velké"
+                                    0.75f to st.sizeSmaller,
+                                    1.0f to st.sizeNormal,
+                                    1.3f to st.sizeLarge
                                 ).forEach { (scale, label) ->
                                     EstuaryFilterChip(
                                         selected = kotlin.math.abs(playbackSettings.screensaverClockScale - scale) < 0.05f,
@@ -894,18 +917,18 @@ fun SettingsScreen(
                     }
 
                     EstuaryActionButton(
-                        text = "Vyzkoušet spořič hned",
+                        text = st.saverPreviewButton,
                         isPrimary = false,
                         onClick = onPreviewScreensaver
                     )
                 }
 
-                SettingsCard(title = "Automatické vypnutí displeje / TV při nečinnosti") {
+                SettingsCard(title = st.displaySleepCardTitle) {
                     Text(
                         text = if (playbackSettings.displaySleepTimeoutMinutes <= 0) {
-                            "Stav: Vypnuto"
+                            st.displaySleepOffStatus
                         } else {
-                            "Vypnout displej po: ${playbackSettings.displaySleepTimeoutMinutes} min nečinnosti"
+                            st.displaySleepAfterStatus(playbackSettings.displaySleepTimeoutMinutes)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -913,9 +936,9 @@ fun SettingsScreen(
                     )
                     Text(
                         text = if (isSystemControlsSupported) {
-                            "Na Linuxu / Raspberry Pi vypne HDMI signál (a volitelně pošle TV do standby přes HDMI-CEC). Jakékoli tlačítko na ovladači displej znovu probudí."
+                            st.displaySleepHintLinux
                         } else {
-                            "Při nečinnosti (když se nic nepřehrává) zobrazí čistě černou obrazovku bez zámku podsvícení, aby TV / LCD mohlo přejít do úsporného režimu podle nastavení systému."
+                            st.displaySleepHintOther
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
@@ -943,7 +966,7 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(
-                            0 to "Vypnuto",
+                            0 to st.langOff,
                             15 to "15 min",
                             30 to "30 min",
                             60 to "60 min",
@@ -962,8 +985,8 @@ fun SettingsScreen(
                     }
                     if (isSystemControlsSupported && playbackSettings.displaySleepTimeoutMinutes > 0) {
                         SettingsToggleRow(
-                            title = "Poslat TV do standby přes HDMI-CEC",
-                            subtitle = "Při automatickém uspání vypne i připojenou TV/LCD",
+                            title = st.displaySleepCecTitle,
+                            subtitle = st.displaySleepCecSubtitle,
                             checked = playbackSettings.displaySleepStandbyTv,
                             onCheckedChange = {
                                 onUpdatePlaybackSettings(playbackSettings.copy(displaySleepStandbyTv = it))
@@ -977,14 +1000,14 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Skutečné uspání zařízení (Usnadnění / Accessibility)",
+                                text = st.realSleepTitle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = EstuaryColors.TextPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                             EstuaryBadge(
-                                text = if (platformSleepPermissionEnabled) "Aktivní" else "Neaktivní",
+                                text = if (platformSleepPermissionEnabled) common.active else common.inactive,
                                 containerColor = if (platformSleepPermissionEnabled) {
                                     EstuaryColors.Success.copy(alpha = 0.25f)
                                 } else {
@@ -998,7 +1021,7 @@ fun SettingsScreen(
                             )
                         }
                         Text(
-                            text = "Volitelně umožní aplikaci přímo uspat Android / Android TV (GLOBAL_ACTION_LOCK_SCREEN) bez nutnosti čekat na systémový časovač. Na telefonu/tabletu navíc ztlumí jas na minimum. Služba nečte obsah obrazovky ani klávesy.",
+                            text = st.realSleepDescription,
                             style = MaterialTheme.typography.bodySmall,
                             color = EstuaryColors.TextSecondary
                         )
@@ -1008,14 +1031,14 @@ fun SettingsScreen(
                         ) {
                             if (onOpenPlatformSleepSettings != null) {
                                 EstuaryActionButton(
-                                    text = if (platformSleepPermissionEnabled) "Nastavení Usnadnění" else "Povolit v Usnadnění",
+                                    text = if (platformSleepPermissionEnabled) st.accessibilitySettingsButton else st.enableAccessibilityButton,
                                     isPrimary = !platformSleepPermissionEnabled,
                                     onClick = onOpenPlatformSleepSettings
                                 )
                             }
                             if (platformSleepPermissionEnabled && onTestPlatformSleep != null) {
                                 EstuaryActionButton(
-                                    text = "Vyzkoušet uspání teď",
+                                    text = st.testSleepNowButton,
                                     isPrimary = false,
                                     onClick = onTestPlatformSleep
                                 )
@@ -1084,32 +1107,32 @@ fun SettingsScreen(
             }
 
             SettingsCategory.AI_VOICE -> {
-                SettingsCard(title = "Chytrý AI hlasový asistent a doporučení") {
+                SettingsCard(title = st.aiCardTitle) {
                     var showApiKey by remember { mutableStateOf(false) }
 
                     Text(
-                        text = "Umožňuje přirozeně komunikovat hlasem nebo textem (např. „chci film kde někdo cestuje časem“) a vybírat z filmů a seriálů na vašem Emby serveru. Bez API klíče běží vestavěný lokální vyhledávač podle děje a žánrů.",
+                        text = st.aiCardDescription,
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
 
                     SettingsToggleRow(
-                        title = "Povolit chytrého asistenta",
-                        subtitle = "Přirozené věty a popisy děje automaticky předá AI asistentovi",
+                        title = st.aiEnableTitle,
+                        subtitle = st.aiEnableSubtitle,
                         checked = aiSettings.enabled,
                         onCheckedChange = { onUpdateAiSettings(aiSettings.copy(enabled = it)) }
                     )
 
                     if (aiSettings.enabled) {
                         SettingsToggleRow(
-                            title = "Směřovat všechny hlasové dotazy přes AI",
-                            subtitle = "Kromě přímých povelů (Domů, Zpět, Pauza…) bude AI vyhodnocovat úplně všechny věty",
+                            title = st.aiAlwaysVoiceTitle,
+                            subtitle = st.aiAlwaysVoiceSubtitle,
                             checked = aiSettings.alwaysUseAiForVoice,
                             onCheckedChange = { onUpdateAiSettings(aiSettings.copy(alwaysUseAiForVoice = it)) }
                         )
 
                         Text(
-                            text = "Poskytovatel AI (OpenAI-kompatibilní API)",
+                            text = st.aiProviderLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = EstuaryColors.TextPrimary
@@ -1159,7 +1182,7 @@ fun SettingsScreen(
                             value = aiSettings.modelName,
                             onValueChange = { onUpdateAiSettings(aiSettings.copy(modelName = it)) },
                             label = "Model",
-                            placeholder = "např. gemini-2.5-flash, llama-3.3-70b-versatile, gpt-4o-mini",
+                            placeholder = st.aiModelPlaceholder,
                             colors = textFieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1167,14 +1190,14 @@ fun SettingsScreen(
                         EstuaryTextInput(
                             value = aiSettings.apiKey,
                             onValueChange = { onUpdateAiSettings(aiSettings.copy(apiKey = it)) },
-                            label = "API klíč (pro Ollama není potřeba; Gemini/Groq mají bezplatný tarif)",
-                            placeholder = "Vlož API klíč...",
+                            label = st.aiApiKeyLabel,
+                            placeholder = st.aiApiKeyPlaceholder,
                             isPassword = !showApiKey,
                             trailingIcon = {
                                 IconButton(onClick = { showApiKey = !showApiKey }) {
                                     Icon(
                                         imageVector = if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = if (showApiKey) "Skrýt klíč" else "Zobrazit klíč",
+                                        contentDescription = if (showApiKey) st.hideKey else st.showKey,
                                         tint = EstuaryColors.TextSecondary
                                     )
                                 }
@@ -1188,7 +1211,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             EstuaryActionButton(
-                                text = if (isTestingAi) "Testuji AI..." else "Otestovat AI",
+                                text = if (isTestingAi) st.testingAi else st.testAi,
                                 isPrimary = false,
                                 onClick = { if (!isTestingAi) onTestAiConnection() }
                             )
@@ -1196,7 +1219,7 @@ fun SettingsScreen(
                                 Text(
                                     text = aiTestStatus,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (aiTestStatus.startsWith("Chyba")) EstuaryColors.Error else EstuaryColors.Success,
+                                    color = if (aiTestStatus.startsWith("Chyba") || aiTestStatus.startsWith(detail.errorPrefix)) EstuaryColors.Error else EstuaryColors.Success,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -1206,10 +1229,10 @@ fun SettingsScreen(
             }
 
             SettingsCategory.OFFLINE -> {
-                SettingsCard(title = "Stažené soubory (Offline / PC)") {
+                SettingsCard(title = st.offlineCardTitle) {
                     if (downloadDirectoryPath.isNotBlank()) {
                         Text(
-                            text = "Složka: $downloadDirectoryPath",
+                            text = st.folderPrefix(downloadDirectoryPath),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                             color = EstuaryColors.TextSecondary
@@ -1217,7 +1240,7 @@ fun SettingsScreen(
                     }
                     if (canOpenDownloadDirectory) {
                         EstuaryActionButton(
-                            text = "Otevřít složku se soubory",
+                            text = st.openFolderButton,
                             isPrimary = false,
                             onClick = onOpenDownloadDirectory,
                             leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) }
@@ -1225,7 +1248,7 @@ fun SettingsScreen(
                     }
                     if (offlineDownloads.isEmpty()) {
                         Text(
-                            text = "Zatím nejsou žádné stažené filmy ani epizody. Tlačítko „Stáhnout offline“ najdeš na detailu každého filmu nebo epizody.",
+                            text = st.noOfflineDownloads,
                             style = MaterialTheme.typography.bodySmall,
                             color = EstuaryColors.TextSecondary
                         )
@@ -1253,9 +1276,9 @@ fun SettingsScreen(
                                     color = EstuaryColors.TextPrimary
                                 )
                                 val statusText = when (dl.status) {
-                                    DownloadStatus.DOWNLOADING -> "Stahuje se… $sizeText (${(dl.progressFraction * 100).toInt()} %)"
-                                    DownloadStatus.COMPLETED -> "Připraveno offline • $sizeText"
-                                    DownloadStatus.FAILED -> "Chyba: ${dl.errorMessage ?: "neznámá"}"
+                                    DownloadStatus.DOWNLOADING -> st.dlStatusDownloading(sizeText, (dl.progressFraction * 100).toInt())
+                                    DownloadStatus.COMPLETED -> st.dlStatusCompleted(sizeText)
+                                    DownloadStatus.FAILED -> st.dlStatusFailed(dl.errorMessage ?: common.unknownError)
                                 }
                                 Text(
                                     text = statusText,
@@ -1277,13 +1300,13 @@ fun SettingsScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (dl.status == DownloadStatus.COMPLETED) {
                                         EstuaryActionButton(
-                                            text = "Přehrát offline",
+                                            text = detail.playOffline,
                                             isPrimary = true,
                                             onClick = { onPlayOfflineDownload(dl) }
                                         )
                                     }
                                     EstuaryActionButton(
-                                        text = if (dl.status == DownloadStatus.DOWNLOADING) "Zrušit" else "Smazat",
+                                        text = if (dl.status == DownloadStatus.DOWNLOADING) common.cancel else st.deleteButton,
                                         isPrimary = false,
                                         onClick = { onCancelOrDeleteDownload(dl.itemId) }
                                     )
@@ -1293,7 +1316,7 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsCard(title = "Cache knihovny na disku") {
+                SettingsCard(title = st.cacheCardTitle) {
                     val mb = (cacheStats.totalBytes / (1024.0 * 1024.0))
                     val sizeLabel = if (cacheStats.totalBytes < 1024L * 1024L) {
                         "${cacheStats.totalBytes / 1024L} KB"
@@ -1301,12 +1324,12 @@ fun SettingsScreen(
                         "${((mb * 10).toInt() / 10.0)} MB"
                     }
                     Text(
-                        text = "Uloženo ${cacheStats.fileCount} cache souborů ($sizeLabel) pro okamžité načítání tisíců filmů a seriálů.",
+                        text = st.cacheSummary(cacheStats.fileCount, sizeLabel),
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
                     EstuaryActionButton(
-                        text = "Vymazat cache knihovny",
+                        text = st.clearCacheButton,
                         isPrimary = false,
                         onClick = onClearCache
                     )
@@ -1314,16 +1337,12 @@ fun SettingsScreen(
             }
 
             SettingsCategory.SECURITY -> {
-                SettingsCard(title = "Rodičovský zámek (PIN)") {
+                SettingsCard(title = st.securityCardTitle) {
                     var pinInput by remember { mutableStateOf("") }
                     var pinStatus by remember { mutableStateOf<String?>(null) }
                     val hasPin = playbackSettings.parentalPin.isNotBlank()
                     Text(
-                        text = if (hasPin) {
-                            "PIN je aktivní. Vyžaduje se při přepnutí profilu, odhlášení a změně PINu."
-                        } else {
-                            "Nepovinný 4místný PIN kód pro ochranu přepínání profilů a odhlášení."
-                        },
+                        text = if (hasPin) st.pinActiveDesc else st.pinInactiveDesc,
                         style = MaterialTheme.typography.bodySmall,
                         color = if (hasPin) EstuaryColors.Success else EstuaryColors.TextSecondary
                     )
@@ -1341,8 +1360,8 @@ fun SettingsScreen(
                             pinInput = next.filter { it.isDigit() }.take(4)
                             pinStatus = null
                         },
-                        label = "Nový 4místný PIN",
-                        placeholder = "např. 1234",
+                        label = st.newPinLabel,
+                        placeholder = "1234",
                         isPassword = true,
                         colors = pinColors,
                         modifier = Modifier.fillMaxWidth()
@@ -1352,16 +1371,16 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         EstuaryActionButton(
-                            text = if (hasPin) "Změnit PIN" else "Nastavit PIN",
+                            text = if (hasPin) st.changePinButton else st.setPinButton,
                             isPrimary = false,
                             onClick = {
                                 if (pinInput.length != 4) {
-                                    pinStatus = "Chyba: PIN musí mít přesně 4 číslice."
+                                    pinStatus = st.pinLengthError
                                 } else {
-                                    onRequestParentalPin("Zadej aktuální PIN pro změnu") {
+                                    onRequestParentalPin(st.pinPromptChange) {
                                         onUpdatePlaybackSettings(playbackSettings.copy(parentalPin = pinInput))
                                         pinInput = ""
-                                        pinStatus = "Rodičovský PIN byl uložen."
+                                        pinStatus = st.pinSavedNotice
                                     }
                                 }
                             },
@@ -1369,13 +1388,13 @@ fun SettingsScreen(
                         )
                         if (hasPin) {
                             EstuaryActionButton(
-                                text = "Zrušit PIN",
+                                text = st.removePinButton,
                                 isPrimary = false,
                                 onClick = {
-                                    onRequestParentalPin("Zadej aktuální PIN pro vypnutí zámku") {
+                                    onRequestParentalPin(st.pinPromptDisable) {
                                         onUpdatePlaybackSettings(playbackSettings.copy(parentalPin = ""))
                                         pinInput = ""
-                                        pinStatus = "Rodičovský PIN byl vypnut."
+                                        pinStatus = st.pinDisabledNotice
                                     }
                                 }
                             )
@@ -1385,29 +1404,30 @@ fun SettingsScreen(
                         Text(
                             text = pinStatus!!,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (pinStatus!!.startsWith("Chyba")) EstuaryColors.Error else EstuaryColors.Success
+                            color = if (pinStatus!!.startsWith("Chyba") || pinStatus!!.startsWith(detail.errorPrefix)) EstuaryColors.Error else EstuaryColors.Success
                         )
                     }
                 }
             }
 
             SettingsCategory.SERVER -> {
+                val loginStr = strings.login
                 if (isServerAdmin) {
-                    SettingsCard(title = "Správa Emby serveru (Účet správce)") {
+                    SettingsCard(title = st.serverAdminCardTitle) {
                         Text(
-                            text = "Aktivní relace, skenování a správa knihoven, plánované úlohy, uživatelé a oprávnění, konfigurace serveru/transkódování/sítě, logy, pluginy a API klíče.",
+                            text = st.serverAdminCardDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = EstuaryColors.TextSecondary
                         )
                         EstuaryActionButton(
-                            text = "Otevřít správu serveru",
+                            text = st.openServerAdminButton,
                             isPrimary = true,
                             onClick = onOpenServerAdmin
                         )
                     }
                 }
 
-                SettingsCard(title = "Připojený Emby server a vzdálený přístup") {
+                SettingsCard(title = st.serverConnCardTitle) {
                     var localUrl by remember(session.profileKey(), session.localServerUrl) {
                         mutableStateOf(session.effectiveLocalUrl())
                     }
@@ -1423,7 +1443,7 @@ fun SettingsScreen(
                     var showToken by remember { mutableStateOf(false) }
                     var copiedNotice by remember { mutableStateOf<String?>(null) }
 
-                    val activeBadge = if (session.isUsingRemoteUrl) "Vzdálená" else "LAN"
+                    val activeBadge = if (session.isUsingRemoteUrl) st.badgeRemote else "LAN"
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1442,7 +1462,7 @@ fun SettingsScreen(
                         )
                     }
                     Text(
-                        text = "Uživatel: ${session.username} • Platforma: ${platformKind.name}",
+                        text = st.userPlatformLine(session.username, platformKind.name),
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
@@ -1461,7 +1481,7 @@ fun SettingsScreen(
                     EstuaryTextInput(
                         value = localUrl,
                         onValueChange = { localUrl = it },
-                        label = "Lokální (LAN) adresa",
+                        label = st.localUrlLabel,
                         placeholder = "http://192.168.1.100:8096",
                         colors = connFieldColors,
                         modifier = Modifier.fillMaxWidth()
@@ -1469,7 +1489,7 @@ fun SettingsScreen(
                     EstuaryTextInput(
                         value = remoteUrl,
                         onValueChange = { remoteUrl = it },
-                        label = "Vzdálená adresa (Cloudflare)",
+                        label = st.remoteUrlLabel,
                         placeholder = "https://emby.domena.cz",
                         colors = connFieldColors,
                         modifier = Modifier.fillMaxWidth()
@@ -1477,7 +1497,7 @@ fun SettingsScreen(
                     EstuaryTextInput(
                         value = headerName,
                         onValueChange = { headerName = it },
-                        label = "Název HTTP hlavičky",
+                        label = st.headerNameLabel,
                         placeholder = ServerSession.DEFAULT_REMOTE_AUTH_HEADER,
                         colors = connFieldColors,
                         modifier = Modifier.fillMaxWidth()
@@ -1485,14 +1505,14 @@ fun SettingsScreen(
                     EstuaryTextInput(
                         value = token,
                         onValueChange = { token = it },
-                        label = "Vygenerovaný tajný token",
-                        placeholder = "Klikni na Vygenerovat...",
+                        label = st.secretTokenLabel,
+                        placeholder = st.tokenPlaceholder,
                         isPassword = !showToken,
                         trailingIcon = {
                             IconButton(onClick = { showToken = !showToken }) {
                                 Icon(
                                     imageVector = if (showToken) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showToken) "Skrýt token" else "Zobrazit token",
+                                    contentDescription = if (showToken) loginStr.hideToken else loginStr.showToken,
                                     tint = EstuaryColors.TextSecondary
                                 )
                             }
@@ -1507,32 +1527,32 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         EstuaryActionButton(
-                            text = "Vygenerovat token",
+                            text = loginStr.generateToken,
                             isPrimary = false,
                             onClick = {
                                 token = generateSecureRemoteToken()
                                 showToken = true
-                                copiedNotice = "Nový token vygenerován (nezapomeň uložit a vložit do Cloudflare)."
+                                copiedNotice = st.tokenGeneratedSaveHint
                             },
                             leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) }
                         )
                         EstuaryActionButton(
-                            text = "Kopírovat token",
+                            text = loginStr.copyToken,
                             isPrimary = false,
                             onClick = {
                                 if (token.isNotBlank()) {
                                     clipboard.setText(AnnotatedString(token.trim()))
-                                    copiedNotice = "Token zkopírován do schránky."
+                                    copiedNotice = loginStr.tokenCopiedNotice
                                 }
                             },
                             leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
                         )
                         EstuaryActionButton(
-                            text = "Kopírovat CF WAF pravidlo",
+                            text = loginStr.copyCfWafRule,
                             isPrimary = false,
                             onClick = {
                                 clipboard.setText(AnnotatedString(wafExpr))
-                                copiedNotice = "CF WAF pravidlo zkopírováno do schránky."
+                                copiedNotice = loginStr.cfWafCopiedNotice
                             },
                             leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
                         )
@@ -1570,24 +1590,24 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         EstuaryActionButton(
-                            text = if (showQrCode) "Skrýt QR kód" else "Zobrazit QR kód",
+                            text = if (showQrCode) st.hideQrButton else st.showQrButton,
                             isPrimary = false,
                             onClick = { showQrCode = !showQrCode },
                             leadingIcon = { Icon(Icons.Default.QrCode2, contentDescription = null) }
                         )
                         EstuaryActionButton(
-                            text = "Exportovat konfig (pro TV)",
+                            text = st.exportConfigButton,
                             isPrimary = false,
                             onClick = {
                                 clipboard.setText(AnnotatedString(exportCode))
-                                copiedNotice = "Konfigurační kód (EMBYCFG:…) zkopírován do schránky."
+                                copiedNotice = st.exportConfigCopied
                             },
                             leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
                         )
                         EstuaryFilterChip(
                             selected = includeAiInExport,
                             onClick = { includeAiInExport = !includeAiInExport },
-                            label = if (includeAiInExport) "Včetně AI klíče ✓" else "Přibalit AI klíč"
+                            label = if (includeAiInExport) st.includeAiKeyOn else st.includeAiKeyOff
                         )
                     }
                     if (showQrCode) {
@@ -1598,7 +1618,7 @@ fun SettingsScreen(
                         ) {
                             QrCodeImage(content = exportCode, size = 220.dp)
                             Text(
-                                text = "Naskenuj QR kód telefonem pro přenos adres a tokenu (EMBYCFG:…)",
+                                text = st.qrHint,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = EstuaryColors.TextSecondary
                             )
@@ -1612,13 +1632,13 @@ fun SettingsScreen(
                         EstuaryTextInput(
                             value = importBundleInput,
                             onValueChange = { importBundleInput = it },
-                            label = "Importovat konfig (EMBYCFG:...)",
-                            placeholder = "Vlož kód z jiného zařízení",
+                            label = st.importConfigLabel,
+                            placeholder = st.importConfigPlaceholder,
                             colors = connFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                         EstuaryActionButton(
-                            text = "Import",
+                            text = st.importButton,
                             isPrimary = false,
                             onClick = {
                                 val parsed = ConfigTransfer.decode(importBundleInput)
@@ -1629,9 +1649,9 @@ fun SettingsScreen(
                                     if (parsed.remoteAuthToken.isNotBlank()) token = parsed.remoteAuthToken
                                     onApplyImportedAiConfig(parsed)
                                     importBundleInput = ""
-                                    copiedNotice = "Konfigurace načtena – nezapomeň kliknout na Uložit připojení."
+                                    copiedNotice = st.configLoadedHint
                                 } else {
-                                    copiedNotice = "Neplatný kód (musí začínat EMBYCFG:)."
+                                    copiedNotice = loginStr.invalidConfigNotice
                                 }
                             }
                         )
@@ -1642,12 +1662,12 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         EstuaryActionButton(
-                            text = "Uložit připojení",
+                            text = st.saveConnectionButton,
                             isPrimary = true,
                             onClick = { onUpdateConnectionConfig(localUrl, remoteUrl, headerName, token) }
                         )
                         EstuaryActionButton(
-                            text = if (isTestingConnection) "Testuji..." else "Otestovat vzdálenou",
+                            text = if (isTestingConnection) st.testingConnection else st.testRemoteButton,
                             isPrimary = false,
                             onClick = {
                                 if (!isTestingConnection) onTestRemoteConnection(remoteUrl, headerName, token)
@@ -1655,7 +1675,7 @@ fun SettingsScreen(
                         )
                         if (session.hasRemoteServer()) {
                             EstuaryActionButton(
-                                text = if (session.isUsingRemoteUrl) "Přepnout na LAN" else "Přepnout na vzdálenou",
+                                text = if (session.isUsingRemoteUrl) st.switchToLanButton else st.switchToRemoteButton,
                                 isPrimary = false,
                                 onClick = { onSwitchConnectionEndpoint(!session.isUsingRemoteUrl) }
                             )
@@ -1665,13 +1685,13 @@ fun SettingsScreen(
                         Text(
                             text = connectionTestStatus,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (connectionTestStatus.startsWith("Chyba")) EstuaryColors.Error else EstuaryColors.Success
+                            color = if (connectionTestStatus.startsWith("Chyba") || connectionTestStatus.startsWith(detail.errorPrefix)) EstuaryColors.Error else EstuaryColors.Success
                         )
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
                     EstuaryActionButton(
-                        text = "Odhlásit se ze serveru",
+                        text = st.logoutServerButton,
                         isPrimary = false,
                         onClick = onLogout
                     )
@@ -1681,14 +1701,14 @@ fun SettingsScreen(
             }
 
             SettingsCategory.SYSTEM -> {
-                SettingsCard(title = "Systém (Raspberry Pi / Linux)") {
+                SettingsCard(title = st.systemCardTitle) {
                     Text(
-                        text = "Rozlišení a obnovovací frekvence displeje, Wi-Fi, zvukový výstup, Bluetooth, nastavení HDMI-CEC (probuzení a uspání TV, OSD název, hlasitost), SSH, časové pásmo, úsporný režim, záloha nastavení, restart aplikace i zařízení a vypnutí.",
+                        text = st.systemCardDesc,
                         style = MaterialTheme.typography.bodySmall,
                         color = EstuaryColors.TextSecondary
                     )
                     EstuaryActionButton(
-                        text = "Otevřít nastavení systému",
+                        text = st.openSystemControlsButton,
                         isPrimary = true,
                         onClick = onOpenSystemControls
                     )
@@ -1702,7 +1722,7 @@ fun SettingsScreen(
         if (useTwoPane) {
             val sidebarWidth = if (maxWidth < 960.dp) 220.dp else 264.dp
             Row(modifier = Modifier.fillMaxSize()) {
-                // Levý panel kategorií
+                // Category sidebar
                 Column(
                     modifier = Modifier
                         .width(sidebarWidth)
@@ -1728,13 +1748,13 @@ fun SettingsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Zpět",
+                                    contentDescription = LocalAppStrings.current.common.back,
                                     tint = EstuaryColors.TextPrimary
                                 )
                             }
                         }
                         Text(
-                            text = "Nastavení",
+                            text = LocalAppStrings.current.settings.title,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = EstuaryColors.TextPrimary,
@@ -1858,13 +1878,13 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Zpět",
+                                contentDescription = LocalAppStrings.current.common.back,
                                 tint = EstuaryColors.TextPrimary
                             )
                         }
                     }
                     Text(
-                        text = "Nastavení",
+                        text = LocalAppStrings.current.settings.title,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = EstuaryColors.TextPrimary,

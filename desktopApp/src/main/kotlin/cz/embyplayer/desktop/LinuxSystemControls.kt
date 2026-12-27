@@ -1,5 +1,6 @@
 package cz.embyplayer.desktop
 
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.system.AudioOutputInfo
 import cz.embyplayer.system.BluetoothDeviceInfo
 import cz.embyplayer.system.CecSettings
@@ -114,14 +115,14 @@ class LinuxSystemControls : SystemControls {
         scope.launch {
             val ok = applyModeCommand(mode)
             if (!ok) {
-                setStatus("Nepodařilo se nastavit rozlišení ${mode.label}.", isError = true)
+                setStatus(AppStringsRegistry.current.systemControls.linuxResFailed(mode.label), isError = true)
                 return@launch
             }
             val updated = loadDisplayModesInternal()
             _state.update {
                 it.copy(
                     displayModes = updated.modes,
-                    statusMessage = "Rozlišení změněno na ${mode.label}. Potvrď do 15 s.",
+                    statusMessage = AppStringsRegistry.current.systemControls.linuxResChanged(mode.label),
                     isStatusError = false
                 )
             }
@@ -137,7 +138,7 @@ class LinuxSystemControls : SystemControls {
         _state.update {
             it.copy(
                 pendingDisplayRevert = null,
-                statusMessage = "Rozlišení potvrzeno.",
+                statusMessage = AppStringsRegistry.current.systemControls.linuxResConfirmed,
                 isStatusError = false
             )
         }
@@ -154,7 +155,7 @@ class LinuxSystemControls : SystemControls {
                 it.copy(
                     pendingDisplayRevert = null,
                     displayModes = updated.modes,
-                    statusMessage = "Obnoveno předchozí rozlišení ${pending.previousMode.label}.",
+                    statusMessage = AppStringsRegistry.current.systemControls.linuxResReverted(pending.previousMode.label),
                     isStatusError = false
                 )
             }
@@ -195,7 +196,7 @@ class LinuxSystemControls : SystemControls {
                 }
             }
         }
-        return DisplayLoadResult("Nedostupné", emptyList())
+        return DisplayLoadResult(AppStringsRegistry.current.systemControls.linuxUnavailable, emptyList())
     }
 
     private suspend fun applyModeCommand(mode: DisplayModeInfo): Boolean {
@@ -292,7 +293,7 @@ class LinuxSystemControls : SystemControls {
         scope.launch {
             val res = runCmd("nmcli", "radio", "wifi", if (enabled) "on" else "off")
             if (res.exitCode != 0) {
-                setStatus("Wi-Fi přepnutí selhalo: ${res.output}", isError = true)
+                setStatus(AppStringsRegistry.current.systemControls.linuxWifiToggleFailed(res.output), isError = true)
             } else {
                 delay(800L)
                 val (on, nets) = loadWifiInternal(rescan = enabled)
@@ -300,7 +301,7 @@ class LinuxSystemControls : SystemControls {
                     it.copy(
                         wifiEnabled = on,
                         wifiNetworks = nets,
-                        statusMessage = if (enabled) "Wi-Fi zapnuto." else "Wi-Fi vypnuto.",
+                        statusMessage = if (enabled) AppStringsRegistry.current.systemControls.linuxWifiEnabled else AppStringsRegistry.current.systemControls.linuxWifiDisabled,
                         isStatusError = false
                     )
                 }
@@ -311,7 +312,7 @@ class LinuxSystemControls : SystemControls {
     override fun connectWifi(ssid: String, password: String?) {
         if (!isSupported) return
         scope.launch {
-            _state.update { it.copy(isLoading = true, statusMessage = "Připojuji k „$ssid“…", isStatusError = false) }
+            _state.update { it.copy(isLoading = true, statusMessage = AppStringsRegistry.current.systemControls.linuxWifiConnecting(ssid), isStatusError = false) }
             val res = if (!password.isNullOrBlank()) {
                 runCmd("nmcli", "device", "wifi", "connect", ssid, "password", password, timeoutSec = 25)
             } else {
@@ -326,7 +327,7 @@ class LinuxSystemControls : SystemControls {
                     wifiEnabled = on,
                     wifiNetworks = nets,
                     health = health.copy(displayBackend = it.health.displayBackend),
-                    statusMessage = if (res.exitCode == 0) "Připojeno k „$ssid“." else "Připojení selhalo: ${res.output.take(180)}",
+                    statusMessage = if (res.exitCode == 0) AppStringsRegistry.current.systemControls.linuxWifiConnected(ssid) else AppStringsRegistry.current.systemControls.linuxWifiConnectFailed(res.output.take(180)),
                     isStatusError = res.exitCode != 0
                 )
             }
@@ -344,7 +345,7 @@ class LinuxSystemControls : SystemControls {
                 runCmd("nmcli", "device", "disconnect", activeDev)
             }
             val (on, nets) = loadWifiInternal(rescan = false)
-            _state.update { it.copy(wifiEnabled = on, wifiNetworks = nets, statusMessage = "Wi-Fi odpojeno.", isStatusError = false) }
+            _state.update { it.copy(wifiEnabled = on, wifiNetworks = nets, statusMessage = AppStringsRegistry.current.systemControls.linuxWifiDisconnected, isStatusError = false) }
         }
     }
 
@@ -353,7 +354,7 @@ class LinuxSystemControls : SystemControls {
         scope.launch {
             runCmd("nmcli", "connection", "delete", ssid)
             val (on, nets) = loadWifiInternal(rescan = false)
-            _state.update { it.copy(wifiEnabled = on, wifiNetworks = nets, statusMessage = "Síť „$ssid“ zapomenuta.", isStatusError = false) }
+            _state.update { it.copy(wifiEnabled = on, wifiNetworks = nets, statusMessage = AppStringsRegistry.current.systemControls.linuxWifiForgotten(ssid), isStatusError = false) }
         }
     }
 
@@ -384,7 +385,7 @@ class LinuxSystemControls : SystemControls {
             if (ssid.isBlank()) return@forEach
             val active = parts[0].trim() == "*"
             val signal = parts[2].trim().toIntOrNull() ?: 0
-            val security = parts[3].trim().ifBlank { "Otevřená" }
+            val security = parts[3].trim().ifBlank { AppStringsRegistry.current.systemControls.openSecurity }
             val info = WifiNetworkInfo(
                 ssid = ssid,
                 signal = signal,
@@ -456,7 +457,7 @@ class LinuxSystemControls : SystemControls {
                 it.copy(
                     audioOutputs = outputs,
                     health = it.health.copy(audioVolumePercent = vol),
-                    statusMessage = if (ok) "Audio výstup: ${output.name}" else "Nepodařilo se změnit audio výstup.",
+                    statusMessage = if (ok) AppStringsRegistry.current.systemControls.linuxAudioChanged(output.name) else AppStringsRegistry.current.systemControls.linuxAudioFailed,
                     isStatusError = !ok
                 )
             }
@@ -551,7 +552,7 @@ class LinuxSystemControls : SystemControls {
                 it.copy(
                     bluetoothEnabled = on,
                     bluetoothDevices = devices,
-                    statusMessage = if (enabled) "Bluetooth zapnut." else "Bluetooth vypnut.",
+                    statusMessage = if (enabled) AppStringsRegistry.current.systemControls.linuxBtEnabled else AppStringsRegistry.current.systemControls.linuxBtDisabled,
                     isStatusError = false
                 )
             }
@@ -561,7 +562,7 @@ class LinuxSystemControls : SystemControls {
     override fun scanBluetooth() {
         if (!isSupported) return
         scope.launch {
-            _state.update { it.copy(bluetoothScanning = true, statusMessage = "Vyhledávám Bluetooth zařízení (6 s)…", isStatusError = false) }
+            _state.update { it.copy(bluetoothScanning = true, statusMessage = AppStringsRegistry.current.systemControls.linuxBtScanning, isStatusError = false) }
             runCmd("bluetoothctl", "--timeout", "6", "scan", "on", timeoutSec = 10)
             val (on, devices) = loadBluetoothInternal()
             _state.update { it.copy(bluetoothScanning = false, bluetoothEnabled = on, bluetoothDevices = devices, statusMessage = null) }
@@ -571,7 +572,7 @@ class LinuxSystemControls : SystemControls {
     override fun pairAndConnectBluetooth(mac: String) {
         if (!isSupported) return
         scope.launch {
-            _state.update { it.copy(isLoading = true, statusMessage = "Páruji a připojuji $mac…", isStatusError = false) }
+            _state.update { it.copy(isLoading = true, statusMessage = AppStringsRegistry.current.systemControls.linuxBtPairing(mac), isStatusError = false) }
             runCmd("bluetoothctl", "pair", mac, timeoutSec = 15)
             runCmd("bluetoothctl", "trust", mac, timeoutSec = 8)
             val conn = runCmd("bluetoothctl", "connect", mac, timeoutSec = 15)
@@ -581,7 +582,7 @@ class LinuxSystemControls : SystemControls {
                     isLoading = false,
                     bluetoothEnabled = on,
                     bluetoothDevices = devices,
-                    statusMessage = if (conn.exitCode == 0) "Bluetooth zařízení připojeno." else "Připojení selhalo: ${conn.output.take(120)}",
+                    statusMessage = if (conn.exitCode == 0) AppStringsRegistry.current.systemControls.linuxBtConnected else AppStringsRegistry.current.systemControls.linuxBtConnectFailed(conn.output.take(120)),
                     isStatusError = conn.exitCode != 0
                 )
             }
@@ -593,7 +594,7 @@ class LinuxSystemControls : SystemControls {
         scope.launch {
             runCmd("bluetoothctl", "disconnect", mac)
             val (on, devices) = loadBluetoothInternal()
-            _state.update { it.copy(bluetoothEnabled = on, bluetoothDevices = devices, statusMessage = "Zařízení odpojeno.", isStatusError = false) }
+            _state.update { it.copy(bluetoothEnabled = on, bluetoothDevices = devices, statusMessage = AppStringsRegistry.current.systemControls.linuxBtDisconnected, isStatusError = false) }
         }
     }
 
@@ -602,7 +603,7 @@ class LinuxSystemControls : SystemControls {
         scope.launch {
             runCmd("bluetoothctl", "remove", mac)
             val (on, devices) = loadBluetoothInternal()
-            _state.update { it.copy(bluetoothEnabled = on, bluetoothDevices = devices, statusMessage = "Zařízení odebráno.", isStatusError = false) }
+            _state.update { it.copy(bluetoothEnabled = on, bluetoothDevices = devices, statusMessage = AppStringsRegistry.current.systemControls.linuxBtRemoved, isStatusError = false) }
         }
     }
 
@@ -651,9 +652,9 @@ class LinuxSystemControls : SystemControls {
                 it.copy(
                     health = health.copy(displayBackend = it.health.displayBackend),
                     statusMessage = if (res.exitCode == 0) {
-                        if (enabled) "SSH povoleno." else "SSH zakázáno."
+                        if (enabled) AppStringsRegistry.current.systemControls.linuxSshEnabled else AppStringsRegistry.current.systemControls.linuxSshDisabled
                     } else {
-                        "SSH nelze přepnout (chybí sudo pravidlo): ${res.output.take(120)}"
+                        AppStringsRegistry.current.systemControls.linuxSshFailed(res.output.take(120))
                     },
                     isStatusError = res.exitCode != 0
                 )
@@ -671,9 +672,9 @@ class LinuxSystemControls : SystemControls {
                 it.copy(
                     health = health.copy(displayBackend = it.health.displayBackend),
                     statusMessage = if (res.exitCode == 0) {
-                        if (enabled) "HDMI-CEC zapnuto." else "HDMI-CEC vypnuto."
+                        if (enabled) AppStringsRegistry.current.systemControls.linuxCecEnabled else AppStringsRegistry.current.systemControls.linuxCecDisabled
                     } else {
-                        "HDMI-CEC služba není dostupná."
+                        AppStringsRegistry.current.systemControls.linuxCecUnavailable
                     },
                     isStatusError = res.exitCode != 0
                 )
@@ -689,7 +690,7 @@ class LinuxSystemControls : SystemControls {
             _state.update {
                 it.copy(
                     health = health.copy(displayBackend = it.health.displayBackend),
-                    statusMessage = if (res.exitCode == 0) "Časové pásmo nastaveno na $timezone." else "Chyba změny pásma: ${res.output.take(120)}",
+                    statusMessage = if (res.exitCode == 0) AppStringsRegistry.current.systemControls.linuxTzSet(timezone) else AppStringsRegistry.current.systemControls.linuxTzFailed(res.output.take(120)),
                     isStatusError = res.exitCode != 0
                 )
             }
@@ -750,7 +751,7 @@ class LinuxSystemControls : SystemControls {
                 )
             }
             if (saved.isFailure) {
-                setStatus("Nelze uložit nastavení CEC: ${saved.exceptionOrNull()?.message}", isError = true)
+                setStatus(AppStringsRegistry.current.systemControls.linuxCecSaveFailed(saved.exceptionOrNull()?.message.orEmpty()), isError = true)
                 return@launch
             }
             _state.update { it.copy(cecSettings = normalized) }
@@ -758,19 +759,19 @@ class LinuxSystemControls : SystemControls {
             if (cecActive) {
                 val res = runCmd("sudo", "-n", "systemctl", "restart", "embyplayer-cec.service")
                 setStatus(
-                    if (res.exitCode == 0) "Nastavení HDMI-CEC uloženo a služba restartována."
-                    else "Nastavení HDMI-CEC uloženo (restart služby vyžaduje sudo pravidlo).",
+                    if (res.exitCode == 0) AppStringsRegistry.current.systemControls.linuxCecSavedRestarted
+                    else AppStringsRegistry.current.systemControls.linuxCecSavedNoSudo,
                     isError = false
                 )
             } else {
-                setStatus("Nastavení HDMI-CEC uloženo.", isError = false)
+                setStatus(AppStringsRegistry.current.systemControls.linuxCecSaved, isError = false)
             }
         }
     }
 
     private suspend fun sendCecClientCommand(command: String): CmdResult = withContext(Dispatchers.IO) {
         if (!hasCommand("cec-client")) {
-            return@withContext CmdResult(-1, "cec-client není nainstalován")
+            return@withContext CmdResult(-1, AppStringsRegistry.current.systemControls.linuxCecNoClient)
         }
         try {
             val proc = ProcessBuilder("cec-client", "-s", "-d", "1")
@@ -800,8 +801,8 @@ class LinuxSystemControls : SystemControls {
             val r1 = sendCecClientCommand("on 0")
             sendCecClientCommand("as")
             setStatus(
-                if (r1.exitCode == 0) "Odeslán příkaz k probuzení TV přes HDMI-CEC."
-                else "HDMI-CEC probuzení selhalo: ${r1.output.take(100)}",
+                if (r1.exitCode == 0) AppStringsRegistry.current.systemControls.linuxCecWakeSent
+                else AppStringsRegistry.current.systemControls.linuxCecWakeFailed(r1.output.take(100)),
                 isError = r1.exitCode != 0
             )
         }
@@ -812,8 +813,8 @@ class LinuxSystemControls : SystemControls {
         scope.launch {
             val res = sendCecClientCommand("standby 0")
             setStatus(
-                if (res.exitCode == 0) "Odeslán příkaz k uspání TV přes HDMI-CEC."
-                else "HDMI-CEC uspání selhalo: ${res.output.take(100)}",
+                if (res.exitCode == 0) AppStringsRegistry.current.systemControls.linuxCecStandbySent
+                else AppStringsRegistry.current.systemControls.linuxCecStandbyFailed(res.output.take(100)),
                 isError = res.exitCode != 0
             )
         }
@@ -824,8 +825,8 @@ class LinuxSystemControls : SystemControls {
         scope.launch {
             val res = sendCecClientCommand("as")
             setStatus(
-                if (res.exitCode == 0) "Přepnut HDMI vstup TV na toto zařízení."
-                else "HDMI-CEC přepnutí zdroje selhalo: ${res.output.take(100)}",
+                if (res.exitCode == 0) AppStringsRegistry.current.systemControls.linuxCecSourceSent
+                else AppStringsRegistry.current.systemControls.linuxCecSourceFailed(res.output.take(100)),
                 isError = res.exitCode != 0
             )
         }
@@ -867,8 +868,8 @@ class LinuxSystemControls : SystemControls {
             }
             val off = setDisplayPowerInternal(false)
             setStatus(
-                if (off) "Úsporný režim aktivní. Pro probuzení stiskněte libovolné tlačítko na ovladači."
-                else "Úsporný režim: displej se nepodařilo vypnout (chybí wlr-randr/xset/vcgencmd).",
+                if (off) AppStringsRegistry.current.systemControls.linuxSleepActive
+                else AppStringsRegistry.current.systemControls.linuxSleepFailed,
                 isError = !off
             )
         }
@@ -880,7 +881,7 @@ class LinuxSystemControls : SystemControls {
             runCatching { if (asleepMarkerFile.exists()) asleepMarkerFile.delete() }
             val on = setDisplayPowerInternal(true)
             setStatus(
-                if (on) "Displej probuzen." else "Probuzení displeje selhalo.",
+                if (on) AppStringsRegistry.current.systemControls.linuxDisplayWoken else AppStringsRegistry.current.systemControls.linuxDisplayWakeFailed,
                 isError = !on
             )
         }
@@ -894,14 +895,14 @@ class LinuxSystemControls : SystemControls {
             }
             val res = runCmd("sudo", "-n", "systemctl", "suspend")
             if (res.exitCode != 0) {
-                setStatus("Suspend není podporován nebo chybí sudo pravidlo: ${res.output.take(120)}", isError = true)
+                setStatus(AppStringsRegistry.current.systemControls.linuxSuspendFailed(res.output.take(120)), isError = true)
             }
         }
     }
 
     override fun restartApp() {
         if (!isSupported) return
-        // V kiosku (embyplayer-kiosk.sh) smyčka po čistém ukončení aplikaci za 2 s znovu spustí.
+        // In kiosk mode (embyplayer-kiosk.sh), the wrapper loop relaunches the app after 2 s.
         kotlin.system.exitProcess(0)
     }
 
@@ -910,7 +911,7 @@ class LinuxSystemControls : SystemControls {
         scope.launch {
             val res = runCmd("sudo", "-n", "systemctl", "reboot")
             if (res.exitCode != 0) {
-                setStatus("Restart selhal (chybí sudo pravidlo): ${res.output.take(120)}", isError = true)
+                setStatus(AppStringsRegistry.current.systemControls.linuxRebootFailed(res.output.take(120)), isError = true)
             }
         }
     }
@@ -923,7 +924,7 @@ class LinuxSystemControls : SystemControls {
             }
             val res = runCmd("sudo", "-n", "systemctl", "poweroff")
             if (res.exitCode != 0) {
-                setStatus("Vypnutí selhalo (chybí sudo pravidlo): ${res.output.take(120)}", isError = true)
+                setStatus(AppStringsRegistry.current.systemControls.linuxShutdownFailed(res.output.take(120)), isError = true)
             }
         }
     }
@@ -984,12 +985,12 @@ class LinuxSystemControls : SystemControls {
             res.fold(
                 onSuccess = { paths ->
                     setStatus(
-                        "Záloha uložena (bez hesel a tokenů): ${paths.joinToString(", ")}",
+                        AppStringsRegistry.current.systemControls.linuxBackupSaved(paths.joinToString(", ")),
                         isError = false
                     )
                 },
                 onFailure = { err ->
-                    setStatus("Záloha selhala: ${err.message ?: err}", isError = true)
+                    setStatus(AppStringsRegistry.current.systemControls.linuxBackupFailed((err.message ?: err).toString()), isError = true)
                 }
             )
         }
@@ -1009,7 +1010,7 @@ class LinuxSystemControls : SystemControls {
                         if (homeFile.isFile) add(homeFile)
                     }
                     val source = candidateFiles.maxByOrNull { it.lastModified() }
-                        ?: error("Soubor embyplayer-backup.json nebyl nalezen (ani v domovské složce, ani na USB).")
+                        ?: error(AppStringsRegistry.current.systemControls.linuxBackupNotFound)
                     val obj = backupJson.parseToJsonElement(source.readText()).jsonObject
                     val cecText = obj["cecConf"]?.jsonPrimitive?.contentOrNull
                     if (!cecText.isNullOrBlank()) {
@@ -1032,10 +1033,10 @@ class LinuxSystemControls : SystemControls {
                             onRestoredPlaybackJson(playbackJson)
                         }
                     }
-                    setStatus("Záloha obnovena z: $path", isError = false)
+                    setStatus(AppStringsRegistry.current.systemControls.linuxBackupRestored(path), isError = false)
                 },
                 onFailure = { err ->
-                    setStatus("Obnova zálohy selhala: ${err.message ?: err}", isError = true)
+                    setStatus(AppStringsRegistry.current.systemControls.linuxBackupRestoreFailed((err.message ?: err).toString()), isError = true)
                 }
             )
         }
@@ -1056,9 +1057,9 @@ class LinuxSystemControls : SystemControls {
             val hex = raw.substringAfter("0x", "").toLongOrNull(16) ?: 0L
             when {
                 hex == 0L -> null
-                (hex and 0x1L) != 0L -> "Podpětí! Použij silnější zdroj (5V/3A–5A)."
-                (hex and 0x4L) != 0L -> "Přehřívání CPU (throttled)."
-                else -> "Aktivní flag: $raw"
+                (hex and 0x1L) != 0L -> AppStringsRegistry.current.systemControls.linuxWarnUndervoltage
+                (hex and 0x4L) != 0L -> AppStringsRegistry.current.systemControls.linuxWarnOverheat
+                else -> AppStringsRegistry.current.systemControls.linuxWarnFlag(raw)
             }
         } else null
 
