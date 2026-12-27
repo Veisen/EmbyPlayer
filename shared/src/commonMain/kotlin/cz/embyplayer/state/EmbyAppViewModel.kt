@@ -517,7 +517,8 @@ class EmbyAppViewModel(
 
                     val shouldAutoPlayNext = pState.completedNaturally &&
                         _uiState.value.playbackSettings.autoPlayNextEpisode &&
-                        (_uiState.value.nextQueueItem != null || _uiState.value.stillWatchingPrompt != null)
+                        _uiState.value.nextQueueItem != null &&
+                        _uiState.value.stillWatchingPrompt == null
 
                     activeStopReportJob = scope.launch {
                         apiClient.reportPlaybackStopped(
@@ -1762,6 +1763,10 @@ class EmbyAppViewModel(
         }
         if (state.aiAssistantState.isOpen) {
             dismissAiAssistantDialog()
+            return true
+        }
+        if (state.stillWatchingPrompt != null) {
+            stopPlayback()
             return true
         }
         if (state.infoModalItem != null) {
@@ -3230,12 +3235,17 @@ class EmbyAppViewModel(
     }
 
     fun stopPlayback() {
+        val wasActive = playerState.value.isActive
         playerBackIntercept = null
         autoPlayStreakCount = 0
         clearStillWatchingPrompt()
         playbackQueue = emptyList()
         _uiState.update { it.copy(nextQueueItem = null) }
         playerController.stop()
+        if (!wasActive && _uiState.value.session != null) {
+            previewLoadedAtMs.clear()
+            loadHome()
+        }
     }
 
     fun openAiAssistantDialog() {

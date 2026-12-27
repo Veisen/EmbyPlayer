@@ -348,25 +348,60 @@ class DesktopVoiceSearchController : VoiceSearchController {
     }
 
     private fun openMicrophoneStream(targetFormat: AudioFormat): Pair<TargetDataLine, AudioInputStream> {
-        val directInfo = DataLine.Info(TargetDataLine::class.java, targetFormat)
-        if (AudioSystem.isLineSupported(directInfo)) {
-            val line = AudioSystem.getLine(directInfo) as TargetDataLine
-            line.open(targetFormat, 16000 * 2 * 2)
-            return line to AudioInputStream(line)
-        }
-
-        val fallbackRates = listOf(48000f, 44100f, 16000f)
-        for (rate in fallbackRates) {
-            for (channels in listOf(1, 2)) {
-                val srcFmt = AudioFormat(rate, 16, channels, true, false)
-                val srcInfo = DataLine.Info(TargetDataLine::class.java, srcFmt)
-                if (AudioSystem.isLineSupported(srcInfo)) {
-                    val line = AudioSystem.getLine(srcInfo) as TargetDataLine
-                    line.open(srcFmt, (rate * channels * 2).toInt())
-                    val converted = AudioSystem.getAudioInputStream(targetFormat, AudioInputStream(line))
-                    return line to converted
+        val candidateFormats = buildList {
+            add(targetFormat)
+            for (rate in listOf(48000f, 44100f, 16000f)) {
+                for (channels in listOf(1, 2)) {
+                    val fmt = AudioFormat(rate, 16, channels, true, false)
+                    if (fmt != targetFormat) add(fmt)
                 }
             }
+        }
+
+        // 1. Try default system mixer first
+        for (srcFmt in candidateFormats) {
+            val srcInfo = DataLine.Info(TargetDataLine::class.java, srcFmt)
+            if (AudioSystem.isLineSupported(srcInfo)) {
+                runCatching {
+                    val line = AudioSystem.getLine(srcInfo) as TargetDataLine
+                    val bufSize = (srcFmt.sampleRate * srcFmt.channels * 2).toInt().coerceAtLeast(16000 * 4)
+                    line.open(srcFmt, bufSize)
+                    val stream = if (srcFmt == targetFormat) {
+                        AudioInputStream(line)
+                    } else {
+                        AudioSystem.getAudioInputStream(targetFormat, AudioInputStream(line))
+                    }
+                    return line to stream
+                }
+            }
+        }
+
+        // 2. Fallback: probe every available audio input mixer (important on macOS / multi-device setups)
+        for (mixerInfo in AudioSystem.getMixerInfo()) {
+            val mixer = runCatching { AudioSystem.getMixer(mixerInfo) }.getOrNull() ?: continue
+            for (srcFmt in candidateFormats) {
+                val srcInfo = DataLine.Info(TargetDataLine::class.java, srcFmt)
+                if (!mixer.isLineSupported(srcInfo)) continue
+                runCatching {
+                    val line = mixer.getLine(srcInfo) as TargetDataLine
+                    val bufSize = (srcFmt.sampleRate * srcFmt.channels * 2).toInt().coerceAtLeast(16000 * 4)
+                    line.open(srcFmt, bufSize)
+                    val stream = if (srcFmt == targetFormat) {
+                        AudioInputStream(line)
+                    } else {
+                        AudioSystem.getAudioInputStream(targetFormat, AudioInputStream(line))
+                    }
+                    return line to stream
+                }
+            }
+        }
+
+        val isMac = System.getProperty("os.name").orEmpty().contains("mac", ignoreCase = true)
+        if (isMac) {
+            error(
+                "${AppStringsRegistry.current.voice.noMicrophone} " +
+                    "(macOS: System Settings → Privacy & Security → Microphone)"
+            )
         }
         error(AppStringsRegistry.current.voice.noMicrophone)
     }

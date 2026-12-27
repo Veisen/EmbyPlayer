@@ -67,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,6 +101,7 @@ import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.AiAssistantUiState
 import cz.embyplayer.storage.DownloadStatus
 import cz.embyplayer.storage.OfflineDownloadItem
+import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -1454,9 +1456,16 @@ fun StillWatchingDialog(
     onContinue: () -> Unit,
     onStop: () -> Unit
 ) {
-    val firstFocus = remember { FocusRequester() }
+    val continueFocus = remember { FocusRequester() }
+    val stopFocus = remember { FocusRequester() }
+    var focusedIndex by remember { mutableStateOf(0) }
+
     LaunchedEffect(nextItemName) {
-        runCatching { firstFocus.requestFocus() }
+        withFrameNanos { }
+        if (runCatching { continueFocus.requestFocus() }.isFailure) {
+            delay(50.milliseconds)
+            runCatching { continueFocus.requestFocus() }
+        }
     }
 
     Box(
@@ -1464,11 +1473,28 @@ fun StillWatchingDialog(
             .fillMaxSize()
             .background(Color(0xC8020912))
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Escape || ev.key == Key.Back)) {
-                    onStop()
-                    true
-                } else {
-                    false
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.Escape, Key.Back, Key.Backspace -> {
+                        onStop()
+                        true
+                    }
+                    Key.DirectionLeft -> {
+                        focusedIndex = 0
+                        runCatching { continueFocus.requestFocus() }
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        focusedIndex = 1
+                        runCatching { stopFocus.requestFocus() }
+                        true
+                    }
+                    Key.DirectionUp, Key.DirectionDown -> true
+                    Key.Enter, Key.DirectionCenter, Key.NumPadEnter -> {
+                        if (focusedIndex == 1) onStop() else onContinue()
+                        true
+                    }
+                    else -> false
                 }
             }
             .pointerInput(Unit) { detectTapGestures { /* keep explicit choice */ } },
@@ -1518,14 +1544,30 @@ fun StillWatchingDialog(
                         onClick = onContinue,
                         modifier = Modifier
                             .weight(1f)
-                            .focusRequester(firstFocus),
+                            .focusRequester(continueFocus)
+                            .onFocusChanged { if (it.isFocused || it.hasFocus) focusedIndex = 0 }
+                            .focusProperties {
+                                right = stopFocus
+                                left = FocusRequester.Cancel
+                                up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                            },
                         leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp)) }
                     )
                     EstuaryActionButton(
                         text = m.stop,
                         isPrimary = false,
                         onClick = onStop,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(stopFocus)
+                            .onFocusChanged { if (it.isFocused || it.hasFocus) focusedIndex = 1 }
+                            .focusProperties {
+                                left = continueFocus
+                                right = FocusRequester.Cancel
+                                up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                            }
                     )
                 }
             }

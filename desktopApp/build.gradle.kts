@@ -73,7 +73,7 @@ compose.desktop {
                 infoPlist {
                     extraKeysRawXml = """
                         <key>NSMicrophoneUsageDescription</key>
-                        <string>EmbyPlayer používá mikrofon pro hlasové vyhledávání.</string>
+                        <string>EmbyPlayer uses the microphone for voice search.</string>
                     """.trimIndent()
                 }
             }

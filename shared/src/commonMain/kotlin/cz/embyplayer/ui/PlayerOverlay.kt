@@ -346,8 +346,14 @@ fun EstuaryPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, anySubDialogOpen) {
-        if (!anySubDialogOpen) {
+    LaunchedEffect(suppressUpNext) {
+        if (suppressUpNext) {
+            controlsVisible = false
+        }
+    }
+
+    LaunchedEffect(controlsVisible, anySubDialogOpen, suppressUpNext) {
+        if (!anySubDialogOpen && !suppressUpNext) {
             if (controlsVisible) {
                 delay(20)
                 val targetRequester = if (initialOsdFocus == OsdInitialFocus.SEEK_BAR) {
@@ -362,8 +368,8 @@ fun EstuaryPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, playerState.isPlaying, anySubDialogOpen, lastInteractionTick) {
-        if (controlsVisible && playerState.isPlaying && !anySubDialogOpen) {
+    LaunchedEffect(controlsVisible, playerState.isPlaying, anySubDialogOpen, suppressUpNext, lastInteractionTick) {
+        if (controlsVisible && playerState.isPlaying && !anySubDialogOpen && !suppressUpNext) {
             delay(5.seconds)
             controlsVisible = false
         }
@@ -385,9 +391,10 @@ fun EstuaryPlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(playerRootFocusRequester)
-            .focusProperties { canFocus = !controlsVisible && !anySubDialogOpen }
+            .focusProperties { canFocus = !controlsVisible && !anySubDialogOpen && !suppressUpNext }
             .focusable()
             .onPreviewKeyEvent { event ->
+                if (suppressUpNext) return@onPreviewKeyEvent false
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 lastInteractionTick++
 

@@ -113,6 +113,7 @@ class DesktopMediampPlayerController : PlayerController {
                     // Disable forced bitstream passthrough by default on desktop so normal
                     // stereo/headphone WASAPI outputs never stall on AC-3/E-AC-3/DTS.
                     handle.option("audio-spdif", "")
+                    handle.option("stop-screensaver", "yes")
                     handle.option("tone-mapping", "auto")
                     handle.option("alang", "ces,cze,cs,slk,slo,sk,eng,en")
                     handle.option("slang", "ces,cze,cs,slk,slo,sk,eng,en")

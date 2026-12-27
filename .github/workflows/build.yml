@@ -194,8 +194,14 @@ jobs:
           chmod +x gradlew
           ./gradlew :desktopApp:createDistributable --no-daemon --stacktrace
           APP_PATH="desktopApp/build/compose/binaries/main/app/EmbyPlayer.app"
+          PLIST="$APP_PATH/Contents/Info.plist"
+          if ! /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$PLIST" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string EmbyPlayer uses the microphone for voice search." "$PLIST"
+          fi
           codesign --force --deep --sign - "$APP_PATH"
+          codesign --force --sign - --entitlements desktopApp/macos/entitlements.plist "$APP_PATH"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          codesign -d --entitlements - "$APP_PATH"
           STAGE_DIR="$RUNNER_TEMP/dmg-stage"
           rm -rf "$STAGE_DIR"
           mkdir -p "$STAGE_DIR" "desktopApp/build/compose/binaries/main/dmg"

@@ -121,6 +121,7 @@ fun main() = application {
     val voiceSearchController = remember { DesktopVoiceSearchController() }
     val downloadStorage = remember { DesktopOfflineDownloadStorage() }
     val systemControls = remember { LinuxSystemControls() }
+    val sleepInhibitor = remember { DesktopSleepInhibitor() }
     val viewModel = EmbyAppViewModel(
         apiClient = EmbyApiClient(),
         storage = prefsStorage,
@@ -131,6 +132,13 @@ fun main() = application {
         downloadStorage = downloadStorage,
         systemControls = systemControls
     )
+    val playerState by playerController.state.collectAsState()
+    LaunchedEffect(playerState.isPlaying) {
+        sleepInhibitor.setActive(playerState.isPlaying)
+    }
+    DisposableEffect(Unit) {
+        onDispose { sleepInhibitor.release() }
+    }
     var isFullscreen by remember { mutableStateOf(initialFullscreen) }
     var awtWindow by remember { mutableStateOf<AwtWindow?>(null) }
     val windowState = rememberWindowState(
@@ -178,6 +186,7 @@ fun main() = application {
         }
         playerController.releaseResources()
         downloadStorage.release()
+        sleepInhibitor.release()
         exitApplication()
     }
 
