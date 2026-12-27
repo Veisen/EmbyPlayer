@@ -7,6 +7,7 @@ import cz.embyplayer.emby.RemoteAuthHeaderStore
 import cz.embyplayer.emby.RemoteSubtitleInfo
 import cz.embyplayer.emby.discoverLocalEmbyServers
 import cz.embyplayer.emby.getUserById
+import cz.embyplayer.i18n.VoiceAiRuntimeText
 import cz.embyplayer.model.AiAssistantSettings
 import cz.embyplayer.model.AiProviderPreset
 import cz.embyplayer.model.AudioCodec
@@ -46,6 +47,7 @@ import cz.embyplayer.voice.AiChatTurn
 import cz.embyplayer.voice.AiDecisionDto
 import cz.embyplayer.voice.AiScreenContext
 import cz.embyplayer.voice.LocalCatalogRecommender
+import cz.embyplayer.voice.UserTasteProfile
 import cz.embyplayer.voice.UnsupportedVoiceSearchController
 import cz.embyplayer.voice.VoiceAction
 import cz.embyplayer.voice.VoiceCommandProcessor
@@ -220,7 +222,8 @@ data class EmbyAppUiState(
 
 data class AiChatMessage(
     val isUser: Boolean,
-    val text: String
+    val text: String,
+    val recommendedTitles: List<String> = emptyList()
 )
 
 data class AiRecommendationItem(
@@ -3259,7 +3262,7 @@ class EmbyAppViewModel(
                     providerLabel = if (aiSettings.isLlmConfigured()) {
                         "${preset.label} • ${aiSettings.modelName}"
                     } else {
-                        "Lokální vyhledávání v dějích na serveru"
+                        VoiceAiRuntimeText.current.localProviderLabel
                     },
                     errorMessage = null
                 )
@@ -3294,10 +3297,11 @@ class EmbyAppViewModel(
         val aiSettings = _uiState.value.aiSettings
         val llmReady = aiSettings.isLlmConfigured()
         val preset = AiProviderPreset.fromId(aiSettings.providerPreset)
+        val rt = VoiceAiRuntimeText.current
         val providerLabel = if (llmReady) {
             "${preset.label} • ${aiSettings.modelName}"
         } else {
-            "Lokální vyhledávání v dějích na serveru"
+            rt.localProviderLabel
         }
 
         aiJob?.cancel()
@@ -3308,7 +3312,7 @@ class EmbyAppViewModel(
                 aiAssistantState = state.aiAssistantState.copy(
                     isOpen = true,
                     isThinking = true,
-                    thinkingStatus = "Načítám katalog ze serveru…",
+                    thinkingStatus = rt.loadingCatalog,
                     usingLlm = llmReady,
                     providerLabel = providerLabel,
                     messages = state.aiAssistantState.messages + AiChatMessage(isUser = true, text = trimmed),
@@ -3323,33 +3327,69 @@ class EmbyAppViewModel(
             _uiState.update { state ->
                 state.copy(
                     aiAssistantState = state.aiAssistantState.copy(
-                        thinkingStatus = "Prohledávám děje filmů a seriálů na serveru (${catalog.size} položek)…"
+                        thinkingStatus = rt.searchingPlots(catalog.size)
                     )
                 )
             }
 
-            val (queryAnalysis, localCandidates) = withContext(Dispatchers.Default) {
+            val (queryAnalysis, tasteProfile, initialSeedItems) = withContext(Dispatchers.Default) {
                 val analysis = LocalCatalogRecommender.analyzeQuery(trimmed)
-                val scored = LocalCatalogRecommender.scoreCatalog(
+                val taste = UserTasteProfile.fromCatalog(catalog)
+                val seeds = LocalCatalogRecommender.findSeedItems(analysis.similarToQuery, catalog)
+                Triple(analysis, taste, seeds)
+            }
+
+            // For "similar to X" queries, also ask Emby's native /Items/{id}/Similar endpoint
+            val embySimilarIds = LinkedHashSet<String>()
+            var mergedCatalog = catalog
+            if (initialSeedItems.isNotEmpty()) {
+                _uiState.update { state ->
+                    state.copy(
+                        aiAssistantState = state.aiAssistantState.copy(
+                            thinkingStatus = rt.searchingSimilarOnServer
+                        )
+                    )
+                }
+                val fetchedSimilar = mutableListOf<EmbyItem>()
+                for (seed in initialSeedItems.take(2)) {
+                    val sim = runCatching {
+                        withTimeoutOrNull(4_000L) {
+                            apiClient.getSimilarItems(session = session, itemId = seed.id, limit = 24)
+                        } ?: emptyList()
+                    }.getOrDefault(emptyList())
+                    sim.forEach { embySimilarIds.add(it.id) }
+                    fetchedSimilar.addAll(sim)
+                }
+                if (fetchedSimilar.isNotEmpty()) {
+                    mergedCatalog = (mergedCatalog + fetchedSimilar).distinctBy { it.id }
+                }
+            }
+
+            val localCandidates = withContext(Dispatchers.Default) {
+                LocalCatalogRecommender.scoreCatalog(
                     query = trimmed,
-                    items = catalog,
-                    maxResults = 75
+                    items = mergedCatalog,
+                    maxResults = 75,
+                    tasteProfile = tasteProfile,
+                    similarSeedItems = initialSeedItems,
+                    embySimilarIds = embySimilarIds
                 )
-                analysis to scored
             }
             val strongLocalCount = localCandidates.count { scored ->
                 if (queryAnalysis.conceptCount >= 2) scored.conceptHits >= 2 else scored.conceptHits >= 1
             }
 
-            // If local Emby overviews already yielded >= 4 strong matches, no external lookup is needed.
-            // Otherwise, dynamically check Wikipedia/ČSFD by plot keywords and cross-match against the Emby server.
+            // If local Emby overviews/similarity/taste already yielded enough strong matches, skip web lookup.
             var webCandidates: List<WebMovieCandidate> = emptyList()
-            var mergedCatalog = catalog
-            val candidates = if (strongLocalCount < 4 && queryAnalysis.webKeywords.isNotEmpty()) {
+            val shouldSearchWeb = !queryAnalysis.isOpenEndedRecommendation &&
+                initialSeedItems.isEmpty() &&
+                strongLocalCount < 4 &&
+                queryAnalysis.webKeywords.isNotEmpty()
+            val candidates = if (shouldSearchWeb) {
                 _uiState.update { state ->
                     state.copy(
                         aiAssistantState = state.aiAssistantState.copy(
-                            thinkingStatus = "Doplňuji vyhledávání podle děje (Wikipedia / ČSFD)…"
+                            thinkingStatus = rt.supplementingWeb
                         )
                     )
                 }
@@ -3361,15 +3401,18 @@ class EmbyAppViewModel(
                 val webTitleHits = searchTitlesOnServer(
                     session = session,
                     titles = webCandidates.map { it.title }.take(10),
-                    existingCatalog = catalog
+                    existingCatalog = mergedCatalog
                 )
                 withContext(Dispatchers.Default) {
-                    mergedCatalog = (catalog + webTitleHits).distinctBy { it.id }
+                    mergedCatalog = (mergedCatalog + webTitleHits).distinctBy { it.id }
                     LocalCatalogRecommender.scoreCatalog(
                         query = trimmed,
                         items = mergedCatalog,
                         webCandidates = webCandidates,
-                        maxResults = 75
+                        maxResults = 75,
+                        tasteProfile = tasteProfile,
+                        similarSeedItems = initialSeedItems,
+                        embySimilarIds = embySimilarIds
                     )
                 }
             } else {
@@ -3380,7 +3423,7 @@ class EmbyAppViewModel(
                 _uiState.update { state ->
                     state.copy(
                         aiAssistantState = state.aiAssistantState.copy(
-                            thinkingStatus = "AI vyhodnocuje shody ze serveru…"
+                            thinkingStatus = rt.aiEvaluating
                         )
                     )
                 }
@@ -3389,22 +3432,23 @@ class EmbyAppViewModel(
             val currentState = _uiState.value
             val context = AiScreenContext(
                 currentScreen = when (val r = currentState.currentRoute) {
-                    is AppRoute.Home -> "Domů"
-                    is AppRoute.Favorites -> "Oblíbené"
-                    is AppRoute.Library -> "Knihovna ${r.title}"
-                    is AppRoute.Seasons -> "Sezóny seriálu ${r.seriesName}"
-                    is AppRoute.Episodes -> "Epizody ${r.seriesName} / ${r.seasonName}"
+                    is AppRoute.Home -> "Home"
+                    is AppRoute.Favorites -> "Favorites"
+                    is AppRoute.Library -> "Library ${r.title}"
+                    is AppRoute.Seasons -> "Seasons of ${r.seriesName}"
+                    is AppRoute.Episodes -> "Episodes ${r.seriesName} / ${r.seasonName}"
                     is AppRoute.Detail -> "Detail ${currentState.detailItem?.name ?: ""}"
-                    is AppRoute.Search -> "Hledání"
-                    is AppRoute.Settings -> "Nastavení"
-                    is AppRoute.ServerAdmin -> "Správa serveru"
-                    is AppRoute.SystemControls -> "Nastavení systému (Linux/RPi)"
+                    is AppRoute.Search -> "Search"
+                    is AppRoute.Settings -> "Settings"
+                    is AppRoute.ServerAdmin -> "Server Admin"
+                    is AppRoute.SystemControls -> "System Controls"
                     is AppRoute.YouTube -> "YouTube"
                 },
                 focusedItemId = currentFocusedItem(currentState)?.id,
                 focusedItemName = currentFocusedItem(currentState)?.name,
                 isPlayerActive = playerState.value.isActive,
-                playingItemName = playerState.value.currentItem?.name
+                playingItemName = playerState.value.currentItem?.name,
+                responseLanguage = resolveAiResponseLanguage(currentState.playbackSettings.appLanguage)
             )
 
             var llmError: String? = null
@@ -3413,19 +3457,30 @@ class EmbyAppViewModel(
                     aiAssistantClient.askAssistant(
                         settings = aiSettings,
                         userPrompt = trimmed,
-                        history = existingHistory.map { AiChatTurn(it.isUser, it.text) },
+                        history = existingHistory.map {
+                            AiChatTurn(
+                                isUser = it.isUser,
+                                text = it.text,
+                                recommendedTitles = it.recommendedTitles
+                            )
+                        },
                         libraries = currentState.libraries,
                         candidates = candidates,
-                        context = context
+                        context = context,
+                        tasteProfile = tasteProfile,
+                        analysisSummary = queryAnalysis.toConstraintSummary()
                     )
                 }.getOrElse { err ->
-                    llmError = "AI API chyba (${err.message ?: err}) – přepnuto na lokální vyhledávání."
+                    llmError = rt.llmFallbackWarning(err.message ?: err.toString())
                     withContext(Dispatchers.Default) {
                         LocalCatalogRecommender.buildLocalRecommendationDecision(
                             query = trimmed,
                             items = mergedCatalog,
                             webCandidates = webCandidates,
-                            hasLlmConfigured = true
+                            hasLlmConfigured = true,
+                            tasteProfile = tasteProfile,
+                            similarSeedItems = initialSeedItems,
+                            embySimilarIds = embySimilarIds
                         )
                     }
                 }
@@ -3435,7 +3490,10 @@ class EmbyAppViewModel(
                         query = trimmed,
                         items = mergedCatalog,
                         webCandidates = webCandidates,
-                        hasLlmConfigured = false
+                        hasLlmConfigured = false,
+                        tasteProfile = tasteProfile,
+                        similarSeedItems = initialSeedItems,
+                        embySimilarIds = embySimilarIds
                     )
                 }
             }
@@ -3444,7 +3502,7 @@ class EmbyAppViewModel(
                 _uiState.update { state ->
                     state.copy(
                         aiAssistantState = state.aiAssistantState.copy(
-                            thinkingStatus = "Ověřuji doporučené tituly na Emby serveru…"
+                            thinkingStatus = rt.verifyingSuggestions
                         )
                     )
                 }
@@ -3468,14 +3526,33 @@ class EmbyAppViewModel(
         }
     }
 
+    private fun resolveAiResponseLanguage(langCode: String): String = when (langCode.lowercase()) {
+        "cs" -> "Czech"
+        "sk" -> "Slovak"
+        "de" -> "German"
+        "pl" -> "Polish"
+        "es" -> "Spanish"
+        "fr" -> "French"
+        "uk" -> "Ukrainian"
+        "ru" -> "Russian"
+        "en" -> "English"
+        else -> "Czech (or match the user's message language)"
+    }
+
     private suspend fun collectCatalogForAi(session: ServerSession): List<EmbyItem> {
         val state = _uiState.value
         val byId = LinkedHashMap<String, EmbyItem>()
         fun addItems(items: List<EmbyItem>) {
             for (item in items) {
                 val prev = byId[item.id]
-                if (prev == null || (prev.overview.isNullOrBlank() && !item.overview.isNullOrBlank())) {
+                if (prev == null) {
                     byId[item.id] = item
+                } else {
+                    val prevRichness = (if (!prev.overview.isNullOrBlank()) 2 else 0) + (if (prev.people.isNotEmpty()) 3 else 0) + (if (prev.tags.isNotEmpty()) 1 else 0)
+                    val newRichness = (if (!item.overview.isNullOrBlank()) 2 else 0) + (if (item.people.isNotEmpty()) 3 else 0) + (if (item.tags.isNotEmpty()) 1 else 0)
+                    if (newRichness > prevRichness) {
+                        byId[item.id] = item
+                    }
                 }
             }
         }
@@ -3495,17 +3572,34 @@ class EmbyAppViewModel(
                 (cType == null && !lib.name.equals("Kolekce", ignoreCase = true) && !lib.name.equals("Collections", ignoreCase = true))
         }
 
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val aiCacheTtlMs = 24L * 60L * 60L * 1000L
+
         for (lib in mediaLibs) {
             val cacheKey = libraryCacheKey(session, lib.id)
             val aiCacheKey = "${cacheKey}__ai"
-            val cached = cacheStorage.loadLibrary(cacheKey) ?: cacheStorage.loadLibrary(aiCacheKey)
-            if (cached != null && cached.items.isNotEmpty()) {
-                withContext(Dispatchers.Default) { addItems(cached.items) }
+            // Prefer the dedicated AI cache (which includes People, Tags, RunTimeTicks & Overview)
+            val aiCached = cacheStorage.loadLibrary(aiCacheKey)
+            val hasFreshRichAiCache = aiCached != null &&
+                aiCached.items.isNotEmpty() &&
+                (nowMs - aiCached.savedAtEpochMs) < aiCacheTtlMs &&
+                aiCached.items.any { it.people.isNotEmpty() || !it.overview.isNullOrBlank() }
+
+            if (hasFreshRichAiCache) {
+                withContext(Dispatchers.Default) { addItems(aiCached.items) }
             } else {
+                // Seed immediately from stale cache if available so fallback is never empty if offline
+                if (aiCached != null && aiCached.items.isNotEmpty()) {
+                    withContext(Dispatchers.Default) { addItems(aiCached.items) }
+                } else {
+                    cacheStorage.loadLibrary(cacheKey)?.items?.takeIf { it.isNotEmpty() }?.let {
+                        withContext(Dispatchers.Default) { addItems(it) }
+                    }
+                }
                 _uiState.update { s ->
                     s.copy(
                         aiAssistantState = s.aiAssistantState.copy(
-                            thinkingStatus = "Synchronizuji knihovnu ${lib.name}…"
+                            thinkingStatus = VoiceAiRuntimeText.current.syncingLibrary(lib.name)
                         )
                     )
                 }
@@ -3528,7 +3622,7 @@ class EmbyAppViewModel(
                             _uiState.update { s ->
                                 s.copy(
                                     aiAssistantState = s.aiAssistantState.copy(
-                                        thinkingStatus = "Synchronizuji ${lib.name} (${loaded.size}/$total)…"
+                                        thinkingStatus = VoiceAiRuntimeText.current.syncingProgress(lib.name, loaded.size, total)
                                     )
                                 )
                             }
@@ -3540,7 +3634,7 @@ class EmbyAppViewModel(
                     cacheStorage.saveLibrary(
                         aiCacheKey,
                         CachedLibraryData(
-                            savedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
+                            savedAtEpochMs = nowMs,
                             totalCount = fullList.size,
                             items = fullList
                         )
@@ -3559,15 +3653,13 @@ class EmbyAppViewModel(
         if (titles.isEmpty()) return@withContext emptyList()
         val found = LinkedHashMap<String, EmbyItem>()
         for (title in titles.distinct().take(10)) {
-            val normTitle = VoiceCommandProcessor.normalizeCzech(title)
-            if (normTitle.length < 2) continue
+            if (title.trim().length < 2) continue
             val localMatches = existingCatalog.filter { item ->
                 item.type in setOf("Movie", "Series", "BoxSet") &&
-                    (VoiceCommandProcessor.normalizeCzech(item.name).contains(normTitle) ||
-                        VoiceCommandProcessor.normalizeCzech(item.originalTitle.orEmpty()).contains(normTitle))
+                    LocalCatalogRecommender.matchesSuggestedTitle(item, title)
             }
             if (localMatches.isNotEmpty()) {
-                localMatches.take(4).forEach { found[it.id] = it }
+                localMatches.take(3).forEach { found[it.id] = it }
             } else {
                 val remote = runCatching {
                     apiClient.getItems(
@@ -3578,7 +3670,9 @@ class EmbyAppViewModel(
                         fields = EmbyApiClient.AI_CATALOG_FIELDS
                     ).items
                 }.getOrDefault(emptyList())
-                remote.forEach { found[it.id] = it }
+                remote.filter { LocalCatalogRecommender.matchesSuggestedTitle(it, title) }
+                    .take(3)
+                    .forEach { found[it.id] = it }
             }
         }
         found.values.toList()
@@ -3593,33 +3687,32 @@ class EmbyAppViewModel(
     ) {
         val resolvedById = LinkedHashMap<String, AiRecommendationItem>()
 
+        val rt = VoiceAiRuntimeText.current
         // 1. Direct recommendations returned by LLM / Local recommender
         decision.recommendations.forEach { rec ->
             val found = itemMap[rec.itemId] ?: return@forEach
             resolvedById[found.id] = AiRecommendationItem(
                 item = found,
                 reason = rec.reason.ifBlank {
-                    found.genres.take(3).joinToString(", ").ifBlank { "Ze serveru" }
+                    found.genres.take(3).joinToString(", ").ifBlank { rt.reasonFromServer }
                 }
             )
         }
 
-        // 2. Match suggestedTitles against all known server items (crucial when catalog has thousands of items!)
+        // 2. Match suggestedTitles against all known server items using word-boundary-safe matching
         for (suggested in decision.suggestedTitles) {
-            val normSug = VoiceCommandProcessor.normalizeCzech(suggested)
-            if (normSug.length < 2) continue
+            if (suggested.trim().length < 2) continue
             val matches = allKnownItems.filter { item ->
                 item.type in setOf("Movie", "Series", "BoxSet") &&
-                    (VoiceCommandProcessor.normalizeCzech(item.name).contains(normSug) ||
-                        VoiceCommandProcessor.normalizeCzech(item.originalTitle.orEmpty()).contains(normSug))
+                    LocalCatalogRecommender.matchesSuggestedTitle(item, suggested)
             }.sortedByDescending { it.communityRating ?: 0f }
 
-            matches.take(3).forEach { match ->
+            matches.take(2).forEach { match ->
                 if (!resolvedById.containsKey(match.id)) {
                     val genres = match.genres.take(3).joinToString(", ")
                     val rating = match.communityRating?.let { "★ ${((it * 10).toInt() / 10.0)}" }
                     val reason = listOfNotNull(
-                        "Shoda s tipem „$suggested“",
+                        rt.reasonTipMatch(suggested),
                         genres.takeIf { it.isNotBlank() },
                         rating
                     ).joinToString(" • ")
@@ -3632,11 +3725,11 @@ class EmbyAppViewModel(
 
         val replyText = if (decision.action == "recommend" && resolvedRecs.isEmpty() && decision.suggestedTitles.isNotEmpty()) {
             val tipList = decision.suggestedTitles.take(6).joinToString(", ")
-            val baseReply = decision.reply.takeIf { it.isNotBlank() } ?: "Pro tento požadavek bych doporučil např. $tipList."
-            "$baseReply\n\nNa tvém Emby serveru jsem ale žádný z těchto titulů ($tipList) nenašel."
+            val baseReply = decision.reply.takeIf { it.isNotBlank() } ?: tipList
+            "$baseReply${rt.replySuggestedNotFound(tipList)}"
         } else {
             decision.reply.ifBlank {
-                if (resolvedRecs.isNotEmpty()) "Tady jsou doporučení z tvého serveru:" else "Hotovo."
+                if (resolvedRecs.isNotEmpty()) rt.replyDefaultRecs else rt.replyDone
             }
         }
 
@@ -3647,13 +3740,22 @@ class EmbyAppViewModel(
             "player_seek", "player_audio", "player_subtitle", "search"
         )
 
+        val rememberedTitles = resolvedRecs.map { rec ->
+            val yr = rec.item.productionYear?.toString()?.let { " ($it)" }.orEmpty()
+            "${rec.item.name}$yr"
+        }
+
         _uiState.update { state ->
             state.copy(
                 aiAssistantState = state.aiAssistantState.copy(
                     isOpen = if (isNavOrPlayerAction && !openedFromDialog) false else true,
                     isThinking = false,
                     thinkingStatus = null,
-                    messages = state.aiAssistantState.messages + AiChatMessage(isUser = false, text = replyText),
+                    messages = state.aiAssistantState.messages + AiChatMessage(
+                        isUser = false,
+                        text = replyText,
+                        recommendedTitles = rememberedTitles
+                    ),
                     recommendations = if (decision.action == "recommend" || decision.action == "clarify") {
                         resolvedRecs
                     } else if (resolvedRecs.isNotEmpty()) {
@@ -3803,18 +3905,18 @@ class EmbyAppViewModel(
             is VoiceAction.GoHome -> {
                 if (isPlayerActive) stopPlayback()
                 navigateTo(AppRoute.Home, addToBackStack = false)
-                showVoiceNotice("Hlas: Domů")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceHome)
             }
 
             is VoiceAction.GoBack -> {
                 navigateBack()
-                showVoiceNotice("Hlas: Zpět")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceBack)
             }
 
             is VoiceAction.OpenSettings -> {
                 if (isPlayerActive) stopPlayback()
                 navigateTo(AppRoute.Settings)
-                showVoiceNotice("Hlas: Nastavení")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceSettings)
             }
 
             is VoiceAction.OpenSearch -> {
@@ -3822,11 +3924,11 @@ class EmbyAppViewModel(
                 if (state.currentRoute !is AppRoute.Search) {
                     navigateTo(AppRoute.Search)
                 }
-                showVoiceNotice("Hlas: Hledání")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceSearch)
             }
 
             is VoiceAction.Logout -> {
-                showVoiceNotice("Hlas: Odhlášení")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceLogout)
                 logout()
             }
 
@@ -3838,10 +3940,11 @@ class EmbyAppViewModel(
                     is AppRoute.Episodes -> loadSeasonEpisodes(r.seriesId, r.seasonId)
                     else -> loadHome()
                 }
-                showVoiceNotice("Hlas: Aktualizuji")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceRefreshing)
             }
 
             is VoiceAction.OpenLibraryFiltered -> {
+                val rt = VoiceAiRuntimeText.current
                 if (isPlayerActive) stopPlayback()
                 val libs = state.libraries
                 val targetLib = when {
@@ -3856,7 +3959,7 @@ class EmbyAppViewModel(
 
                 if (targetLib == null) {
                     if (state.currentRoute !is AppRoute.Search) navigateTo(AppRoute.Search)
-                    showVoiceNotice("Knihovna nenalezena")
+                    showVoiceNotice(rt.voiceLibNotFound)
                     return
                 }
 
@@ -3875,13 +3978,13 @@ class EmbyAppViewModel(
                 navigateTo(AppRoute.Library(targetLib.id, targetLib.name, targetLib.collectionType))
 
                 val desc = buildList {
-                    if (action.sortBy == "DateCreated") add("Nové")
-                    if (action.sortBy == "CommunityRating") add("Nejlepší")
-                    if (targetFav) add("Oblíbené")
-                    if (targetUnwatched) add("Neshlédnuté")
+                    if (action.sortBy == "DateCreated") add(rt.voiceNew)
+                    if (action.sortBy == "CommunityRating") add(rt.voiceBest)
+                    if (targetFav) add(rt.voiceFavorites)
+                    if (targetUnwatched) add(rt.voiceUnwatched)
                     add(targetLib.name)
                 }.joinToString(" • ")
-                showVoiceNotice("Hlas: $desc")
+                showVoiceNotice(rt.voicePrefix(desc))
             }
 
             is VoiceAction.UpdateCurrentLibraryFilter -> {
@@ -3892,10 +3995,11 @@ class EmbyAppViewModel(
                     onlyUnwatched = if (action.resetAll) false else (action.onlyUnwatched ?: cur.libraryOnlyUnwatched),
                     textFilter = if (action.resetAll) "" else cur.libraryTextFilter
                 )
-                showVoiceNotice("Hlas: Filtr aktualizován")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceFilterUpdated)
             }
 
             is VoiceAction.PlayFocusedOrSearch -> {
+                val rt = VoiceAiRuntimeText.current
                 if (action.query.isNullOrBlank()) {
                     val target = state.detailItem
                         ?: currentFocusedItem(state)
@@ -3903,14 +4007,14 @@ class EmbyAppViewModel(
                         ?: state.seasonEpisodes.firstOrNull()
                         ?: state.homeSections.firstOrNull()?.items?.firstOrNull()
                     if (target != null) {
-                        showVoiceNotice("Hlas: Přehrávám ${target.name}")
+                        showVoiceNotice(rt.voicePlaying(target.name))
                         if (action.resumeFromSaved) {
                             playItem(target, resumeFromSaved = true)
                         } else {
                             playItem(target, resumeFromSaved = false)
                         }
                     } else {
-                        showVoiceNotice("Vyber položku k přehrání")
+                        showVoiceNotice(rt.voiceSelectItem)
                     }
                 } else {
                     searchAndActOnBestMatch(
@@ -3928,7 +4032,7 @@ class EmbyAppViewModel(
                         ?: state.libraryItems.firstOrNull()
                     if (target != null) {
                         openDetailedInfo(target)
-                        showVoiceNotice("Hlas: Informace • ${target.name}")
+                        showVoiceNotice(VoiceAiRuntimeText.current.voiceInfo(target.name))
                     }
                 } else {
                     searchAndActOnBestMatch(
@@ -3940,6 +4044,7 @@ class EmbyAppViewModel(
             }
 
             is VoiceAction.MarkWatched -> {
+                val rt = VoiceAiRuntimeText.current
                 val target = currentFocusedItem(state) ?: state.detailItem ?: state.infoModalItem
                 if (target != null) {
                     val isCurrentlyPlayed = target.userData?.played == true
@@ -3947,8 +4052,8 @@ class EmbyAppViewModel(
                         toggleWatched(target)
                     }
                     showVoiceNotice(
-                        if (action.watched) "Označeno jako shlédnuté: ${target.name}"
-                        else "Označeno jako neshlédnuté: ${target.name}"
+                        if (action.watched) rt.voiceMarkedWatched(target.name)
+                        else rt.voiceMarkedUnwatched(target.name)
                     )
                 }
             }
@@ -3957,67 +4062,69 @@ class EmbyAppViewModel(
                 val target = currentFocusedItem(state) ?: state.detailItem ?: state.infoModalItem
                 if (target != null) {
                     toggleFavorite(target)
-                    showVoiceNotice("Hlas: Oblíbené (${target.name})")
+                    showVoiceNotice(VoiceAiRuntimeText.current.voiceFavoriteToggled(target.name))
                 }
             }
 
             is VoiceAction.PlayerPause -> {
                 playerController.pause()
-                showVoiceNotice("Hlas: Pauza")
+                showVoiceNotice(VoiceAiRuntimeText.current.voicePause)
             }
 
             is VoiceAction.PlayerResume -> {
                 playerController.resume()
-                showVoiceNotice("Hlas: Pokračuji")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceResume)
             }
 
             is VoiceAction.PlayerTogglePlayPause -> {
                 playerController.togglePlayPause()
-                showVoiceNotice("Hlas: Přehrát / Pauza")
+                showVoiceNotice(VoiceAiRuntimeText.current.voicePlayPause)
             }
 
             is VoiceAction.PlayerStop -> {
                 stopPlayback()
-                showVoiceNotice("Hlas: Zastaveno")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceStopped)
             }
 
             is VoiceAction.PlayerNext -> {
                 playNextInQueue()
-                showVoiceNotice("Hlas: Další položka")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceNext)
             }
 
             is VoiceAction.PlayerSeekBy -> {
                 playerController.seekBy(action.deltaMs)
                 val sec = action.deltaMs / 1000L
                 val dirLabel = if (sec >= 0) "+${sec}s" else "${sec}s"
-                showVoiceNotice("Hlas: Posun $dirLabel")
+                showVoiceNotice(VoiceAiRuntimeText.current.voiceSeek(dirLabel))
             }
 
             is VoiceAction.PlayerSelectAudioLanguage -> {
+                val rt = VoiceAiRuntimeText.current
                 val streams = playerState.value.resolvedPlayback?.mediaSource?.mediaStreams
                     ?.filter { it.type == "Audio" }.orEmpty()
                 val match = streams.firstOrNull { streamMatchesLang(it, action.langCode) }
                 if (match != null) {
                     switchActiveAudioStream(match)
-                    showVoiceNotice("Hlas: Zvuk ${match.label()}")
+                    showVoiceNotice(rt.voiceAudio(match.label()))
                 } else {
-                    showVoiceNotice("Zvuková stopa (${action.langCode}) nenalezena")
+                    showVoiceNotice(rt.voiceAudioNotFound(action.langCode))
                 }
             }
 
             is VoiceAction.PlayerSelectSubtitleLanguage -> {
+                val rt = VoiceAiRuntimeText.current
                 if (action.langCode == null) {
                     switchActiveSubtitleStream(null)
-                    showVoiceNotice("Hlas: Titulky vypnuty")
+                    showVoiceNotice(rt.voiceSubtitlesOff)
                 } else {
                     val streams = playerState.value.resolvedPlayback?.mediaSource?.mediaStreams
                         ?.filter { it.type == "Subtitle" }.orEmpty()
                     val match = streams.firstOrNull { streamMatchesLang(it, action.langCode) }
                     if (match != null) {
                         switchActiveSubtitleStream(match)
-                        showVoiceNotice("Hlas: Titulky ${match.label()}")
+                        showVoiceNotice(rt.voiceSubtitles(match.label()))
                     } else {
-                        showVoiceNotice("Titulky (${action.langCode}) nenalezeny")
+                        showVoiceNotice(rt.voiceSubtitlesNotFound(action.langCode))
                     }
                 }
             }
@@ -4032,7 +4139,7 @@ class EmbyAppViewModel(
                         navigateTo(AppRoute.Search)
                     }
                     search(action.query)
-                    showVoiceNotice("Hledám: „${action.query}“")
+                    showVoiceNotice(VoiceAiRuntimeText.current.voiceSearching(action.query))
                 }
             }
         }
@@ -4050,13 +4157,14 @@ class EmbyAppViewModel(
         val codeAliases = when (targetCode.lowercase()) {
             "ces" -> setOf("ces", "cze", "cs", "czech", "cestina", "čeština", "česky", "český")
             "slk" -> setOf("slk", "slo", "sk", "slovak", "slovenčina", "slovensky")
-            "eng" -> setOf("eng", "en", "english", "anglicky", "angličtina")
-            "deu" -> setOf("deu", "ger", "de", "german", "německy", "němčina")
-            "pol" -> setOf("pol", "pl", "polish", "polsky")
-            "fra" -> setOf("fra", "fre", "fr", "french", "francouzsky")
-            "spa" -> setOf("spa", "es", "spanish", "španělsky")
-            "jpn" -> setOf("jpn", "ja", "japanese", "japonsky")
-            "rus" -> setOf("rus", "ru", "russian", "rusky")
+            "eng" -> setOf("eng", "en", "english", "anglicky", "angličtina", "englisch", "anglais", "inglés", "ingles", "angielski")
+            "deu" -> setOf("deu", "ger", "de", "german", "německy", "němčina", "deutsch", "allemand", "alemán", "niemiecki")
+            "pol" -> setOf("pol", "pl", "polish", "polsky", "polski", "polnisch", "polonais")
+            "fra" -> setOf("fra", "fre", "fr", "french", "francouzsky", "français", "francais", "französisch")
+            "spa" -> setOf("spa", "es", "spanish", "španělsky", "español", "espanol", "spanisch")
+            "jpn" -> setOf("jpn", "ja", "japanese", "japonsky", "japanisch")
+            "rus" -> setOf("rus", "ru", "russian", "rusky", "русский", "russisch")
+            "ukr" -> setOf("ukr", "uk", "ukrainian", "ukrajinsky", "ukrajinština", "українська", "ukrainisch")
             else -> setOf(targetCode.lowercase())
         }
         val lang = stream.language?.lowercase().orEmpty()
@@ -4072,7 +4180,8 @@ class EmbyAppViewModel(
     ) {
         val session = _uiState.value.session ?: return
         scope.launch {
-            showVoiceNotice("Hledám „$query“...")
+            val rt = VoiceAiRuntimeText.current
+            showVoiceNotice(rt.voiceSearching(query))
             val results = runCatching {
                 apiClient.getItems(
                     session = session,
@@ -4097,10 +4206,10 @@ class EmbyAppViewModel(
             if (best != null) {
                 if (openInfoOnly) {
                     openDetailedInfo(best)
-                    showVoiceNotice("Hlas: Informace • ${best.name}")
+                    showVoiceNotice(rt.voiceInfo(best.name))
                 } else {
                     if (playerState.value.isActive) stopPlaybackFromVoice()
-                    showVoiceNotice("Hlas: Přehrávám ${best.name}")
+                    showVoiceNotice(rt.voicePlaying(best.name))
                     if (best.mediaSources.size > 1 && resumeFromSaved) {
                         openMediaItem(best)
                     } else {
@@ -4113,7 +4222,7 @@ class EmbyAppViewModel(
                     navigateTo(AppRoute.Search)
                 }
                 search(query)
-                showVoiceNotice("Nic nenalezeno pro „$query“")
+                showVoiceNotice(rt.voiceNothingFound(query))
             }
         }
     }

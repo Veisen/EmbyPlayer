@@ -243,17 +243,35 @@ class AndroidVoiceSearchController(
         }
     }
 
-    private fun createRecognizerIntent(includePartialResults: Boolean): Intent =
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    private fun resolveRecognitionLocaleTag(): String {
+        val active = AppStringsRegistry.resolvedLanguage
+        return when (active) {
+            cz.embyplayer.i18n.AppLanguage.CS -> "cs-CZ"
+            cz.embyplayer.i18n.AppLanguage.SK -> "sk-SK"
+            cz.embyplayer.i18n.AppLanguage.EN -> Locale.getDefault().takeIf { it.language == "en" }?.toLanguageTag() ?: "en-US"
+            cz.embyplayer.i18n.AppLanguage.DE -> "de-DE"
+            cz.embyplayer.i18n.AppLanguage.PL -> "pl-PL"
+            cz.embyplayer.i18n.AppLanguage.ES -> "es-ES"
+            cz.embyplayer.i18n.AppLanguage.FR -> "fr-FR"
+            cz.embyplayer.i18n.AppLanguage.UK -> "uk-UA"
+            cz.embyplayer.i18n.AppLanguage.RU -> "ru-RU"
+            cz.embyplayer.i18n.AppLanguage.SYSTEM -> Locale.getDefault().toLanguageTag()
+        }
+    }
+
+    private fun createRecognizerIntent(includePartialResults: Boolean): Intent {
+        val langTag = resolveRecognitionLocaleTag()
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
             putExtra(RecognizerIntent.EXTRA_PROMPT, AppStringsRegistry.current.platform.voicePromptMovieOrSeries)
             if (includePartialResults) {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             }
         }
+    }
 
     private fun finishResult(token: Int, text: String) {
         if (token != activeToken) return

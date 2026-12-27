@@ -55,19 +55,22 @@ class WebMovieSearchClient {
     ): List<WebMovieCandidate> = coroutineScope {
         val cleanKeywords = keywords
             .map { it.trim() }
-            .filter { it.length >= 2 }
+            .filter { it.length >= 3 }
             .distinct()
             .take(6)
         if (cleanKeywords.isEmpty() && rawQuery.isBlank()) return@coroutineScope emptyList()
 
-        val wikiDeferred = async {
-            runCatching { searchCzechWikipedia(cleanKeywords) }.getOrDefault(emptyList())
+        val csWikiDeferred = async {
+            runCatching { searchWikipedia("cs", cleanKeywords, rawQuery) }.getOrDefault(emptyList())
+        }
+        val enWikiDeferred = async {
+            runCatching { searchWikipedia("en", cleanKeywords, rawQuery) }.getOrDefault(emptyList())
         }
         val seznamCsfdDeferred = async {
             runCatching { searchSeznamCsfd(cleanKeywords) }.getOrDefault(emptyList())
         }
 
-        val combined = wikiDeferred.await() + seznamCsfdDeferred.await()
+        val combined = csWikiDeferred.await() + seznamCsfdDeferred.await() + enWikiDeferred.await()
         val seen = LinkedHashSet<String>()
         combined.filter { candidate ->
             val key = VoiceCommandProcessor.normalizeCzech(candidate.title)
@@ -75,47 +78,95 @@ class WebMovieSearchClient {
         }
     }
 
-    private suspend fun searchCzechWikipedia(keywords: List<String>): List<WebMovieCandidate> {
-        if (keywords.isEmpty()) return emptyList()
-        val wildQuery = keywords.joinToString(" ") { word ->
-            if (word.length >= 4) "${word.take(word.length.coerceAtMost(7))}*" else word
+    private suspend fun searchWikipedia(
+        lang: String,
+        keywords: List<String>,
+        rawQuery: String
+    ): List<WebMovieCandidate> {
+        val baseUrl = "https://$lang.wikipedia.org/w/api.php"
+        val sourceLabel = if (lang == "cs") "Wikipedia CZ" else "Wikipedia EN"
+        val terms = if (keywords.isNotEmpty()) {
+            keywords.take(5).map { word ->
+                if (word.length >= 6) "${word.take(6)}*" else word
+            }
+        } else {
+            return emptyList()
         }
-        val filmQuery = "$wildQuery hastemplate:\"Infobox - film\""
-        val seriesQuery = "$wildQuery hastemplate:\"Infobox - seriál\""
+
+        val strictQueries = if (lang == "cs") {
+            listOf(
+                "${terms.joinToString(" ")} hastemplate:\"Infobox - film\"",
+                "${terms.joinToString(" ")} hastemplate:\"Infobox - seriál\""
+            )
+        } else {
+            val cleanTerms = keywords.take(5).joinToString(" ")
+            listOf(
+                "$cleanTerms film plot",
+                "$cleanTerms television series"
+            )
+        }
 
         val results = mutableListOf<WebMovieCandidate>()
-        for (srsearch in listOf(filmQuery, seriesQuery)) {
-            val resp = client.get("https://cs.wikipedia.org/w/api.php") {
-                header("User-Agent", "EmbyPlayer/1.0")
-                parameter("action", "query")
-                parameter("list", "search")
-                parameter("srsearch", srsearch)
-                parameter("srlimit", 10)
-                parameter("format", "json")
+        for (srsearch in strictQueries) {
+            results += queryWikiApi(baseUrl, srsearch, sourceLabel, limit = 8)
+        }
+
+        // If strict AND query returned too few results and we have multiple keywords, relax to OR
+        if (results.size < 3 && keywords.size >= 2) {
+            val topTerms = keywords.take(4).joinToString(" OR ") { word ->
+                if (lang == "cs" && word.length >= 6) "${word.take(6)}*" else word
             }
-            if (!resp.status.isSuccess()) continue
-            val parsed = runCatching { json.decodeFromString<WikiSearchResponse>(resp.bodyAsText()) }.getOrNull()
-                ?: continue
-            parsed.query?.search.orEmpty().forEach { hit ->
-                val cleanTitle = cleanWikiTitle(hit.title)
-                val cleanSnippet = stripHtml(hit.snippet)
-                if (cleanTitle.length >= 2 && !isNonTitleWikiPage(cleanTitle)) {
-                    results.add(
-                        WebMovieCandidate(
-                            title = cleanTitle,
-                            snippet = cleanSnippet,
-                            source = "Wikipedia"
-                        )
-                    )
-                }
+            val relaxed = if (lang == "cs") {
+                "($topTerms) (hastemplate:\"Infobox - film\" OR hastemplate:\"Infobox - seriál\")"
+            } else {
+                "($topTerms) (film OR \"television series\")"
+            }
+            results += queryWikiApi(baseUrl, relaxed, sourceLabel, limit = 10)
+        }
+
+        // Direct fallback for short natural title/topic lookups if still empty
+        if (results.isEmpty() && rawQuery.length in 3..80) {
+            results += queryWikiApi(baseUrl, "${rawQuery.trim()} ${if (lang == "cs") "film" else "film"}", sourceLabel, limit = 5)
+        }
+
+        return results.distinctBy { VoiceCommandProcessor.normalizeCzech(it.title) }
+    }
+
+    private suspend fun queryWikiApi(
+        baseUrl: String,
+        srsearch: String,
+        sourceLabel: String,
+        limit: Int
+    ): List<WebMovieCandidate> {
+        val resp = client.get(baseUrl) {
+            header("User-Agent", "EmbyPlayer/1.1")
+            parameter("action", "query")
+            parameter("list", "search")
+            parameter("srsearch", srsearch)
+            parameter("srlimit", limit)
+            parameter("format", "json")
+        }
+        if (!resp.status.isSuccess()) return emptyList()
+        val parsed = runCatching { json.decodeFromString<WikiSearchResponse>(resp.bodyAsText()) }.getOrNull()
+            ?: return emptyList()
+        return parsed.query?.search.orEmpty().mapNotNull { hit ->
+            val cleanTitle = cleanWikiTitle(hit.title)
+            val cleanSnippet = stripHtml(hit.snippet)
+            if (cleanTitle.length >= 2 && !isNonTitleWikiPage(cleanTitle)) {
+                WebMovieCandidate(
+                    title = cleanTitle,
+                    snippet = cleanSnippet,
+                    source = sourceLabel
+                )
+            } else {
+                null
             }
         }
-        return results
     }
 
     private suspend fun searchSeznamCsfd(keywords: List<String>): List<WebMovieCandidate> {
         if (keywords.isEmpty()) return emptyList()
-        val q = "site:csfd.cz/film ${keywords.joinToString(" ")}"
+        val q = "site:csfd.cz/film ${keywords.take(5).joinToString(" ")}"
         val resp = client.get("https://search.seznam.cz/") {
             header(
                 "User-Agent",
@@ -157,7 +208,7 @@ class WebMovieSearchClient {
 
     private fun cleanWikiTitle(raw: String): String {
         return raw
-            .replace(Regex("""\s*\((?:film|seriál|televizní seriál|animovaný film|americký film|český film)[^)]*\)\s*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*\((?:film|seriál|televizní seriál|animovaný film|americký film|český film|tv series|\d{4}\s+film)[^)]*\)\s*$""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s*\(\d{4}\)\s*$"""), "")
             .trim()
     }
@@ -172,7 +223,6 @@ class WebMovieSearchClient {
             .substringBefore(" | Diskuze")
             .substringBefore(" | Videa")
             .trim()
-        // Strip episode suffixes like " - Název (S02E01)" or trailing "(2013)"
         title = title
             .replace(Regex("""\s*-\s*[^-]+\(S\d+E\d+\).*$""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s*\((?:19|20)\d{2}\)\s*$"""), "")
@@ -183,7 +233,11 @@ class WebMovieSearchClient {
 
     private fun isNonTitleWikiPage(title: String): Boolean {
         val norm = VoiceCommandProcessor.normalizeCzech(title)
-        return norm.startsWith("seznam ") || norm.contains("rozcestnik") || norm.startsWith("postavy ")
+        return norm.startsWith("seznam ") ||
+            norm.startsWith("list of ") ||
+            norm.contains("rozcestnik") ||
+            norm.contains("disambiguation") ||
+            norm.startsWith("postavy ")
     }
 
     private fun stripHtml(raw: String): String {

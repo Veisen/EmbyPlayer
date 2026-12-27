@@ -56,17 +56,61 @@ class DesktopVoiceSearchController : VoiceSearchController {
         url = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
         lang = AppLanguage.EN
     )
+    private val germanModel = ModelSpec(
+        dirName = "vosk-model-small-de-0.15",
+        url = "https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip",
+        lang = AppLanguage.DE
+    )
+    private val polishModel = ModelSpec(
+        dirName = "vosk-model-small-pl-0.22",
+        url = "https://alphacephei.com/vosk/models/vosk-model-small-pl-0.22.zip",
+        lang = AppLanguage.PL
+    )
+    private val spanishModel = ModelSpec(
+        dirName = "vosk-model-small-es-0.42",
+        url = "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip",
+        lang = AppLanguage.ES
+    )
+    private val frenchModel = ModelSpec(
+        dirName = "vosk-model-small-fr-0.22",
+        url = "https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip",
+        lang = AppLanguage.FR
+    )
+    private val ukrainianModel = ModelSpec(
+        dirName = "vosk-model-small-uk-v3-small",
+        url = "https://alphacephei.com/vosk/models/vosk-model-small-uk-v3-small.zip",
+        lang = AppLanguage.UK
+    )
+    private val russianModel = ModelSpec(
+        dirName = "vosk-model-small-ru-0.22",
+        url = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip",
+        lang = AppLanguage.RU
+    )
 
-    private fun orderedModelSpecs(): List<ModelSpec> =
-        if (AppStringsRegistry.resolvedLanguage == AppLanguage.CS) {
-            listOf(czechModel, englishModel)
-        } else {
-            listOf(englishModel, czechModel)
-        }
+    private fun orderedModelSpecs(): List<ModelSpec> = when (AppStringsRegistry.resolvedLanguage) {
+        AppLanguage.CS, AppLanguage.SK -> listOf(czechModel, englishModel)
+        AppLanguage.DE -> listOf(germanModel, englishModel)
+        AppLanguage.PL -> listOf(polishModel, englishModel)
+        AppLanguage.ES -> listOf(spanishModel, englishModel)
+        AppLanguage.FR -> listOf(frenchModel, englishModel)
+        AppLanguage.UK -> listOf(ukrainianModel, englishModel)
+        AppLanguage.RU -> listOf(russianModel, englishModel)
+        AppLanguage.EN, AppLanguage.SYSTEM -> listOf(englishModel, czechModel)
+    }
 
     private fun ModelSpec.displayLabel(): String {
         val v = AppStringsRegistry.current.voice
-        return if (lang == AppLanguage.CS) v.langCzech else v.langEnglish
+        return when (lang) {
+            AppLanguage.CS -> v.langCzech
+            AppLanguage.EN, AppLanguage.SYSTEM -> v.langEnglish
+            AppLanguage.SK -> "Slovenčina"
+            AppLanguage.DE -> "Deutsch"
+            AppLanguage.PL -> "Polski"
+            AppLanguage.ES -> "Español"
+            AppLanguage.FR -> "Français"
+            AppLanguage.UK -> "Українська"
+            AppLanguage.RU -> "Русский"
+        }
     }
 
     override fun startVoiceSearch(onResult: (String) -> Unit, onError: (String) -> Unit) {

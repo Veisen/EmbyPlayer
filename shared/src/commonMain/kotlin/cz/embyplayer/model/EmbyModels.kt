@@ -166,6 +166,8 @@ data class EmbyUserData(
     @SerialName("PlaybackPositionTicks") val playbackPositionTicks: Long = 0L,
     @SerialName("PlayedPercentage") val playedPercentage: Double? = null,
     @SerialName("Played") val played: Boolean = false,
+    @SerialName("PlayCount") val playCount: Int = 0,
+    @SerialName("LastPlayedDate") val lastPlayedDate: String? = null,
     @SerialName("IsFavorite") val isFavorite: Boolean = false,
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null
 )

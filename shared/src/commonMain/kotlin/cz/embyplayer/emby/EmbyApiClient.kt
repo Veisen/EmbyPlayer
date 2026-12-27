@@ -439,6 +439,21 @@ class EmbyApiClient {
         return response.items
     }
 
+    suspend fun getSimilarItems(
+        session: ServerSession,
+        itemId: String,
+        limit: Int = 24,
+        fields: String = AI_CATALOG_FIELDS
+    ): List<EmbyItem> = withContext(Dispatchers.Default) {
+        val response: EmbyItemsResponse = client.get("${session.serverUrl}/Items/$itemId/Similar") {
+            applySessionHeaders(session)
+            parameter("UserId", session.userId)
+            parameter("Limit", limit)
+            parameter("Fields", fields)
+        }.body()
+        response.items
+    }
+
     suspend fun getItemDetails(session: ServerSession, itemId: String): EmbyItem {
         return client.get("${session.serverUrl}/Users/${session.userId}/Items/$itemId") {
             applySessionHeaders(session)
@@ -827,6 +842,6 @@ class EmbyApiClient {
         private const val DEFAULT_ITEM_FIELDS =
             "Overview,OriginalTitle,Taglines,Genres,Tags,MediaSources,People,Chapters,ParentId,SeriesId,SeasonId,PrimaryImageAspectRatio,UserData,DateCreated,PremiereDate,ChildCount,RecursiveItemCount,LocalTrailerCount,RemoteTrailers"
         const val AI_CATALOG_FIELDS =
-            "Overview,OriginalTitle,Taglines,Genres,Tags,People,ParentId,SeriesId,PrimaryImageAspectRatio,UserData,DateCreated,PremiereDate"
+            "Overview,OriginalTitle,Taglines,Genres,Tags,People,ParentId,SeriesId,PrimaryImageAspectRatio,UserData,DateCreated,PremiereDate,RunTimeTicks,CommunityRating"
     }
 }
