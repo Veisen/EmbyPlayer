@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../banner.svg" alt="EmbyPlayer — Multiplattform-Client für Emby" width="100%" />
+  <img src="../screenshots/home.png" alt="EmbyPlayer — Startbildschirm" width="100%" />
 </p>
 
 <p align="center">
@@ -31,6 +31,7 @@ Ein schneller, moderner Multiplattform-Client für **Emby Server**. Gemeinsame U
 
 ## Inhalt
 
+- [Screenshots](#screenshots)
 - [Hauptfunktionen](#hauptfunktionen)
 - [Sprachen & Bildschirmtastatur](#sprachen--bildschirmtastatur)
 - [Plattformen & Wiedergabe-Engines](#plattformen--wiedergabe-engines)
@@ -46,6 +47,21 @@ Ein schneller, moderner Multiplattform-Client für **Emby Server**. Gemeinsame U
 - [Daten- & Cache-Pfade](#daten---cache-pfade)
 - [Projektarchitektur](#projektarchitektur)
 - [FAQ & Fehlerbehebung](#faq--fehlerbehebung)
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="../screenshots/detail.png" alt="Detailansicht" width="100%" /><br /><sub><b>Detailansicht</b> — 4K-HDR-Badges, Audio-/Untertitelspuren & Kapitel</sub></td>
+    <td width="50%"><img src="../screenshots/player.png" alt="Player OSD" width="100%" /><br /><sub><b>Player OSD</b> — Direct Play, Passthrough & Zeitleistensteuerung</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="../screenshots/settings.png" alt="Einstellungen" width="100%" /><br /><sub><b>Einstellungen</b> — Untertitel, 9 Sprachen & Wiedergabeoptionen</sub></td>
+    <td width="50%"><img src="../screenshots/login.png" alt="Anmeldung" width="100%" /><br /><sub><b>Anmeldung</b> — LAN-Suche, Cloudflare-URL & Sprachauswahl</sub></td>
+  </tr>
+</table>
 
 ---
 

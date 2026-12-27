@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="EmbyPlayer — Multiplatform Emby Client" width="100%" />
+  <img src="docs/screenshots/home.png" alt="EmbyPlayer — Home Screen" width="100%" />
 </p>
 
 <p align="center">
@@ -31,6 +31,7 @@ A fast, modern multiplatform client for **Emby Server**. Shared UI and business 
 
 ## Table of Contents
 
+- [Screenshots](#screenshots)
 - [Key Features](#key-features)
 - [Languages & On-Screen Keyboard](#languages--on-screen-keyboard)
 - [Platforms & Playback Engines](#platforms--playback-engines)
@@ -46,6 +47,21 @@ A fast, modern multiplatform client for **Emby Server**. Shared UI and business 
 - [Data & Cache Locations](#data--cache-locations)
 - [Project Architecture](#project-architecture)
 - [FAQ & Troubleshooting](#faq--troubleshooting)
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/detail.png" alt="Media detail screen" width="100%" /><br /><sub><b>Media Detail</b> — 4K HDR badges, audio/subtitle tracks & chapters</sub></td>
+    <td width="50%"><img src="docs/screenshots/player.png" alt="Video player OSD" width="100%" /><br /><sub><b>Player OSD</b> — Direct Play, passthrough & timeline controls</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings screen" width="100%" /><br /><sub><b>Settings</b> — subtitles, 9 UI languages & playback options</sub></td>
+    <td width="50%"><img src="docs/screenshots/login.png" alt="Login screen" width="100%" /><br /><sub><b>Login</b> — LAN discovery, Cloudflare URL & language switcher</sub></td>
+  </tr>
+</table>
 
 ---
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../banner.svg" alt="EmbyPlayer — Multiplatformový klient pre Emby" width="100%" />
+  <img src="../screenshots/home.png" alt="EmbyPlayer — Domovská obrazovka" width="100%" />
 </p>
 
 <p align="center">
@@ -31,6 +31,7 @@ Rýchly, moderný multiplatformový klient pre **Emby Server**. Zdieľané UI a 
 
 ## Obsah
 
+- [Ukážky z aplikácie](#ukážky-z-aplikácie)
 - [Hlavné funkcie](#hlavné-funkcie)
 - [Jazyky a obrazovková klávesnica](#jazyky-a-obrazovková-klávesnica)
 - [Platformy a prehrávacie enginy](#platformy-a-prehrávacie-enginy)
@@ -46,6 +47,21 @@ Rýchly, moderný multiplatformový klient pre **Emby Server**. Zdieľané UI a 
 - [Umiestnenie dát a cache](#umiestnenie-dát-a-cache)
 - [Architektúra projektu](#architektúra-projektu)
 - [Časté problémy a FAQ](#časté-problémy-a-faq)
+
+---
+
+## Ukážky z aplikácie
+
+<table>
+  <tr>
+    <td width="50%"><img src="../screenshots/detail.png" alt="Detail titulu" width="100%" /><br /><sub><b>Detail titulu</b> — 4K HDR štítky, zvukové a titulkové stopy aj kapitoly</sub></td>
+    <td width="50%"><img src="../screenshots/player.png" alt="Prehrávač OSD" width="100%" /><br /><sub><b>Prehrávač OSD</b> — Direct Play, passthrough a ovládanie časovej osi</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="../screenshots/settings.png" alt="Nastavenia" width="100%" /><br /><sub><b>Nastavenia</b> — titulky, 9 jazykov rozhrania a voľby prehrávania</sub></td>
+    <td width="50%"><img src="../screenshots/login.png" alt="Prihlásenie" width="100%" /><br /><sub><b>Prihlásenie</b> — vyhľadanie v LAN, Cloudflare URL a prepínač jazyka</sub></td>
+  </tr>
+</table>
 
 ---
 

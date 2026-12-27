@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../banner.svg" alt="EmbyPlayer — Мультиплатформенный клиент для Emby" width="100%" />
+  <img src="../screenshots/home.png" alt="EmbyPlayer — Главный экран" width="100%" />
 </p>
 
 <p align="center">
@@ -31,6 +31,7 @@
 
 ## Содержание
 
+- [Скриншоты](#скриншоты)
 - [Основные возможности](#основные-возможности)
 - [Языки и экранная клавиатура](#языки-и-экранная-клавиатура)
 - [Платформы и движки воспроизведения](#платформы-и-движки-воспроизведения)
@@ -46,6 +47,21 @@
 - [Расположение данных и кэша](#расположение-данных-и-кэша)
 - [Архитектура проекта](#архитектура-проекта)
 - [Частые вопросы (FAQ)](#частые-вопросы-faq)
+
+---
+
+## Скриншоты
+
+<table>
+  <tr>
+    <td width="50%"><img src="../screenshots/detail.png" alt="Карточка медиа" width="100%" /><br /><sub><b>Детали</b> — значки 4K HDR, аудиодорожки, субтитры и главы</sub></td>
+    <td width="50%"><img src="../screenshots/player.png" alt="Плеер OSD" width="100%" /><br /><sub><b>Плеер OSD</b> — Direct Play, passthrough и шкала времени</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="../screenshots/settings.png" alt="Настройки" width="100%" /><br /><sub><b>Настройки</b> — субтитры, 9 языков интерфейса и параметры воспроизведения</sub></td>
+    <td width="50%"><img src="../screenshots/login.png" alt="Вход" width="100%" /><br /><sub><b>Вход</b> — поиск в LAN, URL Cloudflare и выбор языка</sub></td>
+  </tr>
+</table>
 
 ---
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../banner.svg" alt="EmbyPlayer — Wieloplatformowy klient Emby" width="100%" />
+  <img src="../screenshots/home.png" alt="EmbyPlayer — Ekran główny" width="100%" />
 </p>
 
 <p align="center">
@@ -31,6 +31,7 @@ Szybki, nowoczesny wieloplatformowy klient dla **Emby Server**. Wspólny interfe
 
 ## Spis treści
 
+- [Zrzuty ekranu](#zrzuty-ekranu)
 - [Główne funkcje](#główne-funkcje)
 - [Języki i klawiatura ekranowa](#języki-i-klawiatura-ekranowa)
 - [Platformy i silniki odtwarzania](#platformy-i-silniki-odtwarzania)
@@ -46,6 +47,21 @@ Szybki, nowoczesny wieloplatformowy klient dla **Emby Server**. Wspólny interfe
 - [Lokalizacja danych i cache](#lokalizacja-danych-i-cache)
 - [Architektura projektu](#architektura-projektu)
 - [FAQ i rozwiązywanie problemów](#faq-i-rozwiązywanie-problemów)
+
+---
+
+## Zrzuty ekranu
+
+<table>
+  <tr>
+    <td width="50%"><img src="../screenshots/detail.png" alt="Szczegóły tytułu" width="100%" /><br /><sub><b>Szczegóły tytułu</b> — znaczniki 4K HDR, ścieżki audio/napisów i rozdziały</sub></td>
+    <td width="50%"><img src="../screenshots/player.png" alt="Odtwarzacz OSD" width="100%" /><br /><sub><b>Odtwarzacz OSD</b> — Direct Play, passthrough i sterowanie osią czasu</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="../screenshots/settings.png" alt="Ustawienia" width="100%" /><br /><sub><b>Ustawienia</b> — napisy, 9 języków interfejsu i opcje odtwarzania</sub></td>
+    <td width="50%"><img src="../screenshots/login.png" alt="Logowanie" width="100%" /><br /><sub><b>Logowanie</b> — wyszukiwanie w LAN, URL Cloudflare i wybór języka</sub></td>
+  </tr>
+</table>
 
 ---
 
