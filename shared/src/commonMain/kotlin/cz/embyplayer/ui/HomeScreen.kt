@@ -82,6 +82,8 @@ private class HomeNavCursor {
     var suppressCenterXCapture: Boolean = false
     var lastKeyTimeMs: Long = 0L
     var navJob: Job? = null
+    var verticalScrollJob: Job? = null
+    val rowScrollJobs: MutableMap<String, Job> = mutableMapOf()
     var backdropJob: Job? = null
 }
 
@@ -168,6 +170,8 @@ fun HomeScreen(
         rowListStates.keys.retainAll(validIds)
         allRowRequesters.keys.retainAll(validIds)
         lastColBySectionId.keys.retainAll(validIds)
+        val removedJobs = cursor.rowScrollJobs.keys.filter { it !in validIds }
+        removedJobs.forEach { cursor.rowScrollJobs.remove(it)?.cancel() }
 
         val clampedSec = cursor.activeSecIdx.coerceIn(0, sections.lastIndex)
         cursor.activeSecIdx = clampedSec
@@ -179,6 +183,9 @@ fun HomeScreen(
     DisposableEffect(Unit) {
         onDispose {
             cursor.navJob?.cancel()
+            cursor.verticalScrollJob?.cancel()
+            cursor.rowScrollJobs.values.forEach { it.cancel() }
+            cursor.rowScrollJobs.clear()
             cursor.backdropJob?.cancel()
         }
     }
@@ -319,20 +326,27 @@ fun HomeScreen(
                 return
             }
 
-            cursor.navJob?.cancel()
-            cursor.navJob = coroutineScope.launch {
-                val smooth = !isRapidHold
-                if (needVerticalScroll) {
-                    ensureItemVisibleInLazyList(verticalListState, clampedSec, marginPx = 10, smooth = smooth)
+            if (needVerticalScroll) {
+                cursor.verticalScrollJob?.cancel()
+                cursor.verticalScrollJob = coroutineScope.launch {
+                    ensureItemVisibleInLazyList(verticalListState, clampedSec, marginPx = 10, smooth = !isRapidHold)
                 }
-                if (needHorizontalScroll) {
-                    ensureItemVisibleInLazyList(rowState, resolvedIdx, marginPx = 20, smooth = smooth)
+            }
+            if (needHorizontalScroll) {
+                cursor.rowScrollJobs[targetSection.id]?.cancel()
+                cursor.rowScrollJobs[targetSection.id] = coroutineScope.launch {
+                    ensureItemVisibleInLazyList(rowState, resolvedIdx, marginPx = 20, smooth = !isRapidHold)
                     val visAfter = rowState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == resolvedIdx }
-                    if (visAfter != null) {
+                    if (visAfter != null && cursor.activeSecIdx == clampedSec && cursor.activeColIdx == resolvedIdx) {
                         cursor.preferredCenterX = visAfter.offset + visAfter.size / 2f
                     }
+                    cursor.suppressCenterXCapture = false
                 }
-                if (!focusedSynchronously) {
+            }
+
+            if (!focusedSynchronously) {
+                cursor.navJob?.cancel()
+                cursor.navJob = coroutineScope.launch {
                     repeat(5) {
                         withFrameNanos { }
                         if (cursor.activeSecIdx != clampedSec || cursor.activeColIdx != resolvedIdx) return@launch
@@ -342,7 +356,9 @@ fun HomeScreen(
                             return@launch
                         }
                     }
+                    cursor.suppressCenterXCapture = false
                 }
+            } else if (!needHorizontalScroll) {
                 cursor.suppressCenterXCapture = false
             }
         } else {
@@ -351,6 +367,7 @@ fun HomeScreen(
             cursor.activeSecIdx = clampedSec
             cursor.suppressCenterXCapture = true
             cursor.navJob?.cancel()
+            cursor.verticalScrollJob?.cancel()
             cursor.navJob = coroutineScope.launch {
                 val smooth = !isRapidHold
                 ensureItemVisibleInLazyList(verticalListState, clampedSec, marginPx = 10, smooth = smooth)
@@ -385,10 +402,24 @@ fun HomeScreen(
             val secIdx = cursor.activeSecIdx.coerceIn(0, sections.lastIndex)
             val sec = sections[secIdx]
             val itemIdx = cursor.activeColIdx.coerceIn(0, sec.items.lastIndex)
+            val rowState = rowStateFor(sec.id)
             val reqMap = reqMapFor(sec.id)
             val req = reqMap[itemIdx] ?: reqMap.values.firstOrNull()
-            (req != null && runCatching { req.requestFocus() }.isSuccess) ||
+            val ok = (req != null && runCatching { req.requestFocus() }.isSuccess) ||
                 runCatching { firstTileFocusRequester.requestFocus() }.isSuccess
+            if (ok) {
+                cursor.rowScrollJobs[sec.id]?.cancel()
+                cursor.rowScrollJobs[sec.id] = coroutineScope.launch {
+                    ensureItemVisibleInLazyList(rowState, itemIdx, marginPx = 20, smooth = true)
+                }
+                if (!isItemComfortableInViewport(verticalListState, secIdx, marginPx = 4)) {
+                    cursor.verticalScrollJob?.cancel()
+                    cursor.verticalScrollJob = coroutineScope.launch {
+                        ensureItemVisibleInLazyList(verticalListState, secIdx, marginPx = 10, smooth = true)
+                    }
+                }
+            }
+            ok
         }
         onDispose { onRegisterRecoverFocus(null) }
     }
@@ -662,6 +693,12 @@ fun HomeScreen(
                                         cursor.activeColIdx = itemIndex
                                         cursor.activeItemId = item.id
                                         lastColBySectionId[section.id] = itemIndex
+                                        val rowScrollActive = cursor.rowScrollJobs[section.id]?.isActive == true
+                                        if (!rowScrollActive && !isItemComfortableInViewport(rowListState, itemIndex, marginPx = 12)) {
+                                            cursor.rowScrollJobs[section.id] = coroutineScope.launch {
+                                                ensureItemVisibleInLazyList(rowListState, itemIndex, marginPx = 20, smooth = true)
+                                            }
+                                        }
                                         if (!cursor.suppressCenterXCapture) {
                                             val vis = rowListState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == itemIndex }
                                             if (vis != null) {

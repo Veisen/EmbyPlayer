@@ -59,6 +59,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +67,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
@@ -93,6 +95,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.setSingletonImageLoaderFactory
@@ -165,6 +168,11 @@ fun EmbyApp(
     val firstTileFocusRequester = remember { FocusRequester() }
 
     var anyChildHasFocus by remember { mutableStateOf(false) }
+    var isSidebarFocused by remember { mutableStateOf(false) }
+    var isRestoringFromOverlay by remember { mutableStateOf(false) }
+    var savedSidebarFocusedBeforeOverlay by remember { mutableStateOf(false) }
+    var savedRouteBeforeOverlay by remember { mutableStateOf<AppRoute?>(null) }
+    var savedSidebarPreviewBeforeOverlay by remember { mutableStateOf<SidebarPreviewTarget?>(null) }
     var screenRecoverFocus by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var lastSidebarItemFocus by remember { mutableStateOf(homeNavFocusRequester) }
     var pendingSidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
@@ -353,13 +361,37 @@ fun EmbyApp(
         uiState.pendingPinPromptTitle != null ||
         uiState.stillWatchingPrompt != null
 
+    val isOverlayActive = hasAnyModal || playerState.isActive
     var wasOverlayActive by remember { mutableStateOf(false) }
+    val suppressSidebarFocusLeak = isOverlayActive || wasOverlayActive || isRestoringFromOverlay
     LaunchedEffect(uiState.session?.userId, uiState.currentRoute, hasAnyModal, playerState.isActive) {
         val overlayActive = hasAnyModal || playerState.isActive
+        if (overlayActive && !wasOverlayActive) {
+            savedSidebarFocusedBeforeOverlay = isSidebarFocused
+            savedRouteBeforeOverlay = uiState.currentRoute
+            savedSidebarPreviewBeforeOverlay = pendingSidebarPreviewTarget
+        }
         if (uiState.session != null && !overlayActive) {
             if (wasOverlayActive) {
-                withFrameNanos { }
-                recoverCurrentFocus()
+                isRestoringFromOverlay = true
+                try {
+                    val sameRoute = savedRouteBeforeOverlay == uiState.currentRoute
+                    if (sameRoute && uiState.currentRoute is AppRoute.Home) {
+                        savedSidebarPreviewBeforeOverlay?.let {
+                            pendingSidebarPreviewTarget = it
+                            sidebarPreviewTarget = it
+                        }
+                    }
+                    withFrameNanos { }
+                    if (sameRoute && savedSidebarFocusedBeforeOverlay) {
+                        focusActiveSidebar()
+                    } else {
+                        recoverCurrentFocus()
+                    }
+                    withFrameNanos { }
+                } finally {
+                    isRestoringFromOverlay = false
+                }
             } else {
                 delay(80)
                 if (!anyChildHasFocus) {
@@ -1097,7 +1129,7 @@ fun EmbyApp(
                                             onRefresh = viewModel::loadHome
                                         )
 
-                                        is SidebarPreviewTarget.Library -> {
+                                        is SidebarPreviewTarget.Library -> key(preview.libraryId) {
                                             val previewSections = uiState.previewSectionsByLibraryId[preview.libraryId].orEmpty()
                                             val isPreviewLoading = uiState.loadingPreviewLibraryId == preview.libraryId
                                             val libraryFilterChips = remember(preview.libraryId, appStrings) {
@@ -1381,7 +1413,13 @@ fun EmbyApp(
                                 isVoiceListening = uiState.isVoiceListening,
                                 downloadBadgeText = downloadBadgeText,
                                 homeFocusRequester = homeNavFocusRequester,
+                                modifier = Modifier.onFocusChanged {
+                                    if (!suppressSidebarFocusLeak) {
+                                        isSidebarFocused = it.hasFocus
+                                    }
+                                },
                                 onSidebarItemFocused = { req, target ->
+                                    if (suppressSidebarFocusLeak) return@EstuarySidebar
                                     lastSidebarItemFocus = req
                                     if (uiState.currentRoute is AppRoute.Home) {
                                         pendingSidebarPreviewTarget = target
@@ -1419,6 +1457,7 @@ fun EmbyApp(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
+                                    .clipToBounds()
                                     .onKeyEvent { keyEvent ->
                                         if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionLeft) {
                                             if (focusManager.moveFocus(FocusDirection.Left)) {
@@ -1438,7 +1477,48 @@ fun EmbyApp(
                 }
                 }
 
-                // Kodi Overlays: Stream selection, Resume prompt, Context Menu, and Detailed Info
+                // Kodi Overlays: AI Assistant underneath Stream selection, Resume prompt, Context Menu, and Detailed Info
+                val isAiDialogCovered = playerState.isActive ||
+                    uiState.infoModalItem != null ||
+                    uiState.contextMenuItem != null ||
+                    uiState.pendingResumeSelection != null ||
+                    uiState.pendingStreamSelectionItem != null ||
+                    uiState.pendingPinPromptTitle != null ||
+                    uiState.stillWatchingPrompt != null
+
+                if (uiState.aiAssistantState.isOpen) {
+                    KodiAiAssistantDialog(
+                        state = uiState.aiAssistantState,
+                        session = session,
+                        apiClient = viewModel.apiClient,
+                        voiceSearchSupported = uiState.voiceSearchSupported,
+                        isVoiceListening = uiState.isVoiceListening,
+                        isCovered = isAiDialogCovered,
+                        onSubmitQuery = { q -> viewModel.submitAiQuery(q, openedFromDialog = true) },
+                        onStartVoice = viewModel::startVoiceSearch,
+                        onPlayItem = { item ->
+                            val isNavigationTarget = item.type.equals("Series", ignoreCase = true) ||
+                                item.type.equals("Season", ignoreCase = true) ||
+                                item.type.equals("BoxSet", ignoreCase = true) ||
+                                item.type.equals("Playlist", ignoreCase = true) ||
+                                (item.isFolder && item.type.equals("Folder", ignoreCase = true))
+                            if (isNavigationTarget) {
+                                viewModel.dismissAiAssistantDialog()
+                            }
+                            viewModel.openMediaItem(item)
+                        },
+                        onOpenDetail = { item ->
+                            viewModel.openDetailedInfo(item)
+                        },
+                        onOpenSettings = {
+                            viewModel.dismissAiAssistantDialog()
+                            viewModel.navigateTo(AppRoute.Settings)
+                        },
+                        onClear = viewModel::clearAiConversation,
+                        onDismiss = viewModel::dismissAiAssistantDialog
+                    )
+                }
+
                 uiState.pendingStreamSelectionItem?.let { streamItem ->
                     KodiStreamSelectionDialog(
                         item = streamItem,
@@ -1525,12 +1605,7 @@ fun EmbyApp(
                         session = session,
                         apiClient = viewModel.apiClient,
                         onPlay = { item, resume ->
-                            viewModel.dismissDetailedInfo()
-                            if (item.mediaSources.size > 1) {
-                                viewModel.openMediaItem(item)
-                            } else {
-                                viewModel.playItem(item, resumeFromSaved = resume)
-                            }
+                            viewModel.playFromDetailedInfo(item, resumeFromSaved = resume)
                         },
                         onSelectMediaSourceAndPlay = { item, sourceId ->
                             viewModel.playWithMediaSource(item, sourceId, resumeFromSaved = true)
@@ -1538,31 +1613,6 @@ fun EmbyApp(
                         onToggleWatched = viewModel::toggleWatched,
                         onToggleFavorite = viewModel::toggleFavorite,
                         onDismiss = viewModel::dismissDetailedInfo
-                    )
-                }
-                if (uiState.aiAssistantState.isOpen) {
-                    KodiAiAssistantDialog(
-                        state = uiState.aiAssistantState,
-                        session = session,
-                        apiClient = viewModel.apiClient,
-                        voiceSearchSupported = uiState.voiceSearchSupported,
-                        isVoiceListening = uiState.isVoiceListening,
-                        onSubmitQuery = { q -> viewModel.submitAiQuery(q, openedFromDialog = true) },
-                        onStartVoice = viewModel::startVoiceSearch,
-                        onPlayItem = { item ->
-                            viewModel.dismissAiAssistantDialog()
-                            viewModel.openMediaItem(item)
-                        },
-                        onOpenDetail = { item ->
-                            viewModel.dismissAiAssistantDialog()
-                            viewModel.openDetailedInfo(item)
-                        },
-                        onOpenSettings = {
-                            viewModel.dismissAiAssistantDialog()
-                            viewModel.navigateTo(AppRoute.Settings)
-                        },
-                        onClear = viewModel::clearAiConversation,
-                        onDismiss = viewModel::dismissAiAssistantDialog
                     )
                 }
             }
@@ -2003,12 +2053,14 @@ private fun EstuarySidebar(
     onLogout: () -> Unit,
     showPowerButton: Boolean = false,
     onOpenPowerMenu: () -> Unit = {},
-    showYouTubeButton: Boolean = true
+    showYouTubeButton: Boolean = true,
+    modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .width(sidebarWidth)
             .fillMaxHeight()
+            .zIndex(1f)
             .background(EstuaryColors.SidebarBackground)
     ) {
         Column(

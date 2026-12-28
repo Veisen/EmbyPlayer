@@ -80,6 +80,9 @@ class AndroidExoPlayerController(
     private var pendingSeekJob: Job? = null
     private var pendingInitialResolved: ResolvedPlayback? = null
     private var appliedInitialTracks: Boolean = false
+    @Volatile private var isHostStopped: Boolean = false
+    @Volatile private var pausedForHostStop: Boolean = false
+    @Volatile private var savedPosOnHostStopMs: Long = 0L
 
     private val _activePlayerFlow = MutableStateFlow<Player?>(null)
     val activePlayerFlow: StateFlow<Player?> = _activePlayerFlow.asStateFlow()
@@ -210,6 +213,13 @@ class AndroidExoPlayerController(
                     )
                 }
                 if (playbackState == Player.STATE_ENDED) {
+                    if (isHostStopped || pausedForHostStop) {
+                        val safePos = savedPosOnHostStopMs.takeIf { it > 0L }
+                            ?: _state.value.positionMs.coerceAtLeast(0L)
+                        exo.pause()
+                        _state.update { it.copy(isPlaying = false, isBuffering = false, positionMs = safePos) }
+                        return
+                    }
                     val prev = _state.value
                     val livePos = exo.currentPosition.takeIf { it >= 0L } ?: prev.positionMs
                     val durMs = exo.duration.takeIf { it > 0L } ?: prev.durationMs
@@ -325,6 +335,8 @@ class AndroidExoPlayerController(
         playbackSettings: PlaybackSettings
     ) {
         currentAudioSettings = audioSettings
+        pausedForHostStop = false
+        savedPosOnHostStopMs = 0L
         // Recreate sink if passthrough configuration changed
         releasePlayer()
         val combinedHeaders = buildMap {
@@ -493,11 +505,75 @@ class AndroidExoPlayerController(
         }
     }
 
+    private fun isCurrentItemAudioOnly(): Boolean {
+        val item = _state.value.currentItem ?: return false
+        return item.mediaType.equals("Audio", ignoreCase = true) ||
+            item.type.equals("Audio", ignoreCase = true)
+    }
+
+    fun onHostStopped(isInPictureInPictureMode: Boolean) {
+        if (isInPictureInPictureMode) return
+        isHostStopped = true
+        val prev = _state.value
+        if (!prev.isActive || isCurrentItemAudioOnly()) return
+        val exo = rawExoPlayer
+        val livePos = exo?.currentPosition?.takeIf { it > 0L } ?: prev.positionMs.coerceAtLeast(0L)
+        savedPosOnHostStopMs = livePos
+        pausedForHostStop = true
+        exo?.pause()
+        _state.update {
+            it.copy(
+                isPlaying = false,
+                isBuffering = false,
+                positionMs = livePos
+            )
+        }
+    }
+
+    fun onHostResumed() {
+        isHostStopped = false
+        if (!pausedForHostStop) return
+        pausedForHostStop = false
+        val exo = rawExoPlayer ?: return
+        if (!_state.value.isActive) return
+        val targetPos = savedPosOnHostStopMs.takeIf { it > 0L }
+            ?: exo.currentPosition.coerceAtLeast(0L)
+        if (exo.playerError != null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) {
+            exo.seekTo(targetPos)
+            exo.prepare()
+            exo.playWhenReady = false
+            _state.update {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    isNetworkError = false,
+                    errorMessage = null,
+                    positionMs = targetPos
+                )
+            }
+        } else {
+            // Force a fresh decoded frame on the recreated SurfaceView surface after TV/box sleep
+            exo.seekTo(targetPos)
+            _state.update {
+                it.copy(
+                    isPlaying = false,
+                    positionMs = targetPos
+                )
+            }
+        }
+    }
+
     override fun pause() {
+        val exo = rawExoPlayer
+        val livePos = exo?.currentPosition?.takeIf { it > 0L } ?: _state.value.positionMs
         exposedPlayer?.pause()
+        if (_state.value.isActive) {
+            _state.update { it.copy(isPlaying = false, positionMs = livePos) }
+        }
     }
 
     override fun resume() {
+        pausedForHostStop = false
         exposedPlayer?.play()
     }
 
@@ -543,6 +619,8 @@ class AndroidExoPlayerController(
         val lastPos = livePos ?: prev.positionMs.coerceAtLeast(0L)
         val lastDur = liveDur ?: prev.durationMs
         pendingInitialResolved = null
+        pausedForHostStop = false
+        savedPosOnHostStopMs = 0L
         _state.update {
             it.copy(
                 isActive = false,

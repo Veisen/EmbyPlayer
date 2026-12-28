@@ -1832,7 +1832,7 @@ object LocalCatalogRecommender {
         }
     }
 
-    private fun diversifyRecommendations(candidates: List<ScoredCatalogItem>, limit: Int = 12): List<ScoredCatalogItem> {
+    private fun diversifyRecommendations(candidates: List<ScoredCatalogItem>, limit: Int = 20): List<ScoredCatalogItem> {
         if (candidates.size <= 4) return candidates.take(limit)
         val result = ArrayList<ScoredCatalogItem>(limit)
         val franchiseCounts = HashMap<String, Int>()
@@ -1873,7 +1873,7 @@ object LocalCatalogRecommender {
             query = query,
             items = items,
             webCandidates = webCandidates,
-            maxResults = 40,
+            maxResults = 100,
             tasteProfile = tasteProfile,
             similarSeedItems = effectiveSeeds,
             embySimilarIds = embySimilarIds
@@ -1900,11 +1900,11 @@ object LocalCatalogRecommender {
             }
         }
 
-        // Only diversify when there are lots of hits across different titles
-        val finalSelection = if (analysis.isOpenEndedRecommendation || effectiveSeeds.isNotEmpty() || strictlyMatched.size > 12) {
-            diversifyRecommendations(strictlyMatched, limit = 12)
+        // Only diversify for open-ended / similar recommendations so specific queries (actor, director, franchise) show all matches
+        val finalSelection = if (analysis.isOpenEndedRecommendation || effectiveSeeds.isNotEmpty()) {
+            diversifyRecommendations(strictlyMatched, limit = 20)
         } else {
-            strictlyMatched.take(12)
+            strictlyMatched.take(50)
         }
 
         val rt = VoiceAiRuntimeText.current

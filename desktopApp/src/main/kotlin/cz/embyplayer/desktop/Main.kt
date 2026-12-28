@@ -36,6 +36,8 @@ import embyplayer.shared.generated.resources.Res
 import embyplayer.shared.generated.resources.app_icon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -122,19 +124,25 @@ fun main() = application {
     val downloadStorage = remember { DesktopOfflineDownloadStorage() }
     val systemControls = remember { LinuxSystemControls() }
     val sleepInhibitor = remember { DesktopSleepInhibitor() }
-    val viewModel = EmbyAppViewModel(
-        apiClient = EmbyApiClient(),
-        storage = prefsStorage,
-        playerController = playerController,
-        platformKind = PlatformKind.DESKTOP,
-        cacheStorage = DesktopLibraryCacheStorage(),
-        voiceSearchController = voiceSearchController,
-        downloadStorage = downloadStorage,
-        systemControls = systemControls
-    )
-    val playerState by playerController.state.collectAsState()
-    LaunchedEffect(playerState.isPlaying) {
-        sleepInhibitor.setActive(playerState.isPlaying)
+    val viewModel = remember {
+        EmbyAppViewModel(
+            apiClient = EmbyApiClient(),
+            storage = prefsStorage,
+            playerController = playerController,
+            platformKind = PlatformKind.DESKTOP,
+            cacheStorage = DesktopLibraryCacheStorage(),
+            voiceSearchController = voiceSearchController,
+            downloadStorage = downloadStorage,
+            systemControls = systemControls
+        )
+    }
+    LaunchedEffect(playerController, sleepInhibitor) {
+        playerController.state
+            .map { it.isPlaying }
+            .distinctUntilChanged()
+            .collect { isPlaying ->
+                sleepInhibitor.setActive(isPlaying)
+            }
     }
     DisposableEffect(Unit) {
         onDispose { sleepInhibitor.release() }

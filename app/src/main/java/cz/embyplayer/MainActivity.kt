@@ -215,9 +215,13 @@ class MainActivity : ComponentActivity() {
                 LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
                     playerController.pause()
                 }
-                LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-                    playerController.pause()
-                }
+            }
+            LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+                val inPip = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N && isInPictureInPictureMode
+                playerController.onHostStopped(isInPictureInPictureMode = inPip)
+            }
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                playerController.onHostResumed()
             }
 
             EmbyApp(

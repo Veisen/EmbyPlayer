@@ -334,6 +334,7 @@ class EmbyAppViewModel(
     private var lastReportedSubIdx: Int? = null
     private var lastAutoTranscodeItemId: String? = null
     private var playbackQueue: List<EmbyItem> = emptyList()
+    private var returnToInfoModalItem: EmbyItem? = null
     private val aiAssistantClient = AiAssistantClient()
     private val webMovieSearchClient = WebMovieSearchClient()
     private var aiJob: Job? = null
@@ -523,6 +524,28 @@ class EmbyAppViewModel(
                         _uiState.value.nextQueueItem != null &&
                         _uiState.value.stillWatchingPrompt == null
 
+                    val returnItem = if (!shouldAutoPlayNext) {
+                        returnToInfoModalItem.also { returnToInfoModalItem = null }
+                    } else {
+                        null
+                    }
+                    if (returnItem != null) {
+                        // Restore immediately using updated local state to avoid flashing the screen underneath
+                        _uiState.update { state ->
+                            val fresh = if (returnItem.id == itemId) {
+                                state.focusedItem?.takeIf { it.id == itemId }
+                                    ?: state.aiAssistantState.recommendations.firstOrNull { it.item.id == itemId }?.item
+                                    ?: returnItem
+                            } else {
+                                returnItem
+                            }
+                            state.copy(
+                                infoModalItem = fresh,
+                                isInfoModalLoading = true
+                            )
+                        }
+                    }
+
                     activeStopReportJob = scope.launch {
                         apiClient.reportPlaybackStopped(
                             session,
@@ -536,6 +559,9 @@ class EmbyAppViewModel(
                         if (!shouldAutoPlayNext) {
                             previewLoadedAtMs.clear()
                             loadHome()
+                            if (returnItem != null && _uiState.value.infoModalItem?.id == returnItem.id) {
+                                openDetailedInfo(returnItem)
+                            }
                         }
                     }
 
@@ -637,7 +663,12 @@ class EmbyAppViewModel(
                 contextMenuItem = state.contextMenuItem?.let { if (it.id == itemId) transform(it) else it },
                 pendingStreamSelectionItem = state.pendingStreamSelectionItem?.let { if (it.id == itemId) transform(it) else it },
                 focusedItem = state.focusedItem?.let { if (it.id == itemId) transform(it) else it },
-                searchResults = mapList(state.searchResults)
+                searchResults = mapList(state.searchResults),
+                aiAssistantState = state.aiAssistantState.copy(
+                    recommendations = state.aiAssistantState.recommendations.map { rec ->
+                        if (rec.item.id == itemId) rec.copy(item = transform(rec.item)) else rec
+                    }
+                )
             )
         }
     }
@@ -1716,6 +1747,7 @@ class EmbyAppViewModel(
     }
 
     fun navigateTo(route: AppRoute, addToBackStack: Boolean = true) {
+        returnToInfoModalItem = null
         _uiState.update { state ->
             val newStack = if (addToBackStack && state.currentRoute != route) {
                 state.backStack + state.currentRoute
@@ -1764,11 +1796,14 @@ class EmbyAppViewModel(
         if (state.currentRoute is AppRoute.YouTube && !playerState.value.isActive && youTubeController.handleBack()) {
             return true
         }
-        if (state.aiAssistantState.isOpen) {
-            dismissAiAssistantDialog()
+        if (state.stillWatchingPrompt != null) {
+            stopPlayback()
             return true
         }
-        if (state.stillWatchingPrompt != null) {
+        if (playerState.value.isActive) {
+            if (playerBackIntercept?.invoke() == true) {
+                return true
+            }
             stopPlayback()
             return true
         }
@@ -1788,11 +1823,8 @@ class EmbyAppViewModel(
             dismissStreamSelection()
             return true
         }
-        if (playerState.value.isActive) {
-            if (playerBackIntercept?.invoke() == true) {
-                return true
-            }
-            stopPlayback()
+        if (state.aiAssistantState.isOpen) {
+            dismissAiAssistantDialog()
             return true
         }
         val stack = state.backStack
@@ -1932,6 +1964,12 @@ class EmbyAppViewModel(
 
     fun dismissStreamSelection() {
         _uiState.update { it.copy(pendingStreamSelectionItem = null) }
+        if (!playerState.value.isActive) {
+            returnToInfoModalItem?.let { returnItem ->
+                returnToInfoModalItem = null
+                openDetailedInfo(returnItem)
+            }
+        }
     }
 
     fun playWithMediaSource(
@@ -1940,6 +1978,7 @@ class EmbyAppViewModel(
         resumeFromSaved: Boolean = true,
         askResumeIfAvailable: Boolean = false
     ) {
+        _uiState.value.infoModalItem?.let { returnToInfoModalItem = it }
         _uiState.update { it.copy(pendingStreamSelectionItem = null, contextMenuItem = null, infoModalItem = null) }
         if (askResumeIfAvailable && item.resumePositionMs > 5_000L) {
             _uiState.update {
@@ -1952,6 +1991,12 @@ class EmbyAppViewModel(
 
     fun dismissResumeSelection() {
         _uiState.update { it.copy(pendingResumeSelection = null) }
+        if (!playerState.value.isActive) {
+            returnToInfoModalItem?.let { returnItem ->
+                returnToInfoModalItem = null
+                openDetailedInfo(returnItem)
+            }
+        }
     }
 
     fun confirmResumeSelection(resumeFromSaved: Boolean) {
@@ -1962,6 +2007,16 @@ class EmbyAppViewModel(
             resumeFromSaved = resumeFromSaved,
             explicitMediaSourceId = choice.mediaSourceId
         )
+    }
+
+    fun playFromDetailedInfo(item: EmbyItem, resumeFromSaved: Boolean) {
+        returnToInfoModalItem = _uiState.value.infoModalItem ?: item
+        if (item.mediaSources.size > 1) {
+            _uiState.update { it.copy(infoModalItem = null, isInfoModalLoading = false) }
+            openMediaItem(item)
+        } else {
+            playItem(item, resumeFromSaved = resumeFromSaved)
+        }
     }
 
     fun openContextMenu(item: EmbyItem) {
@@ -2025,6 +2080,7 @@ class EmbyAppViewModel(
     }
 
     fun dismissDetailedInfo() {
+        returnToInfoModalItem = null
         _uiState.update { it.copy(infoModalItem = null, isInfoModalLoading = false) }
     }
 
@@ -3721,7 +3777,7 @@ class EmbyAppViewModel(
             }
         }
 
-        val resolvedRecs = resolvedById.values.toList().take(12)
+        val resolvedRecs = resolvedById.values.toList().take(50)
 
         val replyText = if (decision.action == "recommend" && resolvedRecs.isEmpty() && decision.suggestedTitles.isNotEmpty()) {
             val tipList = decision.suggestedTitles.take(6).joinToString(", ")
@@ -3740,7 +3796,7 @@ class EmbyAppViewModel(
             "player_seek", "player_audio", "player_subtitle", "search"
         )
 
-        val rememberedTitles = resolvedRecs.map { rec ->
+        val rememberedTitles = resolvedRecs.take(20).map { rec ->
             val yr = rec.item.productionYear?.toString()?.let { " ($it)" }.orEmpty()
             "${rec.item.name}$yr"
         }
@@ -4337,6 +4393,9 @@ class EmbyAppViewModel(
         lastAutoTranscodeItemId = null
         autoPlayStreakCount = 0
         clearStillWatchingPrompt()
+        if (returnToInfoModalItem == null) {
+            _uiState.value.infoModalItem?.let { returnToInfoModalItem = it }
+        }
         scope.launch {
             activeStopReportJob?.join()
             _uiState.update {
@@ -4433,8 +4492,13 @@ class EmbyAppViewModel(
                     playbackSettings = state.playbackSettings
                 )
             }.onFailure { err ->
+                val returnItem = returnToInfoModalItem
+                returnToInfoModalItem = null
                 _uiState.update {
                     it.copy(errorBanner = "Přehrávání selhalo: ${err.message ?: err}")
+                }
+                if (returnItem != null) {
+                    openDetailedInfo(returnItem)
                 }
             }
         }
