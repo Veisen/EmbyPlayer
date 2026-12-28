@@ -230,6 +230,7 @@ fun EmbyApp(
     var isScreensaverActive by remember { mutableStateOf(false) }
     var isDisplayAsleep by remember { mutableStateOf(false) }
     var showPowerMenuDialog by remember { mutableStateOf(false) }
+    var activeAppContextMenu by remember { mutableStateOf<cz.embyplayer.system.InstalledTvApp?>(null) }
     var showPreLoginSystemControls by remember { mutableStateOf(false) }
     var preLoginSystemStartOnWifi by remember { mutableStateOf(true) }
     var preLoginHealthLoaded by remember { mutableStateOf(false) }
@@ -358,6 +359,7 @@ fun EmbyApp(
         uiState.pendingStreamSelectionItem != null ||
         uiState.pendingResumeSelection != null ||
         uiState.contextMenuItem != null ||
+        activeAppContextMenu != null ||
         uiState.infoModalItem != null ||
         uiState.pendingPinPromptTitle != null ||
         uiState.stillWatchingPrompt != null
@@ -1044,13 +1046,29 @@ fun EmbyApp(
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White
                                         )
+                                    } else if (
+                                        (route is AppRoute.Home && sidebarPreviewTarget == SidebarPreviewTarget.Apps) ||
+                                        route is AppRoute.Apps
+                                    ) {
+                                        TvLauncherTopBarTitle()
                                     }
                                 }
 
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    if (!isCompactWidth && (
+                                            (route is AppRoute.Home && sidebarPreviewTarget == SidebarPreviewTarget.Apps) ||
+                                                route is AppRoute.Apps
+                                            )
+                                    ) {
+                                        val topBarLauncherState by cz.embyplayer.system.TvAppsLauncher.state.collectAsState()
+                                        TvLauncherTopBarActions(
+                                            launcherState = topBarLauncherState,
+                                            compact = false
+                                        )
+                                    }
                                     val tempHigh = (systemState.health.cpuTempCelsius ?: 0f) >= 80f
                                     val hwWarning = systemState.health.throttlingWarning
                                     if (viewModel.systemControls.isSupported && (!hwWarning.isNullOrBlank() || tempHigh)) {
@@ -1198,7 +1216,6 @@ fun EmbyApp(
                                             val previewSections = uiState.previewSectionsByLibraryId[EmbyAppViewModel.FAVORITES_PREVIEW_ID].orEmpty()
                                             val isPreviewLoading = uiState.loadingPreviewLibraryId == EmbyAppViewModel.FAVORITES_PREVIEW_ID
                                             val launcherState by cz.embyplayer.system.TvAppsLauncher.state.collectAsState()
-                                            var favContextApp by remember { mutableStateOf<cz.embyplayer.system.InstalledTvApp?>(null) }
                                             val pinnedApps = remember(
                                                 launcherState.isSupported,
                                                 launcherState.apps,
@@ -1229,7 +1246,7 @@ fun EmbyApp(
                                                 onAppClick = { app ->
                                                     cz.embyplayer.system.TvAppsLauncher.launchApp(app.packageName, app.activityName)
                                                 },
-                                                onAppContextMenu = { app -> favContextApp = app },
+                                                onAppContextMenu = { app -> activeAppContextMenu = app },
                                                 onItemClick = { item -> viewModel.openMediaItem(item) },
                                                 onItemContextMenu = viewModel::openContextMenu,
                                                 onItemFocus = viewModel::onItemFocused,
@@ -1240,14 +1257,6 @@ fun EmbyApp(
                                                     cz.embyplayer.system.TvAppsLauncher.refreshApps()
                                                 }
                                             )
-                                            favContextApp?.let { app ->
-                                                TvAppContextMenuDialog(
-                                                    app = app,
-                                                    playbackSettings = uiState.playbackSettings,
-                                                    onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
-                                                    onDismiss = { favContextApp = null }
-                                                )
-                                            }
                                         }
 
                                         SidebarPreviewTarget.Apps -> {
@@ -1256,7 +1265,9 @@ fun EmbyApp(
                                                 launcherState = launcherState,
                                                 playbackSettings = uiState.playbackSettings,
                                                 isCompactWidth = isCompactWidth,
+                                                showHeaderRow = isCompactWidth,
                                                 onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
+                                                onOpenAppContextMenu = { activeAppContextMenu = it },
                                                 onExitLeftToSidebar = { focusActiveSidebar() },
                                                 onRegisterRecoverFocus = { screenRecoverFocus = it }
                                             )
@@ -1409,7 +1420,9 @@ fun EmbyApp(
                                             launcherState = launcherState,
                                             playbackSettings = uiState.playbackSettings,
                                             isCompactWidth = isCompactWidth,
+                                            showHeaderRow = isCompactWidth,
                                             onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
+                                            onOpenAppContextMenu = { activeAppContextMenu = it },
                                             onExitLeftToSidebar = { focusActiveSidebar() },
                                             onRegisterRecoverFocus = { screenRecoverFocus = it }
                                         )
@@ -1666,6 +1679,15 @@ fun EmbyApp(
                                 ?.let(viewModel::playOfflineDownload)
                         },
                         onDismiss = viewModel::dismissContextMenu
+                    )
+                }
+
+                activeAppContextMenu?.let { app ->
+                    TvAppContextMenuDialog(
+                        app = app,
+                        playbackSettings = uiState.playbackSettings,
+                        onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
+                        onDismiss = { activeAppContextMenu = null }
                     )
                 }
 

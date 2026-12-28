@@ -615,10 +615,12 @@ fun KodiContextMenuDialog(
 }
 
 @Composable
-private fun KodiContextMenuRow(
+internal fun KodiContextMenuRow(
     label: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
+    iconTint: Color = EstuaryColors.AccentBright,
+    textColor: Color = Color.White,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -635,12 +637,12 @@ private fun KodiContextMenuRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (focused) Color.White else EstuaryColors.AccentBright,
+            tint = if (focused) Color.White else iconTint,
             modifier = Modifier.size(20.dp)
         )
         Text(
             text = label,
-            color = Color.White,
+            color = if (focused) Color.White else textColor,
             fontSize = 15.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,

@@ -1,9 +1,12 @@
 package cz.embyplayer.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -25,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Launch
 import androidx.compose.material.icons.filled.Apps
@@ -39,14 +43,12 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -60,17 +62,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,7 +106,9 @@ fun AppsDrawerScreen(
     launcherState: TvLauncherState,
     playbackSettings: PlaybackSettings,
     isCompactWidth: Boolean,
+    showHeaderRow: Boolean = true,
     onUpdatePlaybackSettings: (PlaybackSettings) -> Unit,
+    onOpenAppContextMenu: ((InstalledTvApp) -> Unit)? = null,
     onExitLeftToSidebar: () -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
@@ -108,7 +118,7 @@ fun AppsDrawerScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showHidden by remember { mutableStateOf(false) }
     var isManagingPinned by remember { mutableStateOf(false) }
-    var contextApp by remember { mutableStateOf<InstalledTvApp?>(null) }
+    var localContextApp by remember { mutableStateOf<InstalledTvApp?>(null) }
     val firstTileFocusRequester = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
 
@@ -195,145 +205,47 @@ fun AppsDrawerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = if (isCompactWidth) 12.dp else 24.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(
+                start = if (isCompactWidth) 12.dp else 20.dp,
+                end = if (isCompactWidth) 12.dp else 20.dp,
+                top = if (showHeaderRow) 10.dp else 2.dp,
+                bottom = 8.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Header + quick launcher actions (compact single row)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Apps,
-                contentDescription = null,
-                tint = EstuaryColors.AccentBright,
-                modifier = Modifier.size(if (isCompactWidth) 22.dp else 28.dp)
-            )
-            Text(
-                text = s.title,
-                style = if (isCompactWidth) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            IconButton(
-                onClick = {
-                    TvAppsLauncher.refreshStatus()
-                    TvAppsLauncher.refreshApps()
-                }
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = common.refresh,
-                    tint = EstuaryColors.TextSecondary
-                )
-            }
-            if (!isCompactWidth) {
-                if (launcherState.isLauncherAliasEnabled && !launcherState.hasHomeRole && !launcherState.isDefaultLauncher) {
-                    EstuaryActionButton(
-                        text = s.btnSetDefault,
-                        isPrimary = true,
-                        onClick = { TvAppsLauncher.openHomeSettings() },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Home,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    )
-                }
-                if (launcherState.isLauncherAliasEnabled && !launcherState.isDefaultLauncher && !launcherState.isAccessibilityEnabled) {
-                    EstuaryActionButton(
-                        text = s.btnEnableAccessibility,
-                        isPrimary = true,
-                        onClick = { TvAppsLauncher.openAccessibilitySettings() },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Home,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    )
-                }
-                if (launcherState.isOverrideActive) {
-                    EstuaryActionButton(
-                        text = s.btnStockLauncher,
-                        isPrimary = false,
-                        onClick = { TvAppsLauncher.openOtherLauncher() },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Home,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    )
-                }
-                EstuaryActionButton(
-                    text = s.btnSystemSettings,
-                    isPrimary = false,
-                    onClick = { TvAppsLauncher.openSystemSettings() },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-            }
-        }
-
-        // Compact launcher quick-action strip for narrow screens
-        if (isCompactWidth) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (launcherState.isLauncherAliasEnabled && !launcherState.hasHomeRole && !launcherState.isDefaultLauncher) {
-                    EstuaryActionButton(
-                        text = s.btnSetDefault,
-                        isPrimary = true,
-                        onClick = { TvAppsLauncher.openHomeSettings() }
-                    )
-                }
-                if (launcherState.isLauncherAliasEnabled && !launcherState.isDefaultLauncher && !launcherState.isAccessibilityEnabled) {
-                    EstuaryActionButton(
-                        text = s.btnEnableAccessibility,
-                        isPrimary = true,
-                        onClick = { TvAppsLauncher.openAccessibilitySettings() }
-                    )
-                }
-                if (launcherState.isOverrideActive) {
-                    EstuaryActionButton(
-                        text = s.btnStockLauncher,
-                        isPrimary = false,
-                        onClick = { TvAppsLauncher.openOtherLauncher() }
-                    )
-                }
-                EstuaryActionButton(
-                    text = s.btnSystemSettings,
-                    isPrimary = false,
-                    onClick = { TvAppsLauncher.openSystemSettings() }
-                )
-            }
-        }
-
-        // Filters + Manage favorites + inline search (saves vertical space on TV!)
-        if (!isCompactWidth) {
+        if (showHeaderRow) {
+            // Header + quick launcher actions (compact screens / standalone fallback)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Apps,
+                    contentDescription = null,
+                    tint = EstuaryColors.AccentBright,
+                    modifier = Modifier.size(if (isCompactWidth) 20.dp else 24.dp)
+                )
+                Text(
+                    text = s.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                TvLauncherTopBarActions(
+                    launcherState = launcherState,
+                    compact = isCompactWidth
+                )
+            }
+        }
+
+        // Filters + Manage favorites + compact TV-safe search pill
+        if (!isCompactWidth) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -377,93 +289,21 @@ fun AppsDrawerScreen(
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    placeholder = {
-                        Text(
-                            text = s.searchPlaceholder,
-                            color = EstuaryColors.TextSecondary.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = EstuaryColors.TextSecondary
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = common.close,
-                                    tint = EstuaryColors.TextSecondary
-                                )
-                            }
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = EstuaryColors.AccentBright,
-                        unfocusedBorderColor = EstuaryColors.SoftWhiteBorder,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        cursorColor = EstuaryColors.AccentBright,
-                        focusedContainerColor = EstuaryColors.SurfaceElevated,
-                        unfocusedContainerColor = EstuaryColors.SurfaceElevated.copy(alpha = 0.7f)
-                    ),
-                    modifier = Modifier
-                        .widthIn(min = 210.dp, max = 280.dp)
-                        .height(50.dp)
+                AppsSearchPill(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = s.searchPlaceholder,
+                    clearLabel = common.close,
+                    modifier = Modifier.width(220.dp)
                 )
             }
         } else {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                singleLine = true,
-                placeholder = {
-                    Text(
-                        text = s.searchPlaceholder,
-                        color = EstuaryColors.TextSecondary.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        tint = EstuaryColors.TextSecondary
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = common.close,
-                                tint = EstuaryColors.TextSecondary
-                            )
-                        }
-                    }
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = EstuaryColors.AccentBright,
-                    unfocusedBorderColor = EstuaryColors.SoftWhiteBorder,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    cursorColor = EstuaryColors.AccentBright,
-                    focusedContainerColor = EstuaryColors.SurfaceElevated,
-                    unfocusedContainerColor = EstuaryColors.SurfaceElevated.copy(alpha = 0.7f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
+            AppsSearchPill(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = s.searchPlaceholder,
+                clearLabel = common.close,
+                modifier = Modifier.fillMaxWidth()
             )
             Row(
                 modifier = Modifier
@@ -596,7 +436,10 @@ fun AppsDrawerScreen(
                                 if (isManagingPinned) togglePin(app.packageName)
                                 else TvAppsLauncher.launchApp(app.packageName, app.activityName)
                             },
-                            onLongClick = { contextApp = app }
+                            onLongClick = {
+                            if (onOpenAppContextMenu != null) onOpenAppContextMenu(app)
+                            else localContextApp = app
+                        }
                         )
                     }
                     if (remainingApps.isNotEmpty()) {
@@ -636,21 +479,310 @@ fun AppsDrawerScreen(
                             if (isManagingPinned) togglePin(app.packageName)
                             else TvAppsLauncher.launchApp(app.packageName, app.activityName)
                         },
-                        onLongClick = { contextApp = app }
+                        onLongClick = {
+                            if (onOpenAppContextMenu != null) onOpenAppContextMenu(app)
+                            else localContextApp = app
+                        }
                     )
                 }
             }
         }
     }
 
-    // Context menu dialog for app management
-    contextApp?.let { app ->
+    // Fallback local context menu when caller does not hoist overlay
+    localContextApp?.let { app ->
         TvAppContextMenuDialog(
             app = app,
             playbackSettings = playbackSettings,
             onUpdatePlaybackSettings = onUpdatePlaybackSettings,
-            onDismiss = { contextApp = null }
+            onDismiss = { localContextApp = null }
         )
+    }
+}
+
+@Composable
+internal fun TvLauncherTopBarTitle(
+    title: String = LocalAppStrings.current.tvLauncher.title
+) {
+    Row(
+        modifier = Modifier
+            .background(EstuaryColors.SurfaceElevated.copy(alpha = 0.85f), EstuaryShapes.Badge)
+            .border(1.dp, EstuaryColors.SoftWhiteBorder, EstuaryShapes.Badge)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Apps,
+            contentDescription = null,
+            tint = EstuaryColors.AccentBright,
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = title.uppercase(),
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+internal fun TvLauncherTopBarActions(
+    launcherState: TvLauncherState,
+    compact: Boolean = false
+) {
+    val s = LocalAppStrings.current.tvLauncher
+    val common = LocalAppStrings.current.common
+    Row(
+        modifier = if (compact) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TopBarCompactPill(
+            icon = Icons.Default.Refresh,
+            label = if (compact) "" else common.refresh,
+            contentDescription = common.refresh,
+            onClick = {
+                TvAppsLauncher.refreshStatus()
+                TvAppsLauncher.refreshApps()
+            }
+        )
+        if (launcherState.isLauncherAliasEnabled && !launcherState.hasHomeRole && !launcherState.isDefaultLauncher) {
+            TopBarCompactPill(
+                icon = Icons.Default.Home,
+                label = s.btnSetDefault,
+                isPrimary = true,
+                onClick = { TvAppsLauncher.openHomeSettings() }
+            )
+        }
+        if (launcherState.isLauncherAliasEnabled && !launcherState.isDefaultLauncher && !launcherState.isAccessibilityEnabled) {
+            TopBarCompactPill(
+                icon = Icons.Default.Home,
+                label = s.btnEnableAccessibility,
+                isPrimary = true,
+                onClick = { TvAppsLauncher.openAccessibilitySettings() }
+            )
+        }
+        if (launcherState.isOverrideActive) {
+            TopBarCompactPill(
+                icon = Icons.Default.Home,
+                label = s.btnStockLauncher,
+                onClick = { TvAppsLauncher.openOtherLauncher() }
+            )
+        }
+        TopBarCompactPill(
+            icon = Icons.Default.Settings,
+            label = s.btnSystemSettings,
+            onClick = { TvAppsLauncher.openSystemSettings() }
+        )
+    }
+}
+
+@Composable
+private fun TopBarCompactPill(
+    icon: ImageVector,
+    label: String,
+    isPrimary: Boolean = false,
+    contentDescription: String? = null,
+    onClick: () -> Unit
+) {
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = EstuaryShapes.Badge
+    val bgBrush = when {
+        hasFocus -> Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+        isPrimary -> Brush.horizontalGradient(
+            listOf(EstuaryColors.Accent.copy(alpha = 0.72f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.72f))
+        )
+        else -> Brush.verticalGradient(
+            listOf(EstuaryColors.SurfaceElevated, Color(0xFF0A2035))
+        )
+    }
+    Row(
+        modifier = Modifier
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .graphicsLayer {
+                val scale = if (hasFocus) 1.05f else 1f
+                scaleX = scale
+                scaleY = scale
+                this.shape = shape
+                clip = true
+            }
+            .background(bgBrush, shape)
+            .border(
+                width = if (hasFocus) 1.5.dp else 1.dp,
+                color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (label.isEmpty()) 6.dp else 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (hasFocus || isPrimary) Color.White else EstuaryColors.AccentBright,
+            modifier = Modifier.size(13.dp)
+        )
+        if (label.isNotEmpty()) {
+            Text(
+                text = label,
+                color = if (hasFocus || isPrimary) Color.White else EstuaryColors.TextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppsSearchPill(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    clearLabel: String,
+    modifier: Modifier = Modifier
+) {
+    val host = LocalCustomKeyboardHost.current
+    val autoOpenCustomOsk = host?.autoOpenOnClick == true
+    val softwareKeyboard = LocalSoftwareKeyboardController.current
+    val requester = remember { FocusRequester() }
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = EstuaryShapes.Chip
+
+    DisposableEffect(host, requester) {
+        onDispose {
+            if (host?.activeRequest?.originFocusRequester === requester) {
+                host.close(restoreFocus = false)
+            }
+        }
+    }
+
+    val openKeyboard: () -> Unit = {
+        softwareKeyboard?.hide()
+        host?.open(
+            CustomKeyboardRequest(
+                label = placeholder,
+                initialValue = query,
+                placeholder = placeholder,
+                originFocusRequester = requester,
+                onConfirm = onQueryChange
+            )
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .height(34.dp)
+            .focusRequester(requester)
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .then(
+                if (autoOpenCustomOsk) {
+                    Modifier.onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown &&
+                            (ev.key == Key.Enter || ev.key == Key.NumPadEnter || ev.key == Key.DirectionCenter)
+                        ) {
+                            openKeyboard()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .graphicsLayer {
+                val s = if (hasFocus) 1.04f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (hasFocus) 8.dp.toPx() else 2.dp.toPx()
+                this.shape = shape
+                clip = true
+            }
+            .background(EstuaryColors.SurfaceElevated, shape)
+            .border(
+                width = if (hasFocus) 2.dp else 1.dp,
+                color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder,
+                shape = shape
+            )
+            .then(
+                if (autoOpenCustomOsk) Modifier.clickable(onClick = openKeyboard)
+                else Modifier
+            )
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = null,
+            tint = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
+            modifier = Modifier.size(16.dp)
+        )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (autoOpenCustomOsk) {
+                Text(
+                    text = query.ifEmpty { placeholder },
+                    color = if (query.isEmpty()) {
+                        EstuaryColors.TextSecondary.copy(alpha = 0.78f)
+                    } else {
+                        Color.White
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = if (hasFocus) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal
+                    ),
+                    cursorBrush = SolidColor(EstuaryColors.AccentBright),
+                    modifier = Modifier.fillMaxWidth(),
+                    decorationBox = { inner ->
+                        if (query.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                color = EstuaryColors.TextSecondary.copy(alpha = 0.78f),
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        inner()
+                    }
+                )
+            }
+        }
+        if (query.isNotEmpty()) {
+            IconButton(
+                onClick = { onQueryChange("") },
+                modifier = Modifier.size(20.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = clearLabel,
+                    tint = EstuaryColors.TextSecondary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
     }
 }
 
@@ -662,7 +794,6 @@ internal fun TvAppContextMenuDialog(
     onDismiss: () -> Unit
 ) {
     val s = LocalAppStrings.current.tvLauncher
-    val common = LocalAppStrings.current.common
     val isPinned = app.packageName in playbackSettings.tvPinnedAppPackages
     val isFirstPinned = playbackSettings.tvPinnedAppPackages.firstOrNull() == app.packageName
     val isHidden = app.packageName in playbackSettings.tvHiddenAppPackages
@@ -682,30 +813,15 @@ internal fun TvAppContextMenuDialog(
         onDispose { ContextMenuGuard.clear() }
     }
 
-    AlertDialog(
-        onDismissRequest = {
-            ContextMenuGuard.clear()
-            onDismiss()
-        },
-        containerColor = EstuaryColors.SurfaceElevated,
-        titleContentColor = Color.White,
-        textContentColor = EstuaryColors.TextSecondary,
-        title = {
-            Text(
-                text = app.label,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.onPreviewKeyEvent { ev ->
-                    val isConfirmKey = ev.key == Key.Enter ||
-                        ev.key == Key.NumPadEnter ||
-                        ev.key == Key.DirectionCenter
-                    if (!isConfirmKey) return@onPreviewKeyEvent false
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xAD020912))
+            .onPreviewKeyEvent { ev ->
+                val isConfirmKey = ev.key == Key.Enter ||
+                    ev.key == Key.NumPadEnter ||
+                    ev.key == Key.DirectionCenter
+                if (isConfirmKey) {
                     when (ev.type) {
                         KeyEventType.KeyDown -> {
                             if (isRepeatKeyEvent(ev)) {
@@ -734,109 +850,148 @@ internal fun TvAppContextMenuDialog(
                         }
                         else -> false
                     }
+                } else if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Escape || ev.key == Key.Back)) {
+                    ContextMenuGuard.clear()
+                    onDismiss()
+                    true
+                } else {
+                    false
                 }
-            ) {
-                Text(
-                    text = app.packageName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = EstuaryColors.TextSecondary.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                AppContextActionRow(
-                    icon = Icons.AutoMirrored.Filled.Launch,
-                    label = s.actionLaunch,
-                    modifier = Modifier.focusRequester(firstActionFocus),
-                    onClick = {
-                        if (ignoreHeldConfirm) return@AppContextActionRow
-                        ContextMenuGuard.clear()
-                        onDismiss()
-                        TvAppsLauncher.launchApp(app.packageName, app.activityName)
-                    }
-                )
-                AppContextActionRow(
-                    icon = Icons.Default.PushPin,
-                    label = if (isPinned) s.actionUnpin else s.actionPin,
-                    tint = if (isPinned) EstuaryColors.Gold else Color.White,
-                    onClick = {
-                        if (ignoreHeldConfirm) return@AppContextActionRow
-                        ContextMenuGuard.clear()
-                        val updated = if (isPinned) {
-                            playbackSettings.tvPinnedAppPackages.filterNot { it == app.packageName }
-                        } else {
-                            (playbackSettings.tvPinnedAppPackages + app.packageName).distinct()
-                        }
-                        onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
-                        onDismiss()
-                    }
-                )
-                if (!isFirstPinned) {
-                    AppContextActionRow(
-                        icon = Icons.Default.ArrowUpward,
-                        label = s.actionMoveFirst,
-                        tint = EstuaryColors.Gold,
+            }
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    ContextMenuGuard.clear()
+                    onDismiss()
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = EstuaryColors.SidebarBackground,
+            shape = EstuaryShapes.Dialog,
+            shadowElevation = 20.dp,
+            border = BorderStroke(1.5.dp, Color(0x55A8DEFF)),
+            modifier = Modifier
+                .width(420.dp)
+                .fillMaxWidth(0.82f)
+                .pointerInput(Unit) { detectTapGestures { /* consume */ } }
+                .focusGroup()
+                .focusProperties { onExit = { cancelFocusChange() } }
+        ) {
+            Column {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(EstuaryColors.BannerGradientStart, EstuaryColors.BannerGradientEnd)
+                            )
+                        )
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        text = app.label,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = app.packageName,
+                        color = Color(0xFFE0F2FE),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    KodiContextMenuRow(
+                        label = s.actionLaunch,
+                        icon = Icons.AutoMirrored.Filled.Launch,
+                        modifier = Modifier.focusRequester(firstActionFocus),
                         onClick = {
-                            if (ignoreHeldConfirm) return@AppContextActionRow
+                            if (ignoreHeldConfirm) return@KodiContextMenuRow
                             ContextMenuGuard.clear()
-                            val updated = listOf(app.packageName) +
+                            onDismiss()
+                            TvAppsLauncher.launchApp(app.packageName, app.activityName)
+                        }
+                    )
+                    KodiContextMenuRow(
+                        label = if (isPinned) s.actionUnpin else s.actionPin,
+                        icon = Icons.Default.PushPin,
+                        iconTint = if (isPinned) EstuaryColors.Gold else EstuaryColors.AccentBright,
+                        onClick = {
+                            if (ignoreHeldConfirm) return@KodiContextMenuRow
+                            ContextMenuGuard.clear()
+                            val updated = if (isPinned) {
                                 playbackSettings.tvPinnedAppPackages.filterNot { it == app.packageName }
+                            } else {
+                                (playbackSettings.tvPinnedAppPackages + app.packageName).distinct()
+                            }
                             onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
                             onDismiss()
                         }
                     )
-                }
-                AppContextActionRow(
-                    icon = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    label = if (isHidden) s.actionUnhide else s.actionHide,
-                    onClick = {
-                        if (ignoreHeldConfirm) return@AppContextActionRow
-                        ContextMenuGuard.clear()
-                        val updated = if (isHidden) {
-                            playbackSettings.tvHiddenAppPackages.filterNot { it == app.packageName }
-                        } else {
-                            (playbackSettings.tvHiddenAppPackages + app.packageName).distinct()
-                        }
-                        onUpdatePlaybackSettings(playbackSettings.copy(tvHiddenAppPackages = updated))
-                        onDismiss()
+                    if (!isFirstPinned) {
+                        KodiContextMenuRow(
+                            label = s.actionMoveFirst,
+                            icon = Icons.Default.ArrowUpward,
+                            iconTint = EstuaryColors.Gold,
+                            onClick = {
+                                if (ignoreHeldConfirm) return@KodiContextMenuRow
+                                ContextMenuGuard.clear()
+                                val updated = listOf(app.packageName) +
+                                    playbackSettings.tvPinnedAppPackages.filterNot { it == app.packageName }
+                                onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
+                                onDismiss()
+                            }
+                        )
                     }
-                )
-                AppContextActionRow(
-                    icon = Icons.Default.Info,
-                    label = s.actionAppInfo,
-                    onClick = {
-                        if (ignoreHeldConfirm) return@AppContextActionRow
-                        ContextMenuGuard.clear()
-                        onDismiss()
-                        TvAppsLauncher.openAppDetails(app.packageName)
-                    }
-                )
-                if (!app.isSystemApp) {
-                    AppContextActionRow(
-                        icon = Icons.Default.Delete,
-                        label = s.actionUninstall,
-                        tint = Color(0xFFFF6B6B),
+                    KodiContextMenuRow(
+                        label = if (isHidden) s.actionUnhide else s.actionHide,
+                        icon = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                         onClick = {
-                            if (ignoreHeldConfirm) return@AppContextActionRow
+                            if (ignoreHeldConfirm) return@KodiContextMenuRow
                             ContextMenuGuard.clear()
+                            val updated = if (isHidden) {
+                                playbackSettings.tvHiddenAppPackages.filterNot { it == app.packageName }
+                            } else {
+                                (playbackSettings.tvHiddenAppPackages + app.packageName).distinct()
+                            }
+                            onUpdatePlaybackSettings(playbackSettings.copy(tvHiddenAppPackages = updated))
                             onDismiss()
-                            TvAppsLauncher.uninstallApp(app.packageName)
                         }
                     )
+                    KodiContextMenuRow(
+                        label = s.actionAppInfo,
+                        icon = Icons.Default.Info,
+                        onClick = {
+                            if (ignoreHeldConfirm) return@KodiContextMenuRow
+                            ContextMenuGuard.clear()
+                            onDismiss()
+                            TvAppsLauncher.openAppDetails(app.packageName)
+                        }
+                    )
+                    if (!app.isSystemApp) {
+                        KodiContextMenuRow(
+                            label = s.actionUninstall,
+                            icon = Icons.Default.Delete,
+                            iconTint = Color(0xFFFF6B6B),
+                            textColor = Color(0xFFFFB4B4),
+                            onClick = {
+                                if (ignoreHeldConfirm) return@KodiContextMenuRow
+                                ContextMenuGuard.clear()
+                                onDismiss()
+                                TvAppsLauncher.uninstallApp(app.packageName)
+                            }
+                        )
+                    }
                 }
             }
-        },
-        confirmButton = {
-            EstuaryActionButton(
-                text = common.close,
-                isPrimary = false,
-                onClick = {
-                    ContextMenuGuard.clear()
-                    onDismiss()
-                }
-            )
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1059,47 +1214,5 @@ internal fun AppTileCard(
                 textAlign = TextAlign.Center
             )
         }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun AppContextActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    modifier: Modifier = Modifier,
-    tint: Color = Color.White,
-    onClick: () -> Unit
-) {
-    var hasFocus by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
-            .clip(shape)
-            .background(if (hasFocus) EstuaryColors.Accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.05f))
-            .border(
-                width = if (hasFocus) 1.5.dp else 0.dp,
-                color = if (hasFocus) EstuaryColors.AccentBright else Color.Transparent,
-                shape = shape
-            )
-            .combinedClickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(20.dp)
-        )
-        Text(
-            text = label,
-            color = tint,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
-        )
     }
 }
