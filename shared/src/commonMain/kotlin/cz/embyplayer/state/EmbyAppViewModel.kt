@@ -115,6 +115,7 @@ sealed interface AppRoute {
     data object ServerAdmin : AppRoute
     data object SystemControls : AppRoute
     data object YouTube : AppRoute
+    data object Apps : AppRoute
 }
 
 @Immutable
@@ -1782,7 +1783,21 @@ class EmbyAppViewModel(
             is AppRoute.YouTube -> {
                 youTubeController.ensureLoaded()
             }
+            is AppRoute.Apps -> {
+                cz.embyplayer.system.TvAppsLauncher.refreshStatus()
+                cz.embyplayer.system.TvAppsLauncher.refreshApps()
+            }
         }
+    }
+
+    fun goHomeFromLauncher() {
+        returnToInfoModalItem = null
+        dismissContextMenu()
+        dismissDetailedInfo()
+        _uiState.update { state ->
+            state.copy(currentRoute = AppRoute.Home, backStack = emptyList())
+        }
+        loadHome()
     }
 
     fun navigateBack(): Boolean {
@@ -3499,6 +3514,7 @@ class EmbyAppViewModel(
                     is AppRoute.ServerAdmin -> "Server Admin"
                     is AppRoute.SystemControls -> "System Controls"
                     is AppRoute.YouTube -> "YouTube"
+                    is AppRoute.Apps -> "Apps"
                 },
                 focusedItemId = currentFocusedItem(currentState)?.id,
                 focusedItemName = currentFocusedItem(currentState)?.name,

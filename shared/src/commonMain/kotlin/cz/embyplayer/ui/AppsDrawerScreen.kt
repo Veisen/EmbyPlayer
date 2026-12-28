@@ -1,0 +1,784 @@
+package cz.embyplayer.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Launch
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import cz.embyplayer.i18n.LocalAppStrings
+import cz.embyplayer.model.PlaybackSettings
+import cz.embyplayer.system.InstalledTvApp
+import cz.embyplayer.system.TvAppsLauncher
+import cz.embyplayer.system.TvLauncherState
+
+private enum class AppDrawerFilter {
+    ALL,
+    PINNED,
+    TV,
+    OTHER
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AppsDrawerScreen(
+    launcherState: TvLauncherState,
+    playbackSettings: PlaybackSettings,
+    isCompactWidth: Boolean,
+    onUpdatePlaybackSettings: (PlaybackSettings) -> Unit,
+    onExitLeftToSidebar: () -> Unit = {},
+    onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
+) {
+    val s = LocalAppStrings.current.tvLauncher
+    val common = LocalAppStrings.current.common
+    var filter by remember { mutableStateOf(AppDrawerFilter.ALL) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showHidden by remember { mutableStateOf(false) }
+    var contextApp by remember { mutableStateOf<InstalledTvApp?>(null) }
+    val firstTileFocusRequester = remember { FocusRequester() }
+    val gridState = rememberLazyGridState()
+
+    val pinnedSet = remember(playbackSettings.tvPinnedAppPackages) {
+        playbackSettings.tvPinnedAppPackages.toSet()
+    }
+    val hiddenSet = remember(playbackSettings.tvHiddenAppPackages) {
+        playbackSettings.tvHiddenAppPackages.toSet()
+    }
+
+    LaunchedEffect(Unit) {
+        TvAppsLauncher.refreshStatus()
+        TvAppsLauncher.refreshApps()
+    }
+
+    DisposableEffect(Unit) {
+        onRegisterRecoverFocus {
+            runCatching { firstTileFocusRequester.requestFocus() }.isSuccess
+        }
+        onDispose { onRegisterRecoverFocus(null) }
+    }
+
+    val visibleApps = remember(
+        launcherState.apps,
+        playbackSettings.tvLauncherShowSideloadedApps,
+        pinnedSet,
+        hiddenSet,
+        showHidden,
+        filter,
+        searchQuery
+    ) {
+        val q = searchQuery.trim()
+        launcherState.apps.filter { app ->
+            if (!showHidden && app.packageName in hiddenSet) return@filter false
+            if (!playbackSettings.tvLauncherShowSideloadedApps && !app.isTvApp && app.packageName !in pinnedSet) {
+                return@filter false
+            }
+            if (q.isNotEmpty() &&
+                !app.label.contains(q, ignoreCase = true) &&
+                !app.packageName.contains(q, ignoreCase = true)
+            ) {
+                return@filter false
+            }
+            when (filter) {
+                AppDrawerFilter.ALL -> true
+                AppDrawerFilter.PINNED -> app.packageName in pinnedSet
+                AppDrawerFilter.TV -> app.isTvApp
+                AppDrawerFilter.OTHER -> !app.isTvApp
+            }
+        }
+    }
+
+    val pinnedApps = remember(visibleApps, pinnedSet, filter, searchQuery) {
+        if (filter == AppDrawerFilter.ALL && searchQuery.isBlank()) {
+            val order = playbackSettings.tvPinnedAppPackages
+            visibleApps.filter { it.packageName in pinnedSet }
+                .sortedBy { order.indexOf(it.packageName).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
+        } else {
+            emptyList()
+        }
+    }
+
+    val remainingApps = remember(visibleApps, pinnedApps) {
+        if (pinnedApps.isEmpty()) visibleApps
+        else {
+            val pinnedPkgs = pinnedApps.map { it.packageName }.toSet()
+            visibleApps.filterNot { it.packageName in pinnedPkgs }
+        }
+    }
+
+    val hasHiddenApps = remember(launcherState.apps, hiddenSet) {
+        launcherState.apps.any { it.packageName in hiddenSet }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = if (isCompactWidth) 12.dp else 24.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Header + quick launcher actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Apps,
+                contentDescription = null,
+                tint = EstuaryColors.AccentBright,
+                modifier = Modifier.size(if (isCompactWidth) 24.dp else 30.dp)
+            )
+            Text(
+                text = s.title,
+                style = if (isCompactWidth) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            IconButton(
+                onClick = {
+                    TvAppsLauncher.refreshStatus()
+                    TvAppsLauncher.refreshApps()
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = common.refresh,
+                    tint = EstuaryColors.TextSecondary
+                )
+            }
+            if (!isCompactWidth) {
+                if (launcherState.isLauncherAliasEnabled && !launcherState.isDefaultLauncher) {
+                    EstuaryActionButton(
+                        text = s.btnSetDefault,
+                        isPrimary = true,
+                        onClick = { TvAppsLauncher.openHomeSettings() },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Home,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+                }
+                if (launcherState.isDefaultLauncher) {
+                    EstuaryActionButton(
+                        text = s.btnStockLauncher,
+                        isPrimary = false,
+                        onClick = { TvAppsLauncher.openOtherLauncher() },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Home,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+                }
+                EstuaryActionButton(
+                    text = s.btnSystemSettings,
+                    isPrimary = false,
+                    onClick = { TvAppsLauncher.openSystemSettings() },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+        }
+
+        // Compact launcher quick-action strip for narrow screens
+        if (isCompactWidth) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (launcherState.isLauncherAliasEnabled && !launcherState.isDefaultLauncher) {
+                    EstuaryActionButton(
+                        text = s.btnSetDefault,
+                        isPrimary = true,
+                        onClick = { TvAppsLauncher.openHomeSettings() }
+                    )
+                }
+                if (launcherState.isDefaultLauncher) {
+                    EstuaryActionButton(
+                        text = s.btnStockLauncher,
+                        isPrimary = false,
+                        onClick = { TvAppsLauncher.openOtherLauncher() }
+                    )
+                }
+                EstuaryActionButton(
+                    text = s.btnSystemSettings,
+                    isPrimary = false,
+                    onClick = { TvAppsLauncher.openSystemSettings() }
+                )
+            }
+        }
+
+        // Search + Filter row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = s.searchPlaceholder,
+                        color = EstuaryColors.TextSecondary.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = EstuaryColors.TextSecondary
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = common.close,
+                                tint = EstuaryColors.TextSecondary
+                            )
+                        }
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = EstuaryColors.AccentBright,
+                    unfocusedBorderColor = EstuaryColors.SoftWhiteBorder,
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = EstuaryColors.AccentBright,
+                    focusedContainerColor = EstuaryColors.SurfaceElevated,
+                    unfocusedContainerColor = EstuaryColors.SurfaceElevated.copy(alpha = 0.7f)
+                ),
+                modifier = Modifier
+                    .weight(1f, fill = true)
+                    .height(54.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            EstuaryFilterChip(
+                selected = filter == AppDrawerFilter.ALL,
+                onClick = { filter = AppDrawerFilter.ALL },
+                label = s.filterAll
+            )
+            EstuaryFilterChip(
+                selected = filter == AppDrawerFilter.PINNED,
+                onClick = { filter = AppDrawerFilter.PINNED },
+                label = s.filterPinned
+            )
+            EstuaryFilterChip(
+                selected = filter == AppDrawerFilter.TV,
+                onClick = { filter = AppDrawerFilter.TV },
+                label = s.filterTv
+            )
+            EstuaryFilterChip(
+                selected = filter == AppDrawerFilter.OTHER,
+                onClick = { filter = AppDrawerFilter.OTHER },
+                label = s.filterOther
+            )
+            if (hasHiddenApps) {
+                EstuaryFilterChip(
+                    selected = showHidden,
+                    onClick = { showHidden = !showHidden },
+                    label = if (showHidden) s.hideHidden else s.showHidden
+                )
+            }
+        }
+
+        // Grid content
+        if (launcherState.isLoading && launcherState.apps.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = EstuaryColors.AccentBright)
+            }
+        } else if (visibleApps.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = s.emptyState,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = EstuaryColors.TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            val minCellWidth = if (isCompactWidth) 136.dp else 196.dp
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Adaptive(minSize = minCellWidth),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                            false
+                        } else {
+                            false
+                        }
+                    },
+                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 10.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactWidth) 12.dp else 18.dp)
+            ) {
+                if (pinnedApps.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "header-pinned") {
+                        Text(
+                            text = s.pinnedSection,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EstuaryColors.AccentBright,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                        )
+                    }
+                    itemsIndexed(
+                        items = pinnedApps,
+                        key = { _, app -> "pinned-${app.packageName}" }
+                    ) { idx, app ->
+                        AppTileCard(
+                            app = app,
+                            isPinned = true,
+                            isHidden = app.packageName in hiddenSet,
+                            sideloadBadge = s.badgeSideload,
+                            hiddenBadge = s.badgeHidden,
+                            modifier = if (idx == 0) Modifier.focusRequester(firstTileFocusRequester) else Modifier,
+                            onExitLeft = if (idx == 0) onExitLeftToSidebar else null,
+                            onClick = { TvAppsLauncher.launchApp(app.packageName, app.activityName) },
+                            onLongClick = { contextApp = app }
+                        )
+                    }
+                    if (remainingApps.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "divider-all") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                HorizontalDivider(
+                                    color = EstuaryColors.BorderSubtle,
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                                Text(
+                                    text = s.allAppsSection,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = EstuaryColors.TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                itemsIndexed(
+                    items = remainingApps,
+                    key = { _, app -> "app-${app.packageName}" }
+                ) { idx, app ->
+                    val isFirstOverall = pinnedApps.isEmpty() && idx == 0
+                    AppTileCard(
+                        app = app,
+                        isPinned = app.packageName in pinnedSet,
+                        isHidden = app.packageName in hiddenSet,
+                        sideloadBadge = s.badgeSideload,
+                        hiddenBadge = s.badgeHidden,
+                        modifier = if (isFirstOverall) Modifier.focusRequester(firstTileFocusRequester) else Modifier,
+                        onExitLeft = if (isFirstOverall) onExitLeftToSidebar else null,
+                        onClick = { TvAppsLauncher.launchApp(app.packageName, app.activityName) },
+                        onLongClick = { contextApp = app }
+                    )
+                }
+            }
+        }
+    }
+
+    // Context menu dialog for app management
+    contextApp?.let { app ->
+        val isPinned = app.packageName in pinnedSet
+        val isHidden = app.packageName in hiddenSet
+        AlertDialog(
+            onDismissRequest = { contextApp = null },
+            containerColor = EstuaryColors.SurfaceElevated,
+            titleContentColor = Color.White,
+            textContentColor = EstuaryColors.TextSecondary,
+            title = {
+                Text(
+                    text = app.label,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = app.packageName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EstuaryColors.TextSecondary.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    AppContextActionRow(
+                        icon = Icons.AutoMirrored.Filled.Launch,
+                        label = s.actionLaunch,
+                        onClick = {
+                            contextApp = null
+                            TvAppsLauncher.launchApp(app.packageName, app.activityName)
+                        }
+                    )
+                    AppContextActionRow(
+                        icon = Icons.Default.PushPin,
+                        label = if (isPinned) s.actionUnpin else s.actionPin,
+                        onClick = {
+                            val updated = if (isPinned) {
+                                playbackSettings.tvPinnedAppPackages.filterNot { it == app.packageName }
+                            } else {
+                                (playbackSettings.tvPinnedAppPackages + app.packageName).distinct()
+                            }
+                            onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
+                            contextApp = null
+                        }
+                    )
+                    AppContextActionRow(
+                        icon = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        label = if (isHidden) s.actionUnhide else s.actionHide,
+                        onClick = {
+                            val updated = if (isHidden) {
+                                playbackSettings.tvHiddenAppPackages.filterNot { it == app.packageName }
+                            } else {
+                                (playbackSettings.tvHiddenAppPackages + app.packageName).distinct()
+                            }
+                            onUpdatePlaybackSettings(playbackSettings.copy(tvHiddenAppPackages = updated))
+                            contextApp = null
+                        }
+                    )
+                    AppContextActionRow(
+                        icon = Icons.Default.Info,
+                        label = s.actionAppInfo,
+                        onClick = {
+                            contextApp = null
+                            TvAppsLauncher.openAppDetails(app.packageName)
+                        }
+                    )
+                    if (!app.isSystemApp) {
+                        AppContextActionRow(
+                            icon = Icons.Default.Delete,
+                            label = s.actionUninstall,
+                            tint = Color(0xFFFF6B6B),
+                            onClick = {
+                                contextApp = null
+                                TvAppsLauncher.uninstallApp(app.packageName)
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                EstuaryActionButton(
+                    text = common.close,
+                    isPrimary = false,
+                    onClick = { contextApp = null }
+                )
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppTileCard(
+    app: InstalledTvApp,
+    isPinned: Boolean,
+    isHidden: Boolean,
+    sideloadBadge: String,
+    hiddenBadge: String,
+    modifier: Modifier = Modifier,
+    onExitLeft: (() -> Unit)? = null,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    var hasFocus by remember { mutableStateOf(false) }
+    val bannerBytes by produceState<ByteArray?>(initialValue = null, app.packageName, app.activityName) {
+        value = if (app.isTvApp) TvAppsLauncher.loadBannerBytes(app) else null
+    }
+    val iconBytes by produceState<ByteArray?>(initialValue = null, app.packageName, app.activityName, bannerBytes) {
+        value = if (bannerBytes == null) TvAppsLauncher.loadIconBytes(app) else null
+    }
+
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown) {
+                    when (ev.key) {
+                        Key.Menu, Key.Info -> {
+                            onLongClick()
+                            true
+                        }
+                        Key.DirectionLeft -> {
+                            if (onExitLeft != null) {
+                                onExitLeft()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+            .graphicsLayer {
+                val s = if (hasFocus) 1.06f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (hasFocus) 14.dp.toPx() else 3.dp.toPx()
+                alpha = if (isHidden && !hasFocus) 0.55f else 1f
+            },
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF142A40), Color(0xFF0A1A2B))
+                    )
+                )
+                .border(
+                    width = if (hasFocus) 2.5.dp else 1.dp,
+                    color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder,
+                    shape = shape
+                )
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                bannerBytes != null -> {
+                    AsyncImage(
+                        model = bannerBytes,
+                        contentDescription = app.label,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                iconBytes != null -> {
+                    AsyncImage(
+                        model = iconBytes,
+                        contentDescription = app.label,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                }
+                else -> {
+                    Icon(
+                        imageVector = Icons.Default.Apps,
+                        contentDescription = app.label,
+                        tint = EstuaryColors.AccentBright.copy(alpha = 0.7f),
+                        modifier = Modifier.size(42.dp)
+                    )
+                }
+            }
+
+            // Corner badges (pin / hidden / sideload)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isPinned) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.68f))
+                            .padding(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PushPin,
+                            contentDescription = null,
+                            tint = EstuaryColors.AccentBright,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+                if (isHidden) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = hiddenBadge,
+                            color = Color(0xFFFFB74D),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else if (!app.isTvApp) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.68f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = sideloadBadge,
+                            color = EstuaryColors.TextSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = app.label,
+            color = if (hasFocus) Color.White else EstuaryColors.TextSecondary,
+            fontSize = 13.sp,
+            fontWeight = if (hasFocus) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppContextActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color = Color.White,
+    onClick: () -> Unit
+) {
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .clip(shape)
+            .background(if (hasFocus) EstuaryColors.Accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.05f))
+            .border(
+                width = if (hasFocus) 1.5.dp else 0.dp,
+                color = if (hasFocus) EstuaryColors.AccentBright else Color.Transparent,
+                shape = shape
+            )
+            .combinedClickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = label,
+            color = tint,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}

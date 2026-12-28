@@ -52,6 +52,7 @@ import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.state.EmbyAppViewModel
 import cz.embyplayer.system.AppUpdateInstaller
+import cz.embyplayer.system.TvAppsLauncher
 import cz.embyplayer.ui.EmbyApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
         AppUpdateInstaller.configure(applicationContext) { file ->
             FileProvider.getUriForFile(applicationContext, "cz.embyplayer.fileprovider", file)
         }
+        TvAppsLauncher.configure(applicationContext)
         enableEdgeToEdge()
         isSleepServiceEnabled = EmbySleepAccessibilityService.isEnabled(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -151,6 +153,12 @@ class MainActivity : ComponentActivity() {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (!viewModel.navigateBack()) {
+                        val actingAsHome = TvAppsLauncher.state.value.isDefaultLauncher ||
+                            intent?.hasCategory(Intent.CATEGORY_HOME) == true
+                        if (actingAsHome) {
+                            // Keep launcher alive when pressing Back on the home screen.
+                            return
+                        }
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
                         isEnabled = true
@@ -477,6 +485,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME) && ::viewModel.isInitialized) {
+            viewModel.goHomeFromLauncher()
+            return
+        }
         handleDeepLinkIntent(intent)
     }
 
@@ -500,6 +512,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        TvAppsLauncher.refreshStatus()
         isSleepServiceEnabled = EmbySleepAccessibilityService.isEnabled(this)
         val isPlaying = if (::playerController.isInitialized) playerController.state.value.isActive else false
         applyImmersiveSystemBars(isPlayingVideo = isPlaying)
@@ -633,6 +646,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        TvAppsLauncher.release()
         if (::voiceSearchController.isInitialized) {
             voiceSearchController.cancelVoiceSearch()
         }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -1347,6 +1348,18 @@ fun EmbyApp(
                                             onRegisterRecoverFocus = { screenRecoverFocus = it }
                                         )
                                     }
+
+                                    is AppRoute.Apps -> {
+                                        val launcherState by cz.embyplayer.system.TvAppsLauncher.state.collectAsState()
+                                        AppsDrawerScreen(
+                                            launcherState = launcherState,
+                                            playbackSettings = uiState.playbackSettings,
+                                            isCompactWidth = isCompactWidth,
+                                            onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
+                                            onExitLeftToSidebar = { focusActiveSidebar() },
+                                            onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1375,12 +1388,14 @@ fun EmbyApp(
                                 .displayCutoutPadding()
                         ) {
                             navContent(Modifier.weight(1f).fillMaxWidth())
+                            val tvLauncherStateForBottom by cz.embyplayer.system.TvAppsLauncher.state.collectAsState()
                             EstuaryBottomNavigation(
                                 currentRoute = uiState.currentRoute,
                                 libraries = uiState.libraries,
                                 voiceSearchSupported = uiState.voiceSearchSupported,
                                 isVoiceListening = uiState.isVoiceListening,
                                 downloadBadgeText = downloadBadgeText,
+                                showAppsButton = tvLauncherStateForBottom.isSupported && uiState.playbackSettings.showAppsTab,
                                 onNavigate = { targetRoute ->
                                     if (targetRoute is AppRoute.Settings) {
                                         pendingSettingsCategory = SettingsCategory.PLAYBACK
@@ -1451,7 +1466,9 @@ fun EmbyApp(
                                 onLogout = viewModel::logout,
                                 showPowerButton = viewModel.systemControls.isSupported,
                                 onOpenPowerMenu = { showPowerMenuDialog = true },
-                                showYouTubeButton = uiState.playbackSettings.youtubeEnabled
+                                showYouTubeButton = uiState.playbackSettings.youtubeEnabled,
+                                showAppsButton = cz.embyplayer.system.TvAppsLauncher.state.collectAsState().value.isSupported &&
+                                    uiState.playbackSettings.showAppsTab
                             )
                             Box(
                                 modifier = Modifier
@@ -2054,6 +2071,7 @@ private fun EstuarySidebar(
     showPowerButton: Boolean = false,
     onOpenPowerMenu: () -> Unit = {},
     showYouTubeButton: Boolean = true,
+    showAppsButton: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -2215,6 +2233,18 @@ private fun EstuarySidebar(
             )
         }
 
+        if (showAppsButton) {
+            val appsReq = remember { FocusRequester() }
+            SidebarItem(
+                label = nav.apps,
+                icon = Icons.Default.Apps,
+                selected = currentRoute is AppRoute.Apps,
+                focusRequester = appsReq,
+                onFocused = { onSidebarItemFocused(appsReq, SidebarPreviewTarget.Home) },
+                onClick = { onNavigate(AppRoute.Apps) }
+            )
+        }
+
         Spacer(modifier = Modifier.weight(1f, fill = false))
         HorizontalDivider(
             color = EstuaryColors.BorderSubtle,
@@ -2344,6 +2374,7 @@ private fun EstuaryBottomNavigation(
     voiceSearchSupported: Boolean,
     isVoiceListening: Boolean,
     downloadBadgeText: String? = null,
+    showAppsButton: Boolean = false,
     onNavigate: (AppRoute) -> Unit,
     onOpenAiAssistant: () -> Unit,
     onVoiceSearch: () -> Unit,
@@ -2377,6 +2408,17 @@ private fun EstuaryBottomNavigation(
                     icon = iconForCollectionType(lib.collectionType),
                     selected = currentRoute is AppRoute.Library && currentRoute.libraryId == lib.id,
                     onClick = { onNavigate(AppRoute.Library(lib.id, lib.name, lib.collectionType)) }
+                )
+            )
+        }
+        if (showAppsButton) {
+            add(
+                BottomNavTab(
+                    id = "apps",
+                    label = nav.apps,
+                    icon = Icons.Default.Apps,
+                    selected = currentRoute is AppRoute.Apps,
+                    onClick = { onNavigate(AppRoute.Apps) }
                 )
             )
         }

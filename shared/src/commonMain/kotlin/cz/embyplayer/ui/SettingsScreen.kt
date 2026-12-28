@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1102,6 +1103,84 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                val tvLauncherState by cz.embyplayer.system.TvAppsLauncher.state.collectAsState()
+                if (tvLauncherState.isSupported) {
+                    val tl = LocalAppStrings.current.tvLauncher
+                    LaunchedEffect(Unit) {
+                        cz.embyplayer.system.TvAppsLauncher.refreshStatus()
+                    }
+                    SettingsCard(title = tl.settingsCardTitle) {
+                        SettingsToggleRow(
+                            title = tl.settingsShowTabTitle,
+                            subtitle = tl.settingsShowTabSubtitle,
+                            checked = playbackSettings.showAppsTab,
+                            onCheckedChange = {
+                                onUpdatePlaybackSettings(playbackSettings.copy(showAppsTab = it))
+                            }
+                        )
+                        HorizontalDivider(color = EstuaryColors.BorderSubtle)
+                        SettingsToggleRow(
+                            title = tl.settingsLauncherModeTitle,
+                            subtitle = tl.settingsLauncherModeSubtitle,
+                            checked = tvLauncherState.isLauncherAliasEnabled,
+                            onCheckedChange = { enabled ->
+                                cz.embyplayer.system.TvAppsLauncher.setLauncherModeEnabled(enabled)
+                                onUpdatePlaybackSettings(playbackSettings.copy(tvLauncherModeEnabled = enabled))
+                            }
+                        )
+                        HorizontalDivider(color = EstuaryColors.BorderSubtle)
+                        SettingsToggleRow(
+                            title = tl.settingsSideloadedTitle,
+                            subtitle = tl.settingsSideloadedSubtitle,
+                            checked = playbackSettings.tvLauncherShowSideloadedApps,
+                            onCheckedChange = {
+                                onUpdatePlaybackSettings(playbackSettings.copy(tvLauncherShowSideloadedApps = it))
+                            }
+                        )
+                        HorizontalDivider(color = EstuaryColors.BorderSubtle)
+                        Text(
+                            text = if (tvLauncherState.isDefaultLauncher) {
+                                tl.settingsDefaultStatusOn
+                            } else {
+                                tl.settingsDefaultStatusOff
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (tvLauncherState.isDefaultLauncher) {
+                                EstuaryColors.AccentBright
+                            } else {
+                                EstuaryColors.TextSecondary
+                            }
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (tvLauncherState.isLauncherAliasEnabled && !tvLauncherState.isDefaultLauncher) {
+                                EstuaryActionButton(
+                                    text = tl.btnSetDefault,
+                                    isPrimary = true,
+                                    onClick = { cz.embyplayer.system.TvAppsLauncher.openHomeSettings() }
+                                )
+                            }
+                            EstuaryActionButton(
+                                text = tl.btnStockLauncher,
+                                isPrimary = false,
+                                onClick = { cz.embyplayer.system.TvAppsLauncher.openOtherLauncher() }
+                            )
+                            EstuaryActionButton(
+                                text = tl.btnSystemSettings,
+                                isPrimary = false,
+                                onClick = { cz.embyplayer.system.TvAppsLauncher.openSystemSettings() }
+                            )
+                        }
+                        Text(
+                            text = tl.settingsGoogleTvNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EstuaryColors.TextSecondary.copy(alpha = 0.72f)
+                        )
                     }
                 }
             }

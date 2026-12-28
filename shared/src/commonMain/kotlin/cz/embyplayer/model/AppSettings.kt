@@ -156,7 +156,12 @@ data class PlaybackSettings(
     val youtubeEnabled: Boolean = true,
     val alwaysUseOnScreenKeyboard: Boolean = false,
     val onScreenKeyboardMode: String = "", // "" = odvodit z alwaysUseOnScreenKeyboard (zpětná kompatibilita)
-    val appLanguage: String = AppLanguage.SYSTEM.code
+    val appLanguage: String = AppLanguage.SYSTEM.code,
+    val showAppsTab: Boolean = true,
+    val tvLauncherModeEnabled: Boolean = false,
+    val tvLauncherShowSideloadedApps: Boolean = true,
+    val tvPinnedAppPackages: List<String> = emptyList(),
+    val tvHiddenAppPackages: List<String> = emptyList()
 )
 
 enum class OnScreenKeyboardMode(

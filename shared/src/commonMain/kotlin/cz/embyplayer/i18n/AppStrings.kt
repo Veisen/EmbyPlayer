@@ -39,6 +39,7 @@ data class NavStrings(
     val listeningShort: String,
     val aiAssistant: String,
     val youtube: String,
+    val apps: String,
     val switchUser: String,
     val userShort: String,
     val settings: String,
@@ -1269,7 +1270,44 @@ data class AppStrings(
     val platform: PlatformStrings,
     val youtube: YouTubeStrings,
     val systemControls: SystemControlsStrings,
-    val serverAdmin: ServerAdminStrings
+    val serverAdmin: ServerAdminStrings,
+    val tvLauncher: TvLauncherStrings
+)
+
+data class TvLauncherStrings(
+    val title: String,
+    val searchPlaceholder: String,
+    val filterAll: String,
+    val filterPinned: String,
+    val filterTv: String,
+    val filterOther: String,
+    val showHidden: String,
+    val hideHidden: String,
+    val pinnedSection: String,
+    val allAppsSection: String,
+    val emptyState: String,
+    val badgeSideload: String,
+    val badgeHidden: String,
+    val actionLaunch: String,
+    val actionPin: String,
+    val actionUnpin: String,
+    val actionHide: String,
+    val actionUnhide: String,
+    val actionAppInfo: String,
+    val actionUninstall: String,
+    val btnSetDefault: String,
+    val btnStockLauncher: String,
+    val btnSystemSettings: String,
+    val settingsCardTitle: String,
+    val settingsShowTabTitle: String,
+    val settingsShowTabSubtitle: String,
+    val settingsLauncherModeTitle: String,
+    val settingsLauncherModeSubtitle: String,
+    val settingsSideloadedTitle: String,
+    val settingsSideloadedSubtitle: String,
+    val settingsDefaultStatusOn: String,
+    val settingsDefaultStatusOff: String,
+    val settingsGoogleTvNote: String
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language.resolve()) {
