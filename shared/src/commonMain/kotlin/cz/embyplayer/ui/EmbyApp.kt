@@ -436,6 +436,7 @@ fun EmbyApp(
             }
             SidebarPreviewTarget.Favorites -> {
                 viewModel.loadFavoritesPreview()
+                cz.embyplayer.system.TvAppsLauncher.refreshApps()
                 val firstFavItem = uiState.previewSectionsByLibraryId[EmbyAppViewModel.FAVORITES_PREVIEW_ID]
                     ?.firstOrNull()?.items?.firstOrNull()
                 if (firstFavItem != null) {
@@ -1196,6 +1197,25 @@ fun EmbyApp(
                                         SidebarPreviewTarget.Favorites -> {
                                             val previewSections = uiState.previewSectionsByLibraryId[EmbyAppViewModel.FAVORITES_PREVIEW_ID].orEmpty()
                                             val isPreviewLoading = uiState.loadingPreviewLibraryId == EmbyAppViewModel.FAVORITES_PREVIEW_ID
+                                            val launcherState by cz.embyplayer.system.TvAppsLauncher.state.collectAsState()
+                                            var favContextApp by remember { mutableStateOf<cz.embyplayer.system.InstalledTvApp?>(null) }
+                                            val pinnedApps = remember(
+                                                launcherState.isSupported,
+                                                launcherState.apps,
+                                                uiState.playbackSettings.tvPinnedAppPackages,
+                                                uiState.playbackSettings.tvHiddenAppPackages
+                                            ) {
+                                                if (!launcherState.isSupported) {
+                                                    emptyList()
+                                                } else {
+                                                    val order = uiState.playbackSettings.tvPinnedAppPackages
+                                                    val pinnedSet = order.toSet()
+                                                    val hiddenSet = uiState.playbackSettings.tvHiddenAppPackages.toSet()
+                                                    launcherState.apps
+                                                        .filter { it.packageName in pinnedSet && it.packageName !in hiddenSet }
+                                                        .sortedBy { order.indexOf(it.packageName).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
+                                                }
+                                            }
                                             HomeScreen(
                                                 session = session,
                                                 apiClient = viewModel.apiClient,
@@ -1204,13 +1224,30 @@ fun EmbyApp(
                                                 isCompactWidth = isCompactWidth,
                                                 firstTileFocusRequester = firstTileFocusRequester,
                                                 emptyText = appStrings.shell.emptyFavorites,
+                                                pinnedApps = pinnedApps,
+                                                pinnedAppsTitle = appStrings.tvLauncher.pinnedSection,
+                                                onAppClick = { app ->
+                                                    cz.embyplayer.system.TvAppsLauncher.launchApp(app.packageName, app.activityName)
+                                                },
+                                                onAppContextMenu = { app -> favContextApp = app },
                                                 onItemClick = { item -> viewModel.openMediaItem(item) },
                                                 onItemContextMenu = viewModel::openContextMenu,
                                                 onItemFocus = viewModel::onItemFocused,
                                                 onExitLeftToSidebar = { focusActiveSidebar() },
                                                 onRegisterRecoverFocus = { screenRecoverFocus = it },
-                                                onRefresh = { viewModel.loadFavoritesPreview(forceRefresh = true) }
+                                                onRefresh = {
+                                                    viewModel.loadFavoritesPreview(forceRefresh = true)
+                                                    cz.embyplayer.system.TvAppsLauncher.refreshApps()
+                                                }
                                             )
+                                            favContextApp?.let { app ->
+                                                TvAppContextMenuDialog(
+                                                    app = app,
+                                                    playbackSettings = uiState.playbackSettings,
+                                                    onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
+                                                    onDismiss = { favContextApp = null }
+                                                )
+                                            }
                                         }
 
                                         SidebarPreviewTarget.Apps -> {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -60,6 +61,7 @@ import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.HomeSection
+import cz.embyplayer.system.InstalledTvApp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -101,6 +103,10 @@ fun HomeScreen(
     emptyText: String = LocalAppStrings.current.home.emptyLibrary,
     headerChips: List<HomeHeaderChip> = emptyList(),
     onHeaderChipClick: (String) -> Unit = {},
+    pinnedApps: List<InstalledTvApp> = emptyList(),
+    pinnedAppsTitle: String = LocalAppStrings.current.tvLauncher.pinnedSection,
+    onAppClick: (InstalledTvApp) -> Unit = {},
+    onAppContextMenu: (InstalledTvApp) -> Unit = {},
     onItemClick: (EmbyItem) -> Unit,
     onItemContextMenu: (EmbyItem) -> Unit = {},
     onItemFocus: (EmbyItem) -> Unit,
@@ -108,14 +114,17 @@ fun HomeScreen(
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {},
     onRefresh: () -> Unit
 ) {
-    if (isLoading && sections.isEmpty()) {
+    val hasAppsRow = pinnedApps.isNotEmpty()
+    val appRowOffset = if (hasAppsRow) 1 else 0
+
+    if (isLoading && sections.isEmpty() && !hasAppsRow) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = EstuaryColors.AccentBright)
         }
         return
     }
 
-    if (sections.isEmpty()) {
+    if (sections.isEmpty() && !hasAppsRow) {
         val refreshFocusRequester = remember { FocusRequester() }
         DisposableEffect(emptyText) {
             onRegisterRecoverFocus { runCatching { refreshFocusRequester.requestFocus() }.isSuccess }
@@ -158,12 +167,25 @@ fun HomeScreen(
     val chipRequesters = remember(headerChips) { headerChips.map { FocusRequester() } }
     var lastFocusedChipIdx by remember(headerChips) { mutableIntStateOf(0) }
     var isChipRowFocused by remember { mutableStateOf(false) }
+    val appsRowState = remember { LazyListState() }
+    val appRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+    var lastFocusedAppIdx by remember { mutableIntStateOf(0) }
+    var isAppsRowFocused by remember { mutableStateOf(false) }
 
     fun rowStateFor(sectionId: String): LazyListState =
         rowListStates.getOrPut(sectionId) { LazyListState() }
 
     fun reqMapFor(sectionId: String): MutableMap<Int, FocusRequester> =
         allRowRequesters.getOrPut(sectionId) { mutableMapOf() }
+
+    LaunchedEffect(pinnedApps) {
+        if (pinnedApps.isEmpty()) {
+            isAppsRowFocused = false
+            lastFocusedAppIdx = 0
+        } else if (lastFocusedAppIdx > pinnedApps.lastIndex) {
+            lastFocusedAppIdx = pinnedApps.lastIndex
+        }
+    }
 
     LaunchedEffect(sections) {
         val validIds = sections.map { it.id }.toSet()
@@ -173,11 +195,13 @@ fun HomeScreen(
         val removedJobs = cursor.rowScrollJobs.keys.filter { it !in validIds }
         removedJobs.forEach { cursor.rowScrollJobs.remove(it)?.cancel() }
 
-        val clampedSec = cursor.activeSecIdx.coerceIn(0, sections.lastIndex)
-        cursor.activeSecIdx = clampedSec
-        val sec = sections[clampedSec]
-        val matchingIdx = cursor.activeItemId?.let { id -> sec.items.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }
-        cursor.activeColIdx = (matchingIdx ?: cursor.activeColIdx).coerceIn(0, sec.items.lastIndex)
+        if (sections.isNotEmpty()) {
+            val clampedSec = cursor.activeSecIdx.coerceIn(0, sections.lastIndex)
+            cursor.activeSecIdx = clampedSec
+            val sec = sections[clampedSec]
+            val matchingIdx = cursor.activeItemId?.let { id -> sec.items.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }
+            cursor.activeColIdx = (matchingIdx ?: cursor.activeColIdx).coerceIn(0, sec.items.lastIndex)
+        }
     }
 
     DisposableEffect(Unit) {
@@ -316,8 +340,9 @@ fun HomeScreen(
             // so D-pad highlight responds in 0 ms without waiting for scroll animations.
             val req = reqMap[resolvedIdx]
             val focusedSynchronously = req != null && runCatching { req.requestFocus() }.isSuccess
+            val targetListIdx = appRowOffset + clampedSec
 
-            val needVerticalScroll = !isItemComfortableInViewport(verticalListState, clampedSec, marginPx = 4)
+            val needVerticalScroll = !isItemComfortableInViewport(verticalListState, targetListIdx, marginPx = 4)
             val needHorizontalScroll = !preservePreferredCenterX &&
                 !isItemComfortableInViewport(rowState, resolvedIdx, marginPx = 12)
 
@@ -329,7 +354,7 @@ fun HomeScreen(
             if (needVerticalScroll) {
                 cursor.verticalScrollJob?.cancel()
                 cursor.verticalScrollJob = coroutineScope.launch {
-                    ensureItemVisibleInLazyList(verticalListState, clampedSec, marginPx = 10, smooth = !isRapidHold)
+                    ensureItemVisibleInLazyList(verticalListState, targetListIdx, marginPx = 10, smooth = !isRapidHold)
                 }
             }
             if (needHorizontalScroll) {
@@ -364,13 +389,14 @@ fun HomeScreen(
         } else {
             // Target row was off-screen vertically and not laid out yet: scroll vertically first,
             // then pick the comfortable tile in that row closest to preferredCenterX (no horizontal drift).
+            val targetListIdx = appRowOffset + clampedSec
             cursor.activeSecIdx = clampedSec
             cursor.suppressCenterXCapture = true
             cursor.navJob?.cancel()
             cursor.verticalScrollJob?.cancel()
             cursor.navJob = coroutineScope.launch {
                 val smooth = !isRapidHold
-                ensureItemVisibleInLazyList(verticalListState, clampedSec, marginPx = 10, smooth = smooth)
+                ensureItemVisibleInLazyList(verticalListState, targetListIdx, marginPx = 10, smooth = smooth)
                 var chosenIdx: Int? = null
                 repeat(5) {
                     withFrameNanos { }
@@ -397,29 +423,82 @@ fun HomeScreen(
         }
     }
 
-    DisposableEffect(sections.firstOrNull()?.id) {
-        onRegisterRecoverFocus {
-            val secIdx = cursor.activeSecIdx.coerceIn(0, sections.lastIndex)
-            val sec = sections[secIdx]
-            val itemIdx = cursor.activeColIdx.coerceIn(0, sec.items.lastIndex)
-            val rowState = rowStateFor(sec.id)
-            val reqMap = reqMapFor(sec.id)
-            val req = reqMap[itemIdx] ?: reqMap.values.firstOrNull()
-            val ok = (req != null && runCatching { req.requestFocus() }.isSuccess) ||
-                runCatching { firstTileFocusRequester.requestFocus() }.isSuccess
-            if (ok) {
-                cursor.rowScrollJobs[sec.id]?.cancel()
-                cursor.rowScrollJobs[sec.id] = coroutineScope.launch {
-                    ensureItemVisibleInLazyList(rowState, itemIdx, marginPx = 20, smooth = true)
-                }
-                if (!isItemComfortableInViewport(verticalListState, secIdx, marginPx = 4)) {
-                    cursor.verticalScrollJob?.cancel()
-                    cursor.verticalScrollJob = coroutineScope.launch {
-                        ensureItemVisibleInLazyList(verticalListState, secIdx, marginPx = 10, smooth = true)
+    fun focusAppsRow(targetAppIdx: Int?, isRapidHold: Boolean) {
+        if (pinnedApps.isEmpty()) return
+        val resolvedIdx = (targetAppIdx ?: lastFocusedAppIdx).coerceIn(0, pinnedApps.lastIndex)
+        lastFocusedAppIdx = resolvedIdx
+        isAppsRowFocused = true
+        val req = appRequesters[resolvedIdx]
+        val focusedSynchronously = req != null && runCatching { req.requestFocus() }.isSuccess
+        val needVerticalScroll = !isItemComfortableInViewport(verticalListState, 0, marginPx = 4)
+        val needHorizontalScroll = !isItemComfortableInViewport(appsRowState, resolvedIdx, marginPx = 12)
+        if (needVerticalScroll) {
+            cursor.verticalScrollJob?.cancel()
+            cursor.verticalScrollJob = coroutineScope.launch {
+                ensureItemVisibleInLazyList(verticalListState, 0, marginPx = 10, smooth = !isRapidHold)
+            }
+        }
+        if (needHorizontalScroll) {
+            cursor.rowScrollJobs["__fav_apps__"]?.cancel()
+            cursor.rowScrollJobs["__fav_apps__"] = coroutineScope.launch {
+                ensureItemVisibleInLazyList(appsRowState, resolvedIdx, marginPx = 20, smooth = !isRapidHold)
+            }
+        }
+        if (!focusedSynchronously) {
+            cursor.navJob?.cancel()
+            cursor.navJob = coroutineScope.launch {
+                repeat(5) {
+                    withFrameNanos { }
+                    if (!isAppsRowFocused || lastFocusedAppIdx != resolvedIdx) return@launch
+                    val lazyReq = appRequesters[resolvedIdx]
+                    if (lazyReq != null && runCatching { lazyReq.requestFocus() }.isSuccess) {
+                        return@launch
                     }
                 }
             }
-            ok
+        }
+    }
+
+    DisposableEffect(sections.firstOrNull()?.id, pinnedApps.firstOrNull()?.packageName) {
+        onRegisterRecoverFocus {
+            if (hasAppsRow && (isAppsRowFocused || sections.isEmpty())) {
+                val appIdx = lastFocusedAppIdx.coerceIn(0, pinnedApps.lastIndex)
+                val req = appRequesters[appIdx] ?: appRequesters.values.firstOrNull()
+                val ok = (req != null && runCatching { req.requestFocus() }.isSuccess) ||
+                    runCatching { firstTileFocusRequester.requestFocus() }.isSuccess
+                if (ok && !isItemComfortableInViewport(verticalListState, 0, marginPx = 4)) {
+                    cursor.verticalScrollJob?.cancel()
+                    cursor.verticalScrollJob = coroutineScope.launch {
+                        ensureItemVisibleInLazyList(verticalListState, 0, marginPx = 10, smooth = true)
+                    }
+                }
+                ok
+            } else if (sections.isNotEmpty()) {
+                val secIdx = cursor.activeSecIdx.coerceIn(0, sections.lastIndex)
+                val sec = sections[secIdx]
+                val itemIdx = cursor.activeColIdx.coerceIn(0, sec.items.lastIndex)
+                val listIdx = appRowOffset + secIdx
+                val rowState = rowStateFor(sec.id)
+                val reqMap = reqMapFor(sec.id)
+                val req = reqMap[itemIdx] ?: reqMap.values.firstOrNull()
+                val ok = (req != null && runCatching { req.requestFocus() }.isSuccess) ||
+                    runCatching { firstTileFocusRequester.requestFocus() }.isSuccess
+                if (ok) {
+                    cursor.rowScrollJobs[sec.id]?.cancel()
+                    cursor.rowScrollJobs[sec.id] = coroutineScope.launch {
+                        ensureItemVisibleInLazyList(rowState, itemIdx, marginPx = 20, smooth = true)
+                    }
+                    if (!isItemComfortableInViewport(verticalListState, listIdx, marginPx = 4)) {
+                        cursor.verticalScrollJob?.cancel()
+                        cursor.verticalScrollJob = coroutineScope.launch {
+                            ensureItemVisibleInLazyList(verticalListState, listIdx, marginPx = 10, smooth = true)
+                        }
+                    }
+                }
+                ok
+            } else {
+                false
+            }
         }
         onDispose { onRegisterRecoverFocus(null) }
     }
@@ -444,12 +523,21 @@ fun HomeScreen(
                 val isRapid = (now - cursor.lastKeyTimeMs) < 160L
                 cursor.lastKeyTimeMs = now
 
-                val curSec = cursor.activeSecIdx.coerceIn(0, sections.lastIndex)
-                val curCol = cursor.activeColIdx.coerceIn(0, sections[curSec].items.lastIndex)
+                val curSec = if (sections.isNotEmpty()) cursor.activeSecIdx.coerceIn(0, sections.lastIndex) else 0
+                val curCol = if (sections.isNotEmpty()) cursor.activeColIdx.coerceIn(0, sections[curSec].items.lastIndex) else 0
 
                 when (k) {
                     Key.DirectionUp -> {
                         if (isChipRowFocused) {
+                            true
+                        } else if (isAppsRowFocused) {
+                            if (headerChips.isNotEmpty()) {
+                                val targetChip = chipRequesters.getOrNull(lastFocusedChipIdx)
+                                    ?: chipRequesters.firstOrNull()
+                                if (targetChip != null) {
+                                    runCatching { targetChip.requestFocus() }
+                                }
+                            }
                             true
                         } else if (curSec > 0) {
                             focusTarget(
@@ -458,6 +546,9 @@ fun HomeScreen(
                                 isRapidHold = isRapid,
                                 preservePreferredCenterX = true
                             )
+                            true
+                        } else if (hasAppsRow) {
+                            focusAppsRow(targetAppIdx = null, isRapidHold = isRapid)
                             true
                         } else if (headerChips.isNotEmpty()) {
                             val targetChip = chipRequesters.getOrNull(lastFocusedChipIdx)
@@ -472,13 +563,26 @@ fun HomeScreen(
                     }
                     Key.DirectionDown -> {
                         if (isChipRowFocused) {
-                            focusTarget(
-                                targetSec = 0,
-                                targetItemIdx = 0,
-                                isRapidHold = false,
-                                preservePreferredCenterX = false
-                            )
-                        } else if (curSec < sections.lastIndex) {
+                            if (hasAppsRow) {
+                                focusAppsRow(targetAppIdx = 0, isRapidHold = false)
+                            } else if (sections.isNotEmpty()) {
+                                focusTarget(
+                                    targetSec = 0,
+                                    targetItemIdx = 0,
+                                    isRapidHold = false,
+                                    preservePreferredCenterX = false
+                                )
+                            }
+                        } else if (isAppsRowFocused) {
+                            if (sections.isNotEmpty()) {
+                                focusTarget(
+                                    targetSec = 0,
+                                    targetItemIdx = null,
+                                    isRapidHold = isRapid,
+                                    preservePreferredCenterX = true
+                                )
+                            }
+                        } else if (sections.isNotEmpty() && curSec < sections.lastIndex) {
                             focusTarget(
                                 targetSec = curSec + 1,
                                 targetItemIdx = null,
@@ -496,6 +600,12 @@ fun HomeScreen(
                                 val next = lastFocusedChipIdx - 1
                                 lastFocusedChipIdx = next
                                 runCatching { chipRequesters[next].requestFocus() }
+                            }
+                        } else if (isAppsRowFocused) {
+                            if (lastFocusedAppIdx <= 0) {
+                                onExitLeftToSidebar()
+                            } else {
+                                focusAppsRow(targetAppIdx = lastFocusedAppIdx - 1, isRapidHold = isRapid)
                             }
                         } else if (curCol <= 0) {
                             onExitLeftToSidebar()
@@ -516,7 +626,11 @@ fun HomeScreen(
                                 lastFocusedChipIdx = next
                                 runCatching { chipRequesters[next].requestFocus() }
                             }
-                        } else if (curCol < sections[curSec].items.lastIndex) {
+                        } else if (isAppsRowFocused) {
+                            if (lastFocusedAppIdx < pinnedApps.lastIndex) {
+                                focusAppsRow(targetAppIdx = lastFocusedAppIdx + 1, isRapidHold = isRapid)
+                            }
+                        } else if (sections.isNotEmpty() && curCol < sections[curSec].items.lastIndex) {
                             focusTarget(
                                 targetSec = curSec,
                                 targetItemIdx = curCol + 1,
@@ -631,6 +745,77 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(sectionSpacing),
                     modifier = Modifier.weight(1f).fillMaxWidth().mouseVerticalScroll(verticalListState)
                 ) {
+                if (hasAppsRow) {
+                    item(key = "fav-pinned-apps") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
+                        ) {
+                            Text(
+                                text = pinnedAppsTitle,
+                                color = Color.White,
+                                fontSize = if (isCompactWidth || isCompactHeight) 15.sp else 19.sp,
+                                fontWeight = FontWeight.Normal,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+
+                            HorizontalScrollRowContainer(
+                                state = appsRowState,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                LazyRow(
+                                    state = appsRowState,
+                                    contentPadding = PaddingValues(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    itemsIndexed(pinnedApps, key = { _, app -> "fav-app-${app.packageName}" }) { appIndex, app ->
+                                        val appReq = remember(app.packageName) { FocusRequester() }
+                                        DisposableEffect(appIndex, appReq) {
+                                            appRequesters[appIndex] = appReq
+                                            onDispose {
+                                                if (appRequesters[appIndex] === appReq) {
+                                                    appRequesters.remove(appIndex)
+                                                }
+                                            }
+                                        }
+                                        val appMod = Modifier
+                                            .width(tileWidth)
+                                            .focusRequester(appReq)
+                                            .let { m ->
+                                                if (headerChips.isEmpty() && appIndex == 0) {
+                                                    m.focusRequester(firstTileFocusRequester)
+                                                } else {
+                                                    m
+                                                }
+                                            }
+                                            .onFocusChanged { st ->
+                                                if (st.isFocused || st.hasFocus) {
+                                                    isChipRowFocused = false
+                                                    isAppsRowFocused = true
+                                                    lastFocusedAppIdx = appIndex
+                                                    val vis = appsRowState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == appIndex }
+                                                    if (vis != null) {
+                                                        cursor.preferredCenterX = vis.offset + vis.size / 2f
+                                                    }
+                                                }
+                                            }
+
+                                        AppTileCard(
+                                            app = app,
+                                            isPinned = true,
+                                            modifier = appMod,
+                                            onExitLeft = null,
+                                            onClick = { onAppClick(app) },
+                                            onLongClick = { onAppContextMenu(app) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 itemsIndexed(sections, key = { _, sec -> sec.id }) { secIndex, section ->
                     val rowListState = rowStateFor(section.id)
                     val rowItemRequesters = reqMapFor(section.id)
@@ -674,7 +859,7 @@ fun HomeScreen(
                                 val tileMod = Modifier
                                     .focusRequester(itemReq)
                                     .let { m ->
-                                        if (headerChips.isEmpty() && secIndex == 0 && itemIndex == 0) {
+                                        if (headerChips.isEmpty() && !hasAppsRow && secIndex == 0 && itemIndex == 0) {
                                             m.focusRequester(firstTileFocusRequester)
                                         } else {
                                             m
@@ -689,6 +874,7 @@ fun HomeScreen(
                                     onContextMenu = { onItemContextMenu(item) },
                                     onFocus = {
                                         isChipRowFocused = false
+                                        isAppsRowFocused = false
                                         cursor.activeSecIdx = secIndex
                                         cursor.activeColIdx = itemIndex
                                         cursor.activeItemId = item.id

@@ -140,11 +140,6 @@ fun AppsDrawerScreen(
         onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
     }
 
-    fun movePinToFirst(pkg: String) {
-        val updated = listOf(pkg) + playbackSettings.tvPinnedAppPackages.filterNot { it == pkg }
-        onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
-    }
-
     val visibleApps = remember(
         launcherState.apps,
         playbackSettings.tvLauncherShowSideloadedApps,
@@ -650,185 +645,209 @@ fun AppsDrawerScreen(
 
     // Context menu dialog for app management
     contextApp?.let { app ->
-        val isPinned = app.packageName in pinnedSet
-        val isFirstPinned = playbackSettings.tvPinnedAppPackages.firstOrNull() == app.packageName
-        val isHidden = app.packageName in hiddenSet
-        val firstActionFocus = remember(app.packageName) { FocusRequester() }
-        var ignoreHeldConfirm by remember(app.packageName) {
-            mutableStateOf(ContextMenuGuard.consumeOpenedByLongPress())
-        }
-        var lastHeldDownMark by remember(app.packageName) {
-            mutableStateOf(TimeSource.Monotonic.markNow())
-        }
-
-        LaunchedEffect(app.packageName) {
-            runCatching { firstActionFocus.requestFocus() }
-        }
-
-        DisposableEffect(app.packageName) {
-            onDispose { ContextMenuGuard.clear() }
-        }
-
-        AlertDialog(
-            onDismissRequest = {
-                ContextMenuGuard.clear()
-                contextApp = null
-            },
-            containerColor = EstuaryColors.SurfaceElevated,
-            titleContentColor = Color.White,
-            textContentColor = EstuaryColors.TextSecondary,
-            title = {
-                Text(
-                    text = app.label,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.onPreviewKeyEvent { ev ->
-                        val isConfirmKey = ev.key == Key.Enter ||
-                            ev.key == Key.NumPadEnter ||
-                            ev.key == Key.DirectionCenter
-                        if (!isConfirmKey) return@onPreviewKeyEvent false
-                        when (ev.type) {
-                            KeyEventType.KeyDown -> {
-                                if (isRepeatKeyEvent(ev)) {
-                                    lastHeldDownMark = TimeSource.Monotonic.markNow()
-                                    true
-                                } else if (ignoreHeldConfirm &&
-                                    ContextMenuGuard.isConfirmStillHeld &&
-                                    lastHeldDownMark.elapsedNow() <= 1500.milliseconds
-                                ) {
-                                    lastHeldDownMark = TimeSource.Monotonic.markNow()
-                                    true
-                                } else {
-                                    ignoreHeldConfirm = false
-                                    ContextMenuGuard.clear()
-                                    false
-                                }
-                            }
-                            KeyEventType.KeyUp -> {
-                                if (ignoreHeldConfirm) {
-                                    ignoreHeldConfirm = false
-                                    ContextMenuGuard.clear()
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            else -> false
-                        }
-                    }
-                ) {
-                    Text(
-                        text = app.packageName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EstuaryColors.TextSecondary.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    AppContextActionRow(
-                        icon = Icons.AutoMirrored.Filled.Launch,
-                        label = s.actionLaunch,
-                        modifier = Modifier.focusRequester(firstActionFocus),
-                        onClick = {
-                            if (ignoreHeldConfirm) return@AppContextActionRow
-                            ContextMenuGuard.clear()
-                            contextApp = null
-                            TvAppsLauncher.launchApp(app.packageName, app.activityName)
-                        }
-                    )
-                    AppContextActionRow(
-                        icon = Icons.Default.PushPin,
-                        label = if (isPinned) s.actionUnpin else s.actionPin,
-                        tint = if (isPinned) EstuaryColors.Gold else Color.White,
-                        onClick = {
-                            if (ignoreHeldConfirm) return@AppContextActionRow
-                            ContextMenuGuard.clear()
-                            togglePin(app.packageName)
-                            contextApp = null
-                        }
-                    )
-                    if (!isFirstPinned) {
-                        AppContextActionRow(
-                            icon = Icons.Default.ArrowUpward,
-                            label = s.actionMoveFirst,
-                            tint = EstuaryColors.Gold,
-                            onClick = {
-                                if (ignoreHeldConfirm) return@AppContextActionRow
-                                ContextMenuGuard.clear()
-                                movePinToFirst(app.packageName)
-                                contextApp = null
-                            }
-                        )
-                    }
-                    AppContextActionRow(
-                        icon = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        label = if (isHidden) s.actionUnhide else s.actionHide,
-                        onClick = {
-                            if (ignoreHeldConfirm) return@AppContextActionRow
-                            ContextMenuGuard.clear()
-                            val updated = if (isHidden) {
-                                playbackSettings.tvHiddenAppPackages.filterNot { it == app.packageName }
-                            } else {
-                                (playbackSettings.tvHiddenAppPackages + app.packageName).distinct()
-                            }
-                            onUpdatePlaybackSettings(playbackSettings.copy(tvHiddenAppPackages = updated))
-                            contextApp = null
-                        }
-                    )
-                    AppContextActionRow(
-                        icon = Icons.Default.Info,
-                        label = s.actionAppInfo,
-                        onClick = {
-                            if (ignoreHeldConfirm) return@AppContextActionRow
-                            ContextMenuGuard.clear()
-                            contextApp = null
-                            TvAppsLauncher.openAppDetails(app.packageName)
-                        }
-                    )
-                    if (!app.isSystemApp) {
-                        AppContextActionRow(
-                            icon = Icons.Default.Delete,
-                            label = s.actionUninstall,
-                            tint = Color(0xFFFF6B6B),
-                            onClick = {
-                                if (ignoreHeldConfirm) return@AppContextActionRow
-                                ContextMenuGuard.clear()
-                                contextApp = null
-                                TvAppsLauncher.uninstallApp(app.packageName)
-                            }
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                EstuaryActionButton(
-                    text = common.close,
-                    isPrimary = false,
-                    onClick = {
-                        ContextMenuGuard.clear()
-                        contextApp = null
-                    }
-                )
-            }
+        TvAppContextMenuDialog(
+            app = app,
+            playbackSettings = playbackSettings,
+            onUpdatePlaybackSettings = onUpdatePlaybackSettings,
+            onDismiss = { contextApp = null }
         )
     }
 }
 
+@Composable
+internal fun TvAppContextMenuDialog(
+    app: InstalledTvApp,
+    playbackSettings: PlaybackSettings,
+    onUpdatePlaybackSettings: (PlaybackSettings) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalAppStrings.current.tvLauncher
+    val common = LocalAppStrings.current.common
+    val isPinned = app.packageName in playbackSettings.tvPinnedAppPackages
+    val isFirstPinned = playbackSettings.tvPinnedAppPackages.firstOrNull() == app.packageName
+    val isHidden = app.packageName in playbackSettings.tvHiddenAppPackages
+    val firstActionFocus = remember(app.packageName) { FocusRequester() }
+    var ignoreHeldConfirm by remember(app.packageName) {
+        mutableStateOf(ContextMenuGuard.consumeOpenedByLongPress())
+    }
+    var lastHeldDownMark by remember(app.packageName) {
+        mutableStateOf(TimeSource.Monotonic.markNow())
+    }
+
+    LaunchedEffect(app.packageName) {
+        runCatching { firstActionFocus.requestFocus() }
+    }
+
+    DisposableEffect(app.packageName) {
+        onDispose { ContextMenuGuard.clear() }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            ContextMenuGuard.clear()
+            onDismiss()
+        },
+        containerColor = EstuaryColors.SurfaceElevated,
+        titleContentColor = Color.White,
+        textContentColor = EstuaryColors.TextSecondary,
+        title = {
+            Text(
+                text = app.label,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.onPreviewKeyEvent { ev ->
+                    val isConfirmKey = ev.key == Key.Enter ||
+                        ev.key == Key.NumPadEnter ||
+                        ev.key == Key.DirectionCenter
+                    if (!isConfirmKey) return@onPreviewKeyEvent false
+                    when (ev.type) {
+                        KeyEventType.KeyDown -> {
+                            if (isRepeatKeyEvent(ev)) {
+                                lastHeldDownMark = TimeSource.Monotonic.markNow()
+                                true
+                            } else if (ignoreHeldConfirm &&
+                                ContextMenuGuard.isConfirmStillHeld &&
+                                lastHeldDownMark.elapsedNow() <= 1500.milliseconds
+                            ) {
+                                lastHeldDownMark = TimeSource.Monotonic.markNow()
+                                true
+                            } else {
+                                ignoreHeldConfirm = false
+                                ContextMenuGuard.clear()
+                                false
+                            }
+                        }
+                        KeyEventType.KeyUp -> {
+                            if (ignoreHeldConfirm) {
+                                ignoreHeldConfirm = false
+                                ContextMenuGuard.clear()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                }
+            ) {
+                Text(
+                    text = app.packageName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EstuaryColors.TextSecondary.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                AppContextActionRow(
+                    icon = Icons.AutoMirrored.Filled.Launch,
+                    label = s.actionLaunch,
+                    modifier = Modifier.focusRequester(firstActionFocus),
+                    onClick = {
+                        if (ignoreHeldConfirm) return@AppContextActionRow
+                        ContextMenuGuard.clear()
+                        onDismiss()
+                        TvAppsLauncher.launchApp(app.packageName, app.activityName)
+                    }
+                )
+                AppContextActionRow(
+                    icon = Icons.Default.PushPin,
+                    label = if (isPinned) s.actionUnpin else s.actionPin,
+                    tint = if (isPinned) EstuaryColors.Gold else Color.White,
+                    onClick = {
+                        if (ignoreHeldConfirm) return@AppContextActionRow
+                        ContextMenuGuard.clear()
+                        val updated = if (isPinned) {
+                            playbackSettings.tvPinnedAppPackages.filterNot { it == app.packageName }
+                        } else {
+                            (playbackSettings.tvPinnedAppPackages + app.packageName).distinct()
+                        }
+                        onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
+                        onDismiss()
+                    }
+                )
+                if (!isFirstPinned) {
+                    AppContextActionRow(
+                        icon = Icons.Default.ArrowUpward,
+                        label = s.actionMoveFirst,
+                        tint = EstuaryColors.Gold,
+                        onClick = {
+                            if (ignoreHeldConfirm) return@AppContextActionRow
+                            ContextMenuGuard.clear()
+                            val updated = listOf(app.packageName) +
+                                playbackSettings.tvPinnedAppPackages.filterNot { it == app.packageName }
+                            onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
+                            onDismiss()
+                        }
+                    )
+                }
+                AppContextActionRow(
+                    icon = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    label = if (isHidden) s.actionUnhide else s.actionHide,
+                    onClick = {
+                        if (ignoreHeldConfirm) return@AppContextActionRow
+                        ContextMenuGuard.clear()
+                        val updated = if (isHidden) {
+                            playbackSettings.tvHiddenAppPackages.filterNot { it == app.packageName }
+                        } else {
+                            (playbackSettings.tvHiddenAppPackages + app.packageName).distinct()
+                        }
+                        onUpdatePlaybackSettings(playbackSettings.copy(tvHiddenAppPackages = updated))
+                        onDismiss()
+                    }
+                )
+                AppContextActionRow(
+                    icon = Icons.Default.Info,
+                    label = s.actionAppInfo,
+                    onClick = {
+                        if (ignoreHeldConfirm) return@AppContextActionRow
+                        ContextMenuGuard.clear()
+                        onDismiss()
+                        TvAppsLauncher.openAppDetails(app.packageName)
+                    }
+                )
+                if (!app.isSystemApp) {
+                    AppContextActionRow(
+                        icon = Icons.Default.Delete,
+                        label = s.actionUninstall,
+                        tint = Color(0xFFFF6B6B),
+                        onClick = {
+                            if (ignoreHeldConfirm) return@AppContextActionRow
+                            ContextMenuGuard.clear()
+                            onDismiss()
+                            TvAppsLauncher.uninstallApp(app.packageName)
+                        }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            EstuaryActionButton(
+                text = common.close,
+                isPrimary = false,
+                onClick = {
+                    ContextMenuGuard.clear()
+                    onDismiss()
+                }
+            )
+        }
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppTileCard(
+internal fun AppTileCard(
     app: InstalledTvApp,
     isPinned: Boolean,
-    isHidden: Boolean,
-    isManagingPinned: Boolean,
-    sideloadBadge: String,
-    hiddenBadge: String,
+    isHidden: Boolean = false,
+    isManagingPinned: Boolean = false,
+    sideloadBadge: String = LocalAppStrings.current.tvLauncher.badgeSideload,
+    hiddenBadge: String = LocalAppStrings.current.tvLauncher.badgeHidden,
     modifier: Modifier = Modifier,
     onExitLeft: (() -> Unit)? = null,
     onClick: () -> Unit,
