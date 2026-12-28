@@ -1046,11 +1046,6 @@ fun EmbyApp(
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White
                                         )
-                                    } else if (
-                                        (route is AppRoute.Home && sidebarPreviewTarget == SidebarPreviewTarget.Apps) ||
-                                        route is AppRoute.Apps
-                                    ) {
-                                        TvLauncherTopBarTitle()
                                     }
                                 }
 

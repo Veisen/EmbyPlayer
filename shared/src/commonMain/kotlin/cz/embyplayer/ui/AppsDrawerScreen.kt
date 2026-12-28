@@ -254,35 +254,34 @@ fun AppsDrawerScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    EstuaryFilterChip(
+                    AppsFilterPill(
                         selected = filter == AppDrawerFilter.ALL,
                         onClick = { filter = AppDrawerFilter.ALL },
                         label = s.filterAll
                     )
-                    EstuaryFilterChip(
+                    AppsFilterPill(
                         selected = filter == AppDrawerFilter.PINNED,
                         onClick = { filter = AppDrawerFilter.PINNED },
                         label = if (pinnedSet.isEmpty()) s.filterPinned else "${s.filterPinned} (${pinnedSet.size})"
                     )
-                    EstuaryFilterChip(
+                    AppsFilterPill(
                         selected = filter == AppDrawerFilter.TV,
                         onClick = { filter = AppDrawerFilter.TV },
                         label = s.filterTv
                     )
-                    EstuaryFilterChip(
+                    AppsFilterPill(
                         selected = filter == AppDrawerFilter.OTHER,
                         onClick = { filter = AppDrawerFilter.OTHER },
                         label = s.filterOther
                     )
-                    EstuaryFilterChip(
+                    AppsFilterPill(
                         selected = isManagingPinned,
                         onClick = { isManagingPinned = !isManagingPinned },
                         label = if (isManagingPinned) common.done else s.btnManagePinned,
-                        selectedContainerColor = EstuaryColors.Gold.copy(alpha = 0.28f),
-                        selectedLabelColor = EstuaryColors.Gold
+                        accentOverride = EstuaryColors.Gold
                     )
                     if (hasHiddenApps) {
-                        EstuaryFilterChip(
+                        AppsFilterPill(
                             selected = showHidden,
                             onClick = { showHidden = !showHidden },
                             label = if (showHidden) s.hideHidden else s.showHidden
@@ -294,6 +293,7 @@ fun AppsDrawerScreen(
                     onQueryChange = { searchQuery = it },
                     placeholder = s.searchPlaceholder,
                     clearLabel = common.close,
+                    compact = false,
                     modifier = Modifier.width(220.dp)
                 )
             }
@@ -303,6 +303,7 @@ fun AppsDrawerScreen(
                 onQueryChange = { searchQuery = it },
                 placeholder = s.searchPlaceholder,
                 clearLabel = common.close,
+                compact = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Row(
@@ -312,38 +313,43 @@ fun AppsDrawerScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                EstuaryFilterChip(
+                AppsFilterPill(
                     selected = filter == AppDrawerFilter.ALL,
                     onClick = { filter = AppDrawerFilter.ALL },
-                    label = s.filterAll
+                    label = s.filterAll,
+                    compact = true
                 )
-                EstuaryFilterChip(
+                AppsFilterPill(
                     selected = filter == AppDrawerFilter.PINNED,
                     onClick = { filter = AppDrawerFilter.PINNED },
-                    label = if (pinnedSet.isEmpty()) s.filterPinned else "${s.filterPinned} (${pinnedSet.size})"
+                    label = if (pinnedSet.isEmpty()) s.filterPinned else "${s.filterPinned} (${pinnedSet.size})",
+                    compact = true
                 )
-                EstuaryFilterChip(
+                AppsFilterPill(
                     selected = filter == AppDrawerFilter.TV,
                     onClick = { filter = AppDrawerFilter.TV },
-                    label = s.filterTv
+                    label = s.filterTv,
+                    compact = true
                 )
-                EstuaryFilterChip(
+                AppsFilterPill(
                     selected = filter == AppDrawerFilter.OTHER,
                     onClick = { filter = AppDrawerFilter.OTHER },
-                    label = s.filterOther
+                    label = s.filterOther,
+                    compact = true
                 )
-                EstuaryFilterChip(
+                AppsFilterPill(
                     selected = isManagingPinned,
                     onClick = { isManagingPinned = !isManagingPinned },
                     label = if (isManagingPinned) common.done else s.btnManagePinned,
-                    selectedContainerColor = EstuaryColors.Gold.copy(alpha = 0.28f),
-                    selectedLabelColor = EstuaryColors.Gold
+                    compact = true,
+                    accentOverride = EstuaryColors.Gold
                 )
                 if (hasHiddenApps) {
-                    EstuaryFilterChip(
+                    AppsFilterPill(
                         selected = showHidden,
                         onClick = { showHidden = !showHidden },
-                        label = if (showHidden) s.hideHidden else s.showHidden
+                        label = if (showHidden) s.hideHidden else s.showHidden,
+                        compact = true
                     )
                 }
             }
@@ -501,29 +507,73 @@ fun AppsDrawerScreen(
 }
 
 @Composable
-internal fun TvLauncherTopBarTitle(
-    title: String = LocalAppStrings.current.tvLauncher.title
+private fun AppsFilterPill(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    compact: Boolean = false,
+    accentOverride: Color? = null
 ) {
-    Row(
-        modifier = Modifier
-            .background(EstuaryColors.SurfaceElevated.copy(alpha = 0.85f), EstuaryShapes.Badge)
-            .border(1.dp, EstuaryColors.SoftWhiteBorder, EstuaryShapes.Badge)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Default.Apps,
-            contentDescription = null,
-            tint = EstuaryColors.AccentBright,
-            modifier = Modifier.size(13.dp)
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = EstuaryShapes.Chip
+    val bgBrush = when {
+        hasFocus && accentOverride != null && selected -> Brush.horizontalGradient(
+            listOf(Color(0xFF8A6508), accentOverride.copy(alpha = 0.85f))
         )
+        hasFocus -> Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+        selected && accentOverride != null -> Brush.horizontalGradient(
+            listOf(accentOverride.copy(alpha = 0.30f), accentOverride.copy(alpha = 0.18f))
+        )
+        selected -> Brush.horizontalGradient(
+            listOf(EstuaryColors.Accent.copy(alpha = 0.45f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.38f))
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color(0xC00A243D), Color(0xCC061727))
+        )
+    }
+    val borderColor = when {
+        hasFocus && accentOverride != null && selected -> accentOverride
+        hasFocus -> EstuaryColors.AccentBright
+        selected && accentOverride != null -> accentOverride.copy(alpha = 0.85f)
+        selected -> EstuaryColors.AccentBright.copy(alpha = 0.72f)
+        else -> EstuaryColors.SoftWhiteBorder
+    }
+    val textColor = when {
+        hasFocus -> Color.White
+        selected && accentOverride != null -> accentOverride
+        selected -> Color.White
+        else -> EstuaryColors.TextPrimary
+    }
+    Box(
+        modifier = Modifier
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .graphicsLayer {
+                val s = if (hasFocus) 1.05f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (hasFocus) 10.dp.toPx() else 2.dp.toPx()
+                this.shape = shape
+                clip = true
+            }
+            .background(brush = bgBrush, shape = shape)
+            .border(
+                width = if (hasFocus) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (compact) 13.dp else 16.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
         Text(
-            text = title.uppercase(),
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            text = label,
+            color = textColor,
+            fontSize = if (compact) 12.sp else 14.sp,
+            fontWeight = if (hasFocus || selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -595,10 +645,10 @@ private fun TopBarCompactPill(
             listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
         )
         isPrimary -> Brush.horizontalGradient(
-            listOf(EstuaryColors.Accent.copy(alpha = 0.72f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.72f))
+            listOf(EstuaryColors.Accent.copy(alpha = 0.45f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.38f))
         )
         else -> Brush.verticalGradient(
-            listOf(EstuaryColors.SurfaceElevated, Color(0xFF0A2035))
+            listOf(Color(0xC00A243D), Color(0xCC061727))
         )
     }
     Row(
@@ -608,13 +658,18 @@ private fun TopBarCompactPill(
                 val scale = if (hasFocus) 1.05f else 1f
                 scaleX = scale
                 scaleY = scale
+                shadowElevation = if (hasFocus) 10.dp.toPx() else 2.dp.toPx()
                 this.shape = shape
                 clip = true
             }
             .background(bgBrush, shape)
             .border(
                 width = if (hasFocus) 1.5.dp else 1.dp,
-                color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder,
+                color = when {
+                    hasFocus -> EstuaryColors.AccentBright
+                    isPrimary -> EstuaryColors.AccentBright.copy(alpha = 0.72f)
+                    else -> EstuaryColors.SoftWhiteBorder
+                },
                 shape = shape
             )
             .clickable(onClick = onClick)
@@ -647,6 +702,7 @@ private fun AppsSearchPill(
     onQueryChange: (String) -> Unit,
     placeholder: String,
     clearLabel: String,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val host = LocalCustomKeyboardHost.current
@@ -655,6 +711,15 @@ private fun AppsSearchPill(
     val requester = remember { FocusRequester() }
     var hasFocus by remember { mutableStateOf(false) }
     val shape = EstuaryShapes.Chip
+    val bgBrush = if (hasFocus) {
+        Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color(0xC00A243D), Color(0xCC061727))
+        )
+    }
 
     DisposableEffect(host, requester) {
         onDispose {
@@ -679,7 +744,7 @@ private fun AppsSearchPill(
 
     Row(
         modifier = modifier
-            .height(34.dp)
+            .height(if (compact) 32.dp else 34.dp)
             .focusRequester(requester)
             .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
             .then(
@@ -699,16 +764,16 @@ private fun AppsSearchPill(
                 }
             )
             .graphicsLayer {
-                val s = if (hasFocus) 1.04f else 1f
+                val s = if (hasFocus) 1.05f else 1f
                 scaleX = s
                 scaleY = s
-                shadowElevation = if (hasFocus) 8.dp.toPx() else 2.dp.toPx()
+                shadowElevation = if (hasFocus) 10.dp.toPx() else 2.dp.toPx()
                 this.shape = shape
                 clip = true
             }
-            .background(EstuaryColors.SurfaceElevated, shape)
+            .background(brush = bgBrush, shape = shape)
             .border(
-                width = if (hasFocus) 2.dp else 1.dp,
+                width = if (hasFocus) 1.5.dp else 1.dp,
                 color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder,
                 shape = shape
             )
@@ -716,15 +781,15 @@ private fun AppsSearchPill(
                 if (autoOpenCustomOsk) Modifier.clickable(onClick = openKeyboard)
                 else Modifier
             )
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = if (compact) 12.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
             imageVector = Icons.Default.Search,
             contentDescription = null,
-            tint = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
-            modifier = Modifier.size(16.dp)
+            tint = if (hasFocus) Color.White else EstuaryColors.TextSecondary,
+            modifier = Modifier.size(if (compact) 14.dp else 16.dp)
         )
         Box(
             modifier = Modifier.weight(1f),
@@ -733,13 +798,13 @@ private fun AppsSearchPill(
             if (autoOpenCustomOsk) {
                 Text(
                     text = query.ifEmpty { placeholder },
-                    color = if (query.isEmpty()) {
-                        EstuaryColors.TextSecondary.copy(alpha = 0.78f)
-                    } else {
-                        Color.White
+                    color = when {
+                        hasFocus -> Color.White
+                        query.isEmpty() -> EstuaryColors.TextPrimary.copy(alpha = 0.78f)
+                        else -> Color.White
                     },
-                    fontSize = 13.sp,
-                    fontWeight = if (hasFocus) FontWeight.Medium else FontWeight.Normal,
+                    fontSize = if (compact) 12.sp else 14.sp,
+                    fontWeight = if (hasFocus) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -750,8 +815,8 @@ private fun AppsSearchPill(
                     singleLine = true,
                     textStyle = TextStyle(
                         color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Normal
+                        fontSize = if (compact) 12.sp else 14.sp,
+                        fontWeight = FontWeight.Medium
                     ),
                     cursorBrush = SolidColor(EstuaryColors.AccentBright),
                     modifier = Modifier.fillMaxWidth(),
@@ -759,8 +824,8 @@ private fun AppsSearchPill(
                         if (query.isEmpty()) {
                             Text(
                                 text = placeholder,
-                                color = EstuaryColors.TextSecondary.copy(alpha = 0.78f),
-                                fontSize = 13.sp,
+                                color = EstuaryColors.TextPrimary.copy(alpha = 0.78f),
+                                fontSize = if (compact) 12.sp else 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
