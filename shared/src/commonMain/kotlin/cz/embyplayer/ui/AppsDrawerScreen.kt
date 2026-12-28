@@ -216,7 +216,7 @@ fun AppsDrawerScreen(
                 )
             }
             if (!isCompactWidth) {
-                if (launcherState.isLauncherAliasEnabled && !launcherState.isDefaultLauncher) {
+                if (launcherState.isLauncherAliasEnabled && !launcherState.hasHomeRole && !launcherState.isDefaultLauncher) {
                     EstuaryActionButton(
                         text = s.btnSetDefault,
                         isPrimary = true,
@@ -231,7 +231,22 @@ fun AppsDrawerScreen(
                         }
                     )
                 }
-                if (launcherState.isDefaultLauncher) {
+                if (launcherState.isLauncherAliasEnabled && !launcherState.isDefaultLauncher && !launcherState.isAccessibilityEnabled) {
+                    EstuaryActionButton(
+                        text = s.btnEnableAccessibility,
+                        isPrimary = true,
+                        onClick = { TvAppsLauncher.openAccessibilitySettings() },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Home,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+                }
+                if (launcherState.isOverrideActive) {
                     EstuaryActionButton(
                         text = s.btnStockLauncher,
                         isPrimary = false,
@@ -270,14 +285,21 @@ fun AppsDrawerScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (launcherState.isLauncherAliasEnabled && !launcherState.isDefaultLauncher) {
+                if (launcherState.isLauncherAliasEnabled && !launcherState.hasHomeRole && !launcherState.isDefaultLauncher) {
                     EstuaryActionButton(
                         text = s.btnSetDefault,
                         isPrimary = true,
                         onClick = { TvAppsLauncher.openHomeSettings() }
                     )
                 }
-                if (launcherState.isDefaultLauncher) {
+                if (launcherState.isLauncherAliasEnabled && !launcherState.isDefaultLauncher && !launcherState.isAccessibilityEnabled) {
+                    EstuaryActionButton(
+                        text = s.btnEnableAccessibility,
+                        isPrimary = true,
+                        onClick = { TvAppsLauncher.openAccessibilitySettings() }
+                    )
+                }
+                if (launcherState.isOverrideActive) {
                     EstuaryActionButton(
                         text = s.btnStockLauncher,
                         isPrimary = false,

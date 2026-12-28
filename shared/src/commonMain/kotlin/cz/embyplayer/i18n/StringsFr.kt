@@ -1249,6 +1249,7 @@ val FrAppStrings = AppStrings(
         actionAppInfo = "Infos de l'application",
         actionUninstall = "Désinstaller",
         btnSetDefault = "Définir comme lanceur par défaut",
+        btnEnableAccessibility = "Activer la redirection Home",
         btnStockLauncher = "Lanceur d'origine",
         btnSystemSettings = "Paramètres TV",
         settingsCardTitle = "Android TV Launcher",
@@ -1260,6 +1261,8 @@ val FrAppStrings = AppStrings(
         settingsSideloadedSubtitle = "Inclut aussi les applications mobiles sans bannière TV.",
         settingsDefaultStatusOn = "EmbyPlayer est actuellement le lanceur par défaut.",
         settingsDefaultStatusOff = "EmbyPlayer n'est pas encore le lanceur par défaut. Sélectionnez-le ci-dessous.",
+        settingsOverrideActive = "La redirection du bouton Home est active (via accessibilité).",
+        settingsOverrideNeeded = "Sur cette TV, le lanceur d'origine a une priorité plus élevée et remplace le bouton Home. Activez le service d'accessibilité pour EmbyPlayer afin de rediriger automatiquement (sans ADB).",
         settingsGoogleTvNote = "Remarque : certains Google TV récents protègent le lanceur d'origine. L'onglet Applications fonctionne toujours."
     )
 )

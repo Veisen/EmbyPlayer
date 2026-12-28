@@ -1249,6 +1249,7 @@ val RuAppStrings = AppStrings(
         actionAppInfo = "О приложении",
         actionUninstall = "Удалить",
         btnSetDefault = "Сделать лаунчером по умолчанию",
+        btnEnableAccessibility = "Включить перенаправление Home",
         btnStockLauncher = "Стандартный лаунчер",
         btnSystemSettings = "Настройки TV",
         settingsCardTitle = "Android TV Launcher",
@@ -1260,6 +1261,8 @@ val RuAppStrings = AppStrings(
         settingsSideloadedSubtitle = "Включает обычные мобильные приложения без TV-баннера.",
         settingsDefaultStatusOn = "EmbyPlayer сейчас установлен как лаунчер по умолчанию.",
         settingsDefaultStatusOff = "EmbyPlayer пока не является лаунчером по умолчанию. Выберите главный экран ниже.",
+        settingsOverrideActive = "Перенаправление кнопки Home активно (через спец. возможности).",
+        settingsOverrideNeeded = "На этом TV стандартный лаунчер имеет более высокий приоритет и перехватывает кнопку Home. Включите службу спец. возможностей для EmbyPlayer, чтобы приложение перенаправляло её само (без ADB).",
         settingsGoogleTvNote = "Примечание: некоторые новые Google TV защищают стандартный лаунчер. Вкладка Приложения работает всегда."
     )
 )

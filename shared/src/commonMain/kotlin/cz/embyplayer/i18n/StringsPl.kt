@@ -1249,6 +1249,7 @@ val PlAppStrings = AppStrings(
         actionAppInfo = "Informacje o aplikacji",
         actionUninstall = "Odinstaluj",
         btnSetDefault = "Ustaw jako domyślny launcher",
+        btnEnableAccessibility = "Włącz przekierowanie Home",
         btnStockLauncher = "Oryginalny launcher",
         btnSystemSettings = "Ustawienia TV",
         settingsCardTitle = "Android TV Launcher",
@@ -1260,6 +1261,8 @@ val PlAppStrings = AppStrings(
         settingsSideloadedSubtitle = "Uwzględnia zwykłe aplikacje mobilne bez banera TV.",
         settingsDefaultStatusOn = "EmbyPlayer jest obecnie domyślnym launcherem.",
         settingsDefaultStatusOff = "EmbyPlayer nie jest jeszcze domyślnym launcherem. Wybierz ekran główny poniżej.",
+        settingsOverrideActive = "Przekierowanie przycisku Home jest aktywne (przez ułatwienia dostępu).",
+        settingsOverrideNeeded = "Na tym TV oryginalny launcher ma wyższy priorytet i przejmuje przycisk Home. Włącz usługę ułatwień dostępu dla EmbyPlayer, aby aplikacja sama go przekierowywała (bez ADB).",
         settingsGoogleTvNote = "Uwaga: niektóre nowsze Google TV chronią oryginalny launcher. Zakładka Aplikacje działa zawsze."
     )
 )

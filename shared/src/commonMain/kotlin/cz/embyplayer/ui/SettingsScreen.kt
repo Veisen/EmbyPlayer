@@ -1142,14 +1142,18 @@ fun SettingsScreen(
                         )
                         HorizontalDivider(color = EstuaryColors.BorderSubtle)
                         Text(
-                            text = if (tvLauncherState.isDefaultLauncher) {
-                                tl.settingsDefaultStatusOn
-                            } else {
-                                tl.settingsDefaultStatusOff
+                            text = when {
+                                tvLauncherState.isDefaultLauncher -> tl.settingsDefaultStatusOn
+                                tvLauncherState.isOverrideActive -> tl.settingsOverrideActive
+                                tvLauncherState.isLauncherAliasEnabled && tvLauncherState.hasHomeRole && !tvLauncherState.isAccessibilityEnabled ->
+                                    tl.settingsOverrideNeeded
+                                else -> tl.settingsDefaultStatusOff
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (tvLauncherState.isDefaultLauncher) {
+                            color = if (tvLauncherState.isOverrideActive) {
                                 EstuaryColors.AccentBright
+                            } else if (tvLauncherState.isLauncherAliasEnabled && tvLauncherState.hasHomeRole) {
+                                EstuaryColors.Warning
                             } else {
                                 EstuaryColors.TextSecondary
                             }
@@ -1158,11 +1162,18 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (tvLauncherState.isLauncherAliasEnabled && !tvLauncherState.isDefaultLauncher) {
+                            if (tvLauncherState.isLauncherAliasEnabled && !tvLauncherState.hasHomeRole && !tvLauncherState.isDefaultLauncher) {
                                 EstuaryActionButton(
                                     text = tl.btnSetDefault,
                                     isPrimary = true,
                                     onClick = { cz.embyplayer.system.TvAppsLauncher.openHomeSettings() }
+                                )
+                            }
+                            if (tvLauncherState.isLauncherAliasEnabled && !tvLauncherState.isDefaultLauncher && !tvLauncherState.isAccessibilityEnabled) {
+                                EstuaryActionButton(
+                                    text = tl.btnEnableAccessibility,
+                                    isPrimary = true,
+                                    onClick = { cz.embyplayer.system.TvAppsLauncher.openAccessibilitySettings() }
                                 )
                             }
                             EstuaryActionButton(

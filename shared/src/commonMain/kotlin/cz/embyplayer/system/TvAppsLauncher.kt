@@ -17,9 +17,14 @@ data class TvLauncherState(
     val isSupported: Boolean = false,
     val isLauncherAliasEnabled: Boolean = false,
     val isDefaultLauncher: Boolean = false,
+    val hasHomeRole: Boolean = false,
+    val isAccessibilityEnabled: Boolean = false,
     val apps: List<InstalledTvApp> = emptyList(),
     val isLoading: Boolean = false
-)
+) {
+    val isOverrideActive: Boolean
+        get() = isDefaultLauncher || (isLauncherAliasEnabled && isAccessibilityEnabled)
+}
 
 expect object TvAppsLauncher {
     val state: StateFlow<TvLauncherState>
@@ -31,6 +36,7 @@ expect object TvAppsLauncher {
     fun uninstallApp(packageName: String): Boolean
     fun setLauncherModeEnabled(enabled: Boolean): Boolean
     fun openHomeSettings(): Boolean
+    fun openAccessibilitySettings(): Boolean
     fun openSystemSettings(): Boolean
     fun openOtherLauncher(): Boolean
     suspend fun loadBannerBytes(app: InstalledTvApp): ByteArray?

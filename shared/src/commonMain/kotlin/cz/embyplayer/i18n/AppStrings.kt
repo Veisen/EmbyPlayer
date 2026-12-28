@@ -1296,6 +1296,7 @@ data class TvLauncherStrings(
     val actionAppInfo: String,
     val actionUninstall: String,
     val btnSetDefault: String,
+    val btnEnableAccessibility: String,
     val btnStockLauncher: String,
     val btnSystemSettings: String,
     val settingsCardTitle: String,
@@ -1307,6 +1308,8 @@ data class TvLauncherStrings(
     val settingsSideloadedSubtitle: String,
     val settingsDefaultStatusOn: String,
     val settingsDefaultStatusOff: String,
+    val settingsOverrideActive: String,
+    val settingsOverrideNeeded: String,
     val settingsGoogleTvNote: String
 )
 

@@ -1249,6 +1249,7 @@ val EnAppStrings = AppStrings(
         actionAppInfo = "App info",
         actionUninstall = "Uninstall",
         btnSetDefault = "Set as default launcher",
+        btnEnableAccessibility = "Enable Home redirect",
         btnStockLauncher = "Stock launcher",
         btnSystemSettings = "TV settings",
         settingsCardTitle = "Android TV Launcher",
@@ -1260,6 +1261,8 @@ val EnAppStrings = AppStrings(
         settingsSideloadedSubtitle = "Includes standard mobile apps without a TV banner.",
         settingsDefaultStatusOn = "EmbyPlayer is currently set as the default launcher.",
         settingsDefaultStatusOff = "EmbyPlayer is not yet the default launcher. Choose your default home app below.",
+        settingsOverrideActive = "Home button redirection is active (via Accessibility service).",
+        settingsOverrideNeeded = "On this TV, the stock launcher has a higher system priority and overrides the Home button. Enable the Accessibility service for EmbyPlayer so the app can redirect it automatically (no ADB needed).",
         settingsGoogleTvNote = "Note: Some newer Google TV devices protect the stock launcher. The Apps tab always works."
     )
 )

@@ -15,6 +15,7 @@ actual object TvAppsLauncher {
     actual fun uninstallApp(packageName: String): Boolean = false
     actual fun setLauncherModeEnabled(enabled: Boolean): Boolean = false
     actual fun openHomeSettings(): Boolean = false
+    actual fun openAccessibilitySettings(): Boolean = false
     actual fun openSystemSettings(): Boolean = false
     actual fun openOtherLauncher(): Boolean = false
     actual suspend fun loadBannerBytes(app: InstalledTvApp): ByteArray? = null

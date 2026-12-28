@@ -81,7 +81,9 @@ class MainActivity : ComponentActivity() {
         AppUpdateInstaller.configure(applicationContext) { file ->
             FileProvider.getUriForFile(applicationContext, "cz.embyplayer.fileprovider", file)
         }
-        TvAppsLauncher.configure(applicationContext)
+        TvAppsLauncher.configure(applicationContext) { ctx ->
+            EmbySleepAccessibilityService.isEnabled(ctx)
+        }
         enableEdgeToEdge()
         isSleepServiceEnabled = EmbySleepAccessibilityService.isEnabled(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -153,7 +155,7 @@ class MainActivity : ComponentActivity() {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (!viewModel.navigateBack()) {
-                        val actingAsHome = TvAppsLauncher.state.value.isDefaultLauncher ||
+                        val actingAsHome = TvAppsLauncher.state.value.isOverrideActive ||
                             intent?.hasCategory(Intent.CATEGORY_HOME) == true
                         if (actingAsHome) {
                             // Keep launcher alive when pressing Back on the home screen.
@@ -512,6 +514,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        TvAppsLauncher.clearStockLauncherBypass(this)
         TvAppsLauncher.refreshStatus()
         isSleepServiceEnabled = EmbySleepAccessibilityService.isEnabled(this)
         val isPlaying = if (::playerController.isInitialized) playerController.state.value.isActive else false

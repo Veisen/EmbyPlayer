@@ -1249,6 +1249,7 @@ val CsAppStrings = AppStrings(
         actionAppInfo = "Informace o aplikaci",
         actionUninstall = "Odinstalovat",
         btnSetDefault = "Nastavit jako výchozí launcher",
+        btnEnableAccessibility = "Povolit přesměrování Home",
         btnStockLauncher = "Původní launcher",
         btnSystemSettings = "Nastavení TV",
         settingsCardTitle = "Android TV Launcher",
@@ -1260,6 +1261,8 @@ val CsAppStrings = AppStrings(
         settingsSideloadedSubtitle = "Zahrne do seznamu i běžné mobilní aplikace bez TV banneru.",
         settingsDefaultStatusOn = "EmbyPlayer je aktuálně nastaven jako výchozí launcher.",
         settingsDefaultStatusOff = "EmbyPlayer zatím není výchozí launcher. Výchozí plochu můžete zvolit tlačítkem níže.",
+        settingsOverrideActive = "Přesměrování tlačítka Home je aktivní (přes službu usnadnění).",
+        settingsOverrideNeeded = "Na této TV má původní launcher vyšší systémovou prioritu a přebíjí tlačítko Home. Povol službu usnadnění pro EmbyPlayer, aby ho aplikace mohla sama přesměrovat (bez ADB).",
         settingsGoogleTvNote = "Poznámka: Některé novější Google TV chrání původní launcher. Záložka Aplikace funguje vždy."
     )
 )

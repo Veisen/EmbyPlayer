@@ -1249,6 +1249,7 @@ val SkAppStrings = AppStrings(
         actionAppInfo = "Informácie o aplikácii",
         actionUninstall = "Odinštalovať",
         btnSetDefault = "Nastaviť ako predvolený launcher",
+        btnEnableAccessibility = "Povoliť presmerovanie Home",
         btnStockLauncher = "Pôvodný launcher",
         btnSystemSettings = "Nastavenia TV",
         settingsCardTitle = "Android TV Launcher",
@@ -1260,6 +1261,8 @@ val SkAppStrings = AppStrings(
         settingsSideloadedSubtitle = "Zahrnie do zoznamu aj bežné mobilné aplikácie bez TV bannera.",
         settingsDefaultStatusOn = "EmbyPlayer je aktuálne nastavený ako predvolený launcher.",
         settingsDefaultStatusOff = "EmbyPlayer zatiaľ nie je predvolený launcher. Predvolenú plochu vyber tlačidlom nižšie.",
+        settingsOverrideActive = "Presmerovanie tlačidla Home je aktívne (cez službu dostupnosti).",
+        settingsOverrideNeeded = "Na tejto TV má pôvodný launcher vyššiu systémovú prioritu a prebíja tlačidlo Home. Povoľ službu dostupnosti pre EmbyPlayer, aby ho aplikácia mohla sama presmerovať (bez ADB).",
         settingsGoogleTvNote = "Poznámka: Niektoré novšie Google TV chránia pôvodný launcher. Záložka Aplikácie funguje vždy."
     )
 )

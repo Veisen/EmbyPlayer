@@ -1249,6 +1249,7 @@ val DeAppStrings = AppStrings(
         actionAppInfo = "App-Info",
         actionUninstall = "Deinstallieren",
         btnSetDefault = "Als Standard-Launcher festlegen",
+        btnEnableAccessibility = "Home-Umleitung aktivieren",
         btnStockLauncher = "Standard-Launcher",
         btnSystemSettings = "TV-Einstellungen",
         settingsCardTitle = "Android TV Launcher",
@@ -1260,6 +1261,8 @@ val DeAppStrings = AppStrings(
         settingsSideloadedSubtitle = "Zeigt auch reguläre Mobil-Apps ohne TV-Banner an.",
         settingsDefaultStatusOn = "EmbyPlayer ist derzeit als Standard-Launcher festgelegt.",
         settingsDefaultStatusOff = "EmbyPlayer ist noch nicht der Standard-Launcher. Wähle unten deine Start-App.",
+        settingsOverrideActive = "Home-Tasten-Umleitung ist aktiv (über Bedienungshilfen).",
+        settingsOverrideNeeded = "Auf diesem TV hat der Standard-Launcher höhere Priorität und überschreibt die Home-Taste. Aktiviere die Bedienungshilfe für EmbyPlayer, damit die App automatisch umleiten kann (ohne ADB).",
         settingsGoogleTvNote = "Hinweis: Einige neuere Google-TV-Geräte schützen den Standard-Launcher. Der Tab „Apps“ funktioniert immer."
     )
 )

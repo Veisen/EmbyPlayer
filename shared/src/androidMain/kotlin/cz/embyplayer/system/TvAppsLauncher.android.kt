@@ -1,5 +1,6 @@
 package cz.embyplayer.system
 
+import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -30,6 +31,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 actual object TvAppsLauncher {
     private const val HOME_LAUNCHER_ALIAS = "cz.embyplayer.HomeLauncherAlias"
+    private const val PREFS_NAME = "embyplayer_tv_launcher"
+    private const val KEY_BYPASS_UNTIL_MS = "bypass_until_ms"
+    private const val STOCK_LAUNCHER_BYPASS_MS = 60_000L
     private const val MAX_BANNER_W = 480
     private const val MAX_BANNER_H = 270
     private const val MAX_ICON_SIZE = 192
@@ -45,14 +49,27 @@ actual object TvAppsLauncher {
     @Volatile
     private var packageReceiver: BroadcastReceiver? = null
 
+    @Volatile
+    private var accessibilityEnabledProvider: ((Context) -> Boolean)? = null
+
+    @Volatile
+    private var cachedStockHomeComponents: Map<String, Set<String>> = emptyMap()
+
+    @Volatile
+    private var stockComponentsUpdatedAtMs: Long = 0L
+
     private val bannerCache = ConcurrentHashMap<String, ByteArray>()
     private val iconCache = ConcurrentHashMap<String, ByteArray>()
     private val missingBannerKeys = ConcurrentHashMap.newKeySet<String>()
 
-    fun configure(context: Context) {
+    fun configure(
+        context: Context,
+        isAccessibilityEnabled: (Context) -> Boolean
+    ) {
         val ctx = context.applicationContext
         val isFirst = appContext == null
         appContext = ctx
+        accessibilityEnabledProvider = isAccessibilityEnabled
         _state.update { it.copy(isSupported = true) }
         if (isFirst) {
             registerPackageReceiver(ctx)
@@ -68,6 +85,76 @@ actual object TvAppsLauncher {
         packageReceiver = null
     }
 
+    /**
+     * Called when EmbyPlayer comes to the foreground so Home redirection re-arms immediately
+     * after the user returns from temporarily visiting the stock launcher.
+     */
+    fun clearStockLauncherBypass(context: Context? = appContext) {
+        val ctx = context?.applicationContext ?: return
+        runCatching {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().remove(KEY_BYPASS_UNTIL_MS).apply()
+        }
+    }
+
+    /**
+     * Used by EmbySleepAccessibilityService to detect when a stock launcher HOME activity
+     * hijacks the foreground despite EmbyPlayer being selected as the HOME launcher.
+     * Safe to call before MainActivity starts (e.g., right after device boot).
+     */
+    fun shouldRedirectStockHomeEvent(
+        context: Context,
+        eventPackage: String,
+        eventClass: String
+    ): Boolean {
+        val ctx = context.applicationContext
+        if (eventPackage.isBlank() || eventPackage == ctx.packageName) return false
+
+        val aliasEnabled = runCatching {
+            ctx.packageManager.getComponentEnabledSetting(ComponentName(ctx, HOME_LAUNCHER_ALIAS)) ==
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        }.getOrDefault(false)
+        if (!aliasEnabled) return false
+
+        val bypassUntil = runCatching {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getLong(KEY_BYPASS_UNTIL_MS, 0L)
+        }.getOrDefault(0L)
+        if (System.currentTimeMillis() < bypassUntil) return false
+
+        val stockMap = getOrRefreshStockHomeComponents(ctx)
+        val classes = stockMap[eventPackage] ?: return false
+        if (eventClass.isBlank()) return false
+        return classes.any { cls ->
+            cls == eventClass ||
+                cls.endsWith(".$eventClass") ||
+                eventClass.endsWith(".${cls.substringAfterLast('.')}")
+        }
+    }
+
+    private fun getOrRefreshStockHomeComponents(ctx: Context): Map<String, Set<String>> {
+        val now = System.currentTimeMillis()
+        if (cachedStockHomeComponents.isNotEmpty() && now - stockComponentsUpdatedAtMs < 30_000L) {
+            return cachedStockHomeComponents
+        }
+        val map = LinkedHashMap<String, MutableSet<String>>()
+        runCatching {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            ctx.packageManager.queryIntentActivities(homeIntent, 0).forEach { info ->
+                val ai = info.activityInfo ?: return@forEach
+                val pkg = ai.packageName ?: return@forEach
+                val name = ai.name ?: return@forEach
+                if (pkg == ctx.packageName) return@forEach
+                // Never redirect FallbackHome (used during direct boot / settings transitions).
+                if (name.contains("FallbackHome", ignoreCase = true)) return@forEach
+                map.getOrPut(pkg) { LinkedHashSet() }.add(name)
+            }
+        }
+        cachedStockHomeComponents = map
+        stockComponentsUpdatedAtMs = now
+        return map
+    }
+
     private fun registerPackageReceiver(ctx: Context) {
         if (packageReceiver != null) return
         val receiver = object : BroadcastReceiver() {
@@ -78,6 +165,7 @@ actual object TvAppsLauncher {
                     iconCache.keys.removeIf { it.startsWith("$pkg/") }
                     missingBannerKeys.removeIf { it.startsWith("$pkg/") }
                 }
+                stockComponentsUpdatedAtMs = 0L
                 refreshStatus()
                 refreshApps()
             }
@@ -112,11 +200,20 @@ actual object TvAppsLauncher {
             val resolved = pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
             resolved?.activityInfo?.packageName == ctx.packageName
         }.getOrDefault(false)
+        val hasHomeRole = runCatching {
+            val roleManager = ctx.getSystemService(RoleManager::class.java)
+            roleManager?.isRoleHeld(RoleManager.ROLE_HOME) == true
+        }.getOrDefault(false)
+        val a11yEnabled = runCatching {
+            accessibilityEnabledProvider?.invoke(ctx) == true
+        }.getOrDefault(false)
         _state.update {
             it.copy(
                 isSupported = true,
                 isLauncherAliasEnabled = aliasEnabled,
-                isDefaultLauncher = isDefault
+                isDefaultLauncher = isDefault,
+                hasHomeRole = hasHomeRole,
+                isAccessibilityEnabled = a11yEnabled
             )
         }
     }
@@ -153,7 +250,7 @@ actual object TvAppsLauncher {
                 val existing = byPackage[pkg]
                 if (existing != null && (existing.isTvApp || !isTv)) continue
                 val label = runCatching {
-                    info.loadLabel(pm)?.toString()?.trim()
+                    info.loadLabel(pm).toString().trim()
                 }.getOrNull().orEmpty().ifBlank { pkg }
                 val isSystem = (ai.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                 byPackage[pkg] = InstalledTvApp(
@@ -243,6 +340,10 @@ actual object TvAppsLauncher {
             )
             true
         }.getOrDefault(false)
+        if (!enabled) {
+            clearStockLauncherBypass(ctx)
+        }
+        stockComponentsUpdatedAtMs = 0L
         refreshStatus()
         return result
     }
@@ -253,6 +354,23 @@ actual object TvAppsLauncher {
             Intent(Settings.ACTION_HOME_SETTINGS),
             Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val ok = runCatching {
+                ctx.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
+    }
+
+    actual fun openAccessibilitySettings(): Boolean {
+        val ctx = appContext ?: return false
+        val candidates = listOf(
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
         )
         for (intent in candidates) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -283,11 +401,14 @@ actual object TvAppsLauncher {
             val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             val others = pm.queryIntentActivities(homeIntent, 0)
                 .mapNotNull { it.activityInfo }
-                .filter { it.packageName != ctx.packageName }
+                .filter { it.packageName != ctx.packageName && !it.name.contains("FallbackHome", ignoreCase = true) }
             val preferred = others.firstOrNull {
                 it.packageName == "com.google.android.apps.tv.launcherx" ||
                     it.packageName == "com.google.android.tvlauncher"
             } ?: others.firstOrNull() ?: return false
+            // Pause Home redirection temporarily so user can actually stay in stock launcher.
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putLong(KEY_BYPASS_UNTIL_MS, System.currentTimeMillis() + STOCK_LAUNCHER_BYPASS_MS).apply()
             val launch = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_HOME)
                 component = ComponentName(preferred.packageName, preferred.name)
