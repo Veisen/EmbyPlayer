@@ -78,6 +78,7 @@ sealed interface SidebarPreviewTarget {
     data object AiAssistant : SidebarPreviewTarget
     data object SwitchUser : SidebarPreviewTarget
     data object Settings : SidebarPreviewTarget
+    data object Apps : SidebarPreviewTarget
 }
 
 data class HomePreviewCardData(

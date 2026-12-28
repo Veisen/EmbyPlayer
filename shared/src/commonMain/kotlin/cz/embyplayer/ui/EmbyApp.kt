@@ -407,7 +407,8 @@ fun EmbyApp(
         if (uiState.currentRoute is AppRoute.Home) {
             val kept = when (pendingSidebarPreviewTarget) {
                 is SidebarPreviewTarget.Library,
-                SidebarPreviewTarget.Favorites -> pendingSidebarPreviewTarget
+                SidebarPreviewTarget.Favorites,
+                SidebarPreviewTarget.Apps -> pendingSidebarPreviewTarget
                 else -> SidebarPreviewTarget.Home
             }
             pendingSidebarPreviewTarget = kept
@@ -443,6 +444,10 @@ fun EmbyApp(
             }
             SidebarPreviewTarget.Home -> {
                 uiState.homeSections.firstOrNull()?.items?.firstOrNull()?.let(viewModel::onItemFocused)
+            }
+            SidebarPreviewTarget.Apps -> {
+                cz.embyplayer.system.TvAppsLauncher.refreshStatus()
+                cz.embyplayer.system.TvAppsLauncher.refreshApps()
             }
             else -> Unit
         }
@@ -1205,6 +1210,18 @@ fun EmbyApp(
                                                 onExitLeftToSidebar = { focusActiveSidebar() },
                                                 onRegisterRecoverFocus = { screenRecoverFocus = it },
                                                 onRefresh = { viewModel.loadFavoritesPreview(forceRefresh = true) }
+                                            )
+                                        }
+
+                                        SidebarPreviewTarget.Apps -> {
+                                            val launcherState by cz.embyplayer.system.TvAppsLauncher.state.collectAsState()
+                                            AppsDrawerScreen(
+                                                launcherState = launcherState,
+                                                playbackSettings = uiState.playbackSettings,
+                                                isCompactWidth = isCompactWidth,
+                                                onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
+                                                onExitLeftToSidebar = { focusActiveSidebar() },
+                                                onRegisterRecoverFocus = { screenRecoverFocus = it }
                                             )
                                         }
 
@@ -2240,7 +2257,7 @@ private fun EstuarySidebar(
                 icon = Icons.Default.Apps,
                 selected = currentRoute is AppRoute.Apps,
                 focusRequester = appsReq,
-                onFocused = { onSidebarItemFocused(appsReq, SidebarPreviewTarget.Home) },
+                onFocused = { onSidebarItemFocused(appsReq, SidebarPreviewTarget.Apps) },
                 onClick = { onNavigate(AppRoute.Apps) }
             )
         }

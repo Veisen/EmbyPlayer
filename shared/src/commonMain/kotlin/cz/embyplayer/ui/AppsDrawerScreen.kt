@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Launch
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Home
@@ -103,6 +105,7 @@ fun AppsDrawerScreen(
     var filter by remember { mutableStateOf(AppDrawerFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
     var showHidden by remember { mutableStateOf(false) }
+    var isManagingPinned by remember { mutableStateOf(false) }
     var contextApp by remember { mutableStateOf<InstalledTvApp?>(null) }
     val firstTileFocusRequester = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
@@ -124,6 +127,20 @@ fun AppsDrawerScreen(
             runCatching { firstTileFocusRequester.requestFocus() }.isSuccess
         }
         onDispose { onRegisterRecoverFocus(null) }
+    }
+
+    fun togglePin(pkg: String) {
+        val updated = if (pkg in pinnedSet) {
+            playbackSettings.tvPinnedAppPackages.filterNot { it == pkg }
+        } else {
+            (playbackSettings.tvPinnedAppPackages + pkg).distinct()
+        }
+        onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
+    }
+
+    fun movePinToFirst(pkg: String) {
+        val updated = listOf(pkg) + playbackSettings.tvPinnedAppPackages.filterNot { it == pkg }
+        onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
     }
 
     val visibleApps = remember(
@@ -156,7 +173,7 @@ fun AppsDrawerScreen(
         }
     }
 
-    val pinnedApps = remember(visibleApps, pinnedSet, filter, searchQuery) {
+    val pinnedApps = remember(visibleApps, pinnedSet, filter, searchQuery, playbackSettings.tvPinnedAppPackages) {
         if (filter == AppDrawerFilter.ALL && searchQuery.isBlank()) {
             val order = playbackSettings.tvPinnedAppPackages
             visibleApps.filter { it.packageName in pinnedSet }
@@ -181,20 +198,20 @@ fun AppsDrawerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = if (isCompactWidth) 12.dp else 24.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = if (isCompactWidth) 12.dp else 24.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Header + quick launcher actions
+        // Header + quick launcher actions (compact single row)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.Apps,
                 contentDescription = null,
                 tint = EstuaryColors.AccentBright,
-                modifier = Modifier.size(if (isCompactWidth) 24.dp else 30.dp)
+                modifier = Modifier.size(if (isCompactWidth) 22.dp else 28.dp)
             )
             Text(
                 text = s.title,
@@ -314,12 +331,100 @@ fun AppsDrawerScreen(
             }
         }
 
-        // Search + Filter row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        // Filters + Manage favorites + inline search (saves vertical space on TV!)
+        if (!isCompactWidth) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    EstuaryFilterChip(
+                        selected = filter == AppDrawerFilter.ALL,
+                        onClick = { filter = AppDrawerFilter.ALL },
+                        label = s.filterAll
+                    )
+                    EstuaryFilterChip(
+                        selected = filter == AppDrawerFilter.PINNED,
+                        onClick = { filter = AppDrawerFilter.PINNED },
+                        label = if (pinnedSet.isEmpty()) s.filterPinned else "${s.filterPinned} (${pinnedSet.size})"
+                    )
+                    EstuaryFilterChip(
+                        selected = filter == AppDrawerFilter.TV,
+                        onClick = { filter = AppDrawerFilter.TV },
+                        label = s.filterTv
+                    )
+                    EstuaryFilterChip(
+                        selected = filter == AppDrawerFilter.OTHER,
+                        onClick = { filter = AppDrawerFilter.OTHER },
+                        label = s.filterOther
+                    )
+                    EstuaryFilterChip(
+                        selected = isManagingPinned,
+                        onClick = { isManagingPinned = !isManagingPinned },
+                        label = if (isManagingPinned) common.done else s.btnManagePinned,
+                        selectedContainerColor = EstuaryColors.Gold.copy(alpha = 0.28f),
+                        selectedLabelColor = EstuaryColors.Gold
+                    )
+                    if (hasHiddenApps) {
+                        EstuaryFilterChip(
+                            selected = showHidden,
+                            onClick = { showHidden = !showHidden },
+                            label = if (showHidden) s.hideHidden else s.showHidden
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = s.searchPlaceholder,
+                            color = EstuaryColors.TextSecondary.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = EstuaryColors.TextSecondary
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = common.close,
+                                    tint = EstuaryColors.TextSecondary
+                                )
+                            }
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = EstuaryColors.AccentBright,
+                        unfocusedBorderColor = EstuaryColors.SoftWhiteBorder,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = EstuaryColors.AccentBright,
+                        focusedContainerColor = EstuaryColors.SurfaceElevated,
+                        unfocusedContainerColor = EstuaryColors.SurfaceElevated.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier
+                        .widthIn(min = 210.dp, max = 280.dp)
+                        .height(50.dp)
+                )
+            }
+        } else {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -360,43 +465,74 @@ fun AppsDrawerScreen(
                     unfocusedContainerColor = EstuaryColors.SurfaceElevated.copy(alpha = 0.7f)
                 ),
                 modifier = Modifier
-                    .weight(1f, fill = true)
-                    .height(54.dp)
+                    .fillMaxWidth()
+                    .height(52.dp)
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                EstuaryFilterChip(
+                    selected = filter == AppDrawerFilter.ALL,
+                    onClick = { filter = AppDrawerFilter.ALL },
+                    label = s.filterAll
+                )
+                EstuaryFilterChip(
+                    selected = filter == AppDrawerFilter.PINNED,
+                    onClick = { filter = AppDrawerFilter.PINNED },
+                    label = if (pinnedSet.isEmpty()) s.filterPinned else "${s.filterPinned} (${pinnedSet.size})"
+                )
+                EstuaryFilterChip(
+                    selected = filter == AppDrawerFilter.TV,
+                    onClick = { filter = AppDrawerFilter.TV },
+                    label = s.filterTv
+                )
+                EstuaryFilterChip(
+                    selected = filter == AppDrawerFilter.OTHER,
+                    onClick = { filter = AppDrawerFilter.OTHER },
+                    label = s.filterOther
+                )
+                EstuaryFilterChip(
+                    selected = isManagingPinned,
+                    onClick = { isManagingPinned = !isManagingPinned },
+                    label = if (isManagingPinned) common.done else s.btnManagePinned,
+                    selectedContainerColor = EstuaryColors.Gold.copy(alpha = 0.28f),
+                    selectedLabelColor = EstuaryColors.Gold
+                )
+                if (hasHiddenApps) {
+                    EstuaryFilterChip(
+                        selected = showHidden,
+                        onClick = { showHidden = !showHidden },
+                        label = if (showHidden) s.hideHidden else s.showHidden
+                    )
+                }
+            }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            EstuaryFilterChip(
-                selected = filter == AppDrawerFilter.ALL,
-                onClick = { filter = AppDrawerFilter.ALL },
-                label = s.filterAll
-            )
-            EstuaryFilterChip(
-                selected = filter == AppDrawerFilter.PINNED,
-                onClick = { filter = AppDrawerFilter.PINNED },
-                label = s.filterPinned
-            )
-            EstuaryFilterChip(
-                selected = filter == AppDrawerFilter.TV,
-                onClick = { filter = AppDrawerFilter.TV },
-                label = s.filterTv
-            )
-            EstuaryFilterChip(
-                selected = filter == AppDrawerFilter.OTHER,
-                onClick = { filter = AppDrawerFilter.OTHER },
-                label = s.filterOther
-            )
-            if (hasHiddenApps) {
-                EstuaryFilterChip(
-                    selected = showHidden,
-                    onClick = { showHidden = !showHidden },
-                    label = if (showHidden) s.hideHidden else s.showHidden
+        if (isManagingPinned) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(EstuaryColors.Gold.copy(alpha = 0.14f))
+                    .border(1.dp, EstuaryColors.Gold.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PushPin,
+                    contentDescription = null,
+                    tint = EstuaryColors.Gold,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = s.managePinnedHint,
+                    color = EstuaryColors.TextPrimary,
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
         }
@@ -416,32 +552,35 @@ fun AppsDrawerScreen(
                 )
             }
         } else {
-            val minCellWidth = if (isCompactWidth) 136.dp else 196.dp
+            val minCellWidth = if (isCompactWidth) 136.dp else 188.dp
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Adaptive(minSize = minCellWidth),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                            false
-                        } else {
-                            false
-                        }
-                    },
-                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 10.dp else 16.dp),
-                verticalArrangement = Arrangement.spacedBy(if (isCompactWidth) 12.dp else 18.dp)
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 10.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactWidth) 12.dp else 16.dp)
             ) {
                 if (pinnedApps.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "header-pinned") {
-                        Text(
-                            text = s.pinnedSection,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = EstuaryColors.AccentBright,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                        )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PushPin,
+                                contentDescription = null,
+                                tint = EstuaryColors.Gold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = s.pinnedSection,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EstuaryColors.Gold
+                            )
+                        }
                     }
                     itemsIndexed(
                         items = pinnedApps,
@@ -451,20 +590,24 @@ fun AppsDrawerScreen(
                             app = app,
                             isPinned = true,
                             isHidden = app.packageName in hiddenSet,
+                            isManagingPinned = isManagingPinned,
                             sideloadBadge = s.badgeSideload,
                             hiddenBadge = s.badgeHidden,
                             modifier = if (idx == 0) Modifier.focusRequester(firstTileFocusRequester) else Modifier,
                             onExitLeft = if (idx == 0) onExitLeftToSidebar else null,
-                            onClick = { TvAppsLauncher.launchApp(app.packageName, app.activityName) },
+                            onClick = {
+                                if (isManagingPinned) togglePin(app.packageName)
+                                else TvAppsLauncher.launchApp(app.packageName, app.activityName)
+                            },
                             onLongClick = { contextApp = app }
                         )
                     }
                     if (remainingApps.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "divider-all") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 HorizontalDivider(
                                     color = EstuaryColors.BorderSubtle,
-                                    modifier = Modifier.padding(top = 6.dp)
+                                    modifier = Modifier.padding(top = 4.dp)
                                 )
                                 Text(
                                     text = s.allAppsSection,
@@ -482,15 +625,20 @@ fun AppsDrawerScreen(
                     key = { _, app -> "app-${app.packageName}" }
                 ) { idx, app ->
                     val isFirstOverall = pinnedApps.isEmpty() && idx == 0
+                    val isPinned = app.packageName in pinnedSet
                     AppTileCard(
                         app = app,
-                        isPinned = app.packageName in pinnedSet,
+                        isPinned = isPinned,
                         isHidden = app.packageName in hiddenSet,
+                        isManagingPinned = isManagingPinned,
                         sideloadBadge = s.badgeSideload,
                         hiddenBadge = s.badgeHidden,
                         modifier = if (isFirstOverall) Modifier.focusRequester(firstTileFocusRequester) else Modifier,
                         onExitLeft = if (isFirstOverall) onExitLeftToSidebar else null,
-                        onClick = { TvAppsLauncher.launchApp(app.packageName, app.activityName) },
+                        onClick = {
+                            if (isManagingPinned) togglePin(app.packageName)
+                            else TvAppsLauncher.launchApp(app.packageName, app.activityName)
+                        },
                         onLongClick = { contextApp = app }
                     )
                 }
@@ -501,6 +649,7 @@ fun AppsDrawerScreen(
     // Context menu dialog for app management
     contextApp?.let { app ->
         val isPinned = app.packageName in pinnedSet
+        val isFirstPinned = playbackSettings.tvPinnedAppPackages.firstOrNull() == app.packageName
         val isHidden = app.packageName in hiddenSet
         AlertDialog(
             onDismissRequest = { contextApp = null },
@@ -536,16 +685,23 @@ fun AppsDrawerScreen(
                     AppContextActionRow(
                         icon = Icons.Default.PushPin,
                         label = if (isPinned) s.actionUnpin else s.actionPin,
+                        tint = if (isPinned) EstuaryColors.Gold else Color.White,
                         onClick = {
-                            val updated = if (isPinned) {
-                                playbackSettings.tvPinnedAppPackages.filterNot { it == app.packageName }
-                            } else {
-                                (playbackSettings.tvPinnedAppPackages + app.packageName).distinct()
-                            }
-                            onUpdatePlaybackSettings(playbackSettings.copy(tvPinnedAppPackages = updated))
+                            togglePin(app.packageName)
                             contextApp = null
                         }
                     )
+                    if (!isFirstPinned) {
+                        AppContextActionRow(
+                            icon = Icons.Default.ArrowUpward,
+                            label = s.actionMoveFirst,
+                            tint = EstuaryColors.Gold,
+                            onClick = {
+                                movePinToFirst(app.packageName)
+                                contextApp = null
+                            }
+                        )
+                    }
                     AppContextActionRow(
                         icon = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                         label = if (isHidden) s.actionUnhide else s.actionHide,
@@ -597,6 +753,7 @@ private fun AppTileCard(
     app: InstalledTvApp,
     isPinned: Boolean,
     isHidden: Boolean,
+    isManagingPinned: Boolean,
     sideloadBadge: String,
     hiddenBadge: String,
     modifier: Modifier = Modifier,
@@ -613,6 +770,14 @@ private fun AppTileCard(
     }
 
     val shape = RoundedCornerShape(10.dp)
+    val borderColor = when {
+        hasFocus && isManagingPinned -> EstuaryColors.Gold
+        hasFocus -> EstuaryColors.AccentBright
+        isManagingPinned && isPinned -> EstuaryColors.Gold.copy(alpha = 0.85f)
+        isPinned -> EstuaryColors.Gold.copy(alpha = 0.45f)
+        else -> EstuaryColors.SoftWhiteBorder
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -645,7 +810,7 @@ private fun AppTileCard(
                 shadowElevation = if (hasFocus) 14.dp.toPx() else 3.dp.toPx()
                 alpha = if (isHidden && !hasFocus) 0.55f else 1f
             },
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
             modifier = Modifier
@@ -658,8 +823,8 @@ private fun AppTileCard(
                     )
                 )
                 .border(
-                    width = if (hasFocus) 2.5.dp else 1.dp,
-                    color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder,
+                    width = if (hasFocus) 2.5.dp else if (isManagingPinned && isPinned) 2.dp else 1.dp,
+                    color = borderColor,
                     shape = shape
                 )
                 .combinedClickable(
@@ -697,6 +862,27 @@ private fun AppTileCard(
                 }
             }
 
+            if (isManagingPinned) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            if (isPinned) EstuaryColors.Gold.copy(alpha = 0.92f)
+                            else Color.Black.copy(alpha = 0.68f)
+                        )
+                        .padding(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PushPin,
+                        contentDescription = null,
+                        tint = if (isPinned) Color(0xFF111827) else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+
             // Corner badges (pin / hidden / sideload)
             Row(
                 modifier = Modifier
@@ -705,7 +891,7 @@ private fun AppTileCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isPinned) {
+                if (isPinned && !isManagingPinned) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -715,7 +901,7 @@ private fun AppTileCard(
                         Icon(
                             imageVector = Icons.Default.PushPin,
                             contentDescription = null,
-                            tint = EstuaryColors.AccentBright,
+                            tint = EstuaryColors.Gold,
                             modifier = Modifier.size(13.dp)
                         )
                     }
