@@ -46,11 +46,22 @@ dependencies {
     implementation(libs.vosk)
 }
 
+val desktopJavaHomeWithJmods: String? =
+    providers.environmentVariable("JAVA_HOME").orNull
+        ?.takeIf { it.isNotBlank() && file("$it/jmods").isDirectory }
+
 compose.desktop {
     application {
         mainClass = "cz.embyplayer.desktop.MainKt"
 
+        // Gradle daemon uses JDK 25 (Temurin 25 omits jmods/ under JEP 493),
+        // which causes ProGuard to miss java.lang.* classes. Use JAVA_HOME when it has jmods/.
+        if (desktopJavaHomeWithJmods != null) {
+            javaHome = desktopJavaHomeWithJmods
+        }
+
         buildTypes.release.proguard {
+            version.set("7.10.0")
             isEnabled.set(true)
             optimize.set(true)
             obfuscate.set(false)
@@ -94,5 +105,11 @@ compose.desktop {
                 iconFile.set(project.file("icons/embyplayer.png"))
             }
         }
+    }
+}
+
+if (desktopJavaHomeWithJmods != null) {
+    tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask>().configureEach {
+        javaHome.set(desktopJavaHomeWithJmods)
     }
 }
