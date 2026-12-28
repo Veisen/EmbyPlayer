@@ -82,6 +82,8 @@ import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.system.InstalledTvApp
 import cz.embyplayer.system.TvAppsLauncher
 import cz.embyplayer.system.TvLauncherState
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 private enum class AppDrawerFilter {
     ALL,
@@ -651,8 +653,27 @@ fun AppsDrawerScreen(
         val isPinned = app.packageName in pinnedSet
         val isFirstPinned = playbackSettings.tvPinnedAppPackages.firstOrNull() == app.packageName
         val isHidden = app.packageName in hiddenSet
+        val firstActionFocus = remember(app.packageName) { FocusRequester() }
+        var ignoreHeldConfirm by remember(app.packageName) {
+            mutableStateOf(ContextMenuGuard.consumeOpenedByLongPress())
+        }
+        var lastHeldDownMark by remember(app.packageName) {
+            mutableStateOf(TimeSource.Monotonic.markNow())
+        }
+
+        LaunchedEffect(app.packageName) {
+            runCatching { firstActionFocus.requestFocus() }
+        }
+
+        DisposableEffect(app.packageName) {
+            onDispose { ContextMenuGuard.clear() }
+        }
+
         AlertDialog(
-            onDismissRequest = { contextApp = null },
+            onDismissRequest = {
+                ContextMenuGuard.clear()
+                contextApp = null
+            },
             containerColor = EstuaryColors.SurfaceElevated,
             titleContentColor = Color.White,
             textContentColor = EstuaryColors.TextSecondary,
@@ -665,7 +686,43 @@ fun AppsDrawerScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.onPreviewKeyEvent { ev ->
+                        val isConfirmKey = ev.key == Key.Enter ||
+                            ev.key == Key.NumPadEnter ||
+                            ev.key == Key.DirectionCenter
+                        if (!isConfirmKey) return@onPreviewKeyEvent false
+                        when (ev.type) {
+                            KeyEventType.KeyDown -> {
+                                if (isRepeatKeyEvent(ev)) {
+                                    lastHeldDownMark = TimeSource.Monotonic.markNow()
+                                    true
+                                } else if (ignoreHeldConfirm &&
+                                    ContextMenuGuard.isConfirmStillHeld &&
+                                    lastHeldDownMark.elapsedNow() <= 1500.milliseconds
+                                ) {
+                                    lastHeldDownMark = TimeSource.Monotonic.markNow()
+                                    true
+                                } else {
+                                    ignoreHeldConfirm = false
+                                    ContextMenuGuard.clear()
+                                    false
+                                }
+                            }
+                            KeyEventType.KeyUp -> {
+                                if (ignoreHeldConfirm) {
+                                    ignoreHeldConfirm = false
+                                    ContextMenuGuard.clear()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            else -> false
+                        }
+                    }
+                ) {
                     Text(
                         text = app.packageName,
                         style = MaterialTheme.typography.bodySmall,
@@ -677,7 +734,10 @@ fun AppsDrawerScreen(
                     AppContextActionRow(
                         icon = Icons.AutoMirrored.Filled.Launch,
                         label = s.actionLaunch,
+                        modifier = Modifier.focusRequester(firstActionFocus),
                         onClick = {
+                            if (ignoreHeldConfirm) return@AppContextActionRow
+                            ContextMenuGuard.clear()
                             contextApp = null
                             TvAppsLauncher.launchApp(app.packageName, app.activityName)
                         }
@@ -687,6 +747,8 @@ fun AppsDrawerScreen(
                         label = if (isPinned) s.actionUnpin else s.actionPin,
                         tint = if (isPinned) EstuaryColors.Gold else Color.White,
                         onClick = {
+                            if (ignoreHeldConfirm) return@AppContextActionRow
+                            ContextMenuGuard.clear()
                             togglePin(app.packageName)
                             contextApp = null
                         }
@@ -697,6 +759,8 @@ fun AppsDrawerScreen(
                             label = s.actionMoveFirst,
                             tint = EstuaryColors.Gold,
                             onClick = {
+                                if (ignoreHeldConfirm) return@AppContextActionRow
+                                ContextMenuGuard.clear()
                                 movePinToFirst(app.packageName)
                                 contextApp = null
                             }
@@ -706,6 +770,8 @@ fun AppsDrawerScreen(
                         icon = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                         label = if (isHidden) s.actionUnhide else s.actionHide,
                         onClick = {
+                            if (ignoreHeldConfirm) return@AppContextActionRow
+                            ContextMenuGuard.clear()
                             val updated = if (isHidden) {
                                 playbackSettings.tvHiddenAppPackages.filterNot { it == app.packageName }
                             } else {
@@ -719,6 +785,8 @@ fun AppsDrawerScreen(
                         icon = Icons.Default.Info,
                         label = s.actionAppInfo,
                         onClick = {
+                            if (ignoreHeldConfirm) return@AppContextActionRow
+                            ContextMenuGuard.clear()
                             contextApp = null
                             TvAppsLauncher.openAppDetails(app.packageName)
                         }
@@ -729,6 +797,8 @@ fun AppsDrawerScreen(
                             label = s.actionUninstall,
                             tint = Color(0xFFFF6B6B),
                             onClick = {
+                                if (ignoreHeldConfirm) return@AppContextActionRow
+                                ContextMenuGuard.clear()
                                 contextApp = null
                                 TvAppsLauncher.uninstallApp(app.packageName)
                             }
@@ -740,7 +810,10 @@ fun AppsDrawerScreen(
                 EstuaryActionButton(
                     text = common.close,
                     isPrimary = false,
-                    onClick = { contextApp = null }
+                    onClick = {
+                        ContextMenuGuard.clear()
+                        contextApp = null
+                    }
                 )
             }
         )
@@ -783,22 +856,9 @@ private fun AppTileCard(
             .fillMaxWidth()
             .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown) {
-                    when (ev.key) {
-                        Key.Menu, Key.Info -> {
-                            onLongClick()
-                            true
-                        }
-                        Key.DirectionLeft -> {
-                            if (onExitLeft != null) {
-                                onExitLeft()
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                        else -> false
-                    }
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && onExitLeft != null) {
+                    onExitLeft()
+                    true
                 } else {
                     false
                 }
@@ -827,9 +887,9 @@ private fun AppTileCard(
                     color = borderColor,
                     shape = shape
                 )
-                .combinedClickable(
+                .kodiItemInteraction(
                     onClick = onClick,
-                    onLongClick = onLongClick
+                    onContextMenu = onLongClick
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -955,13 +1015,14 @@ private fun AppTileCard(
 private fun AppContextActionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    modifier: Modifier = Modifier,
     tint: Color = Color.White,
     onClick: () -> Unit
 ) {
     var hasFocus by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
             .clip(shape)
