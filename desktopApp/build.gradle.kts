@@ -50,10 +50,17 @@ compose.desktop {
     application {
         mainClass = "cz.embyplayer.desktop.MainKt"
 
+        buildTypes.release.proguard {
+            isEnabled.set(true)
+            optimize.set(true)
+            obfuscate.set(false)
+            configurationFiles.from(project.file("proguard-rules.pro"))
+        }
+
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
             packageName = "EmbyPlayer"
-            packageVersion = "1.1.1"
+            packageVersion = "1.1.3"
             modules(
                 "java.instrument",
                 "java.management",

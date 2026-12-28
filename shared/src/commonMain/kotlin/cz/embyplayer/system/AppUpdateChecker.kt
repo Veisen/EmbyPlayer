@@ -43,7 +43,7 @@ data class AppUpdateInfo(
 private class HttpStatusException(val statusCode: Int) : RuntimeException("HTTP $statusCode")
 
 object AppUpdateChecker {
-    const val CURRENT_APP_VERSION: String = "1.1.1"
+    const val CURRENT_APP_VERSION: String = "1.1.3"
     const val LATEST_RELEASE_API_URL: String = "https://api.github.com/repos/Veisen/EmbyPlayer/releases/latest"
     const val RELEASES_PAGE_URL: String = "https://github.com/Veisen/EmbyPlayer/releases/latest"
 

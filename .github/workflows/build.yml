@@ -134,7 +134,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/embyplayer-release.jks"
 
   windows:
-    name: Windows MSI
+    name: Windows Release (MSI + EXE)
     needs: prepare-release
     if: ${{ !cancelled() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped') }}
     runs-on: windows-latest
@@ -153,38 +153,40 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Windows MSI installer
-        run: .\gradlew.bat :desktopApp:packageMsi --no-daemon --stacktrace
+      - name: Build Windows Release MSI and EXE installers
+        run: .\gradlew.bat :desktopApp:packageReleaseMsi :desktopApp:packageReleaseExe --no-daemon --stacktrace
 
-      - name: Generate Windows MSI SHA-256 checksum
+      - name: Generate Windows installer SHA-256 checksums
         shell: pwsh
         run: |
-          Get-ChildItem "desktopApp\build\compose\binaries\main\msi\*.msi" | ForEach-Object {
+          Get-ChildItem "desktopApp\build\compose\binaries\main-release\msi\*.msi", "desktopApp\build\compose\binaries\main-release\exe\*.exe" | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $($_.Name)" | Out-File -FilePath "$($_.FullName).sha256" -Encoding ascii -NoNewline
           }
 
-      - name: Upload Windows MSI to GitHub Release
+      - name: Upload Windows installers to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          $files = Get-ChildItem "desktopApp\build\compose\binaries\main\msi\*.msi*" | ForEach-Object { $_.FullName }
+          $files = Get-ChildItem "desktopApp\build\compose\binaries\main-release\msi\*.msi*", "desktopApp\build\compose\binaries\main-release\exe\*.exe*" | ForEach-Object { $_.FullName }
           gh release upload $env:TAG $files --clobber
 
-      - name: Upload Windows MSI artifact (manual run)
+      - name: Upload Windows installers artifact (manual run)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: EmbyPlayer-Windows-MSI
-          path: desktopApp/build/compose/binaries/main/msi/*.msi*
+          name: EmbyPlayer-Windows-Release
+          path: |
+            desktopApp/build/compose/binaries/main-release/msi/*.msi*
+            desktopApp/build/compose/binaries/main-release/exe/*.exe*
           if-no-files-found: error
           retention-days: 1
 
   linux:
-    name: Linux DEB + Desktop Tests
+    name: Linux Release DEB + Desktop Tests
     needs: prepare-release
     if: ${{ !cancelled() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped') }}
     runs-on: ubuntu-latest
@@ -208,14 +210,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run shared tests and build Linux DEB package
+      - name: Run shared tests and build Linux Release DEB package
         run: |
           chmod +x gradlew
-          ./gradlew :shared:desktopTest :desktopApp:packageDeb --no-daemon --stacktrace
+          ./gradlew :shared:desktopTest :desktopApp:packageReleaseDeb --no-daemon --stacktrace
 
       - name: Generate Linux DEB SHA-256 checksum
         run: |
-          for f in desktopApp/build/compose/binaries/main/deb/*.deb; do
+          for f in desktopApp/build/compose/binaries/main-release/deb/*.deb; do
             (cd "$(dirname "$f")" && sha256sum "$(basename "$f")" > "$(basename "$f").sha256")
           done
 
@@ -224,19 +226,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" desktopApp/build/compose/binaries/main/deb/*.deb* --clobber
+        run: gh release upload "$TAG" desktopApp/build/compose/binaries/main-release/deb/*.deb* --clobber
 
       - name: Upload Linux DEB artifact (manual run)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: EmbyPlayer-Linux-DEB
-          path: desktopApp/build/compose/binaries/main/deb/*.deb*
+          name: EmbyPlayer-Linux-Release-DEB
+          path: desktopApp/build/compose/binaries/main-release/deb/*.deb*
           if-no-files-found: error
           retention-days: 1
 
   macos:
-    name: macOS DMG
+    name: macOS Release DMG
     needs: prepare-release
     if: ${{ !cancelled() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped') }}
     runs-on: macos-15
@@ -255,11 +257,11 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build and ad-hoc sign macOS DMG package
+      - name: Build and ad-hoc sign macOS Release DMG package
         run: |
           chmod +x gradlew
-          ./gradlew :desktopApp:createDistributable --no-daemon --stacktrace
-          APP_PATH="desktopApp/build/compose/binaries/main/app/EmbyPlayer.app"
+          ./gradlew :desktopApp:createReleaseDistributable --no-daemon --stacktrace
+          APP_PATH="desktopApp/build/compose/binaries/main-release/app/EmbyPlayer.app"
           PLIST="$APP_PATH/Contents/Info.plist"
           if ! /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$PLIST" >/dev/null 2>&1; then
             /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string EmbyPlayer uses the microphone for voice search." "$PLIST"
@@ -270,26 +272,26 @@ jobs:
           codesign -d --entitlements - "$APP_PATH"
           STAGE_DIR="$RUNNER_TEMP/dmg-stage"
           rm -rf "$STAGE_DIR"
-          mkdir -p "$STAGE_DIR" "desktopApp/build/compose/binaries/main/dmg"
+          mkdir -p "$STAGE_DIR" "desktopApp/build/compose/binaries/main-release/dmg"
           cp -R "$APP_PATH" "$STAGE_DIR/"
           ln -s /Applications "$STAGE_DIR/Applications"
           DMG_VER="${GITHUB_REF_NAME#v}"
-          if ! [[ "$DMG_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then DMG_VER="1.1.1"; fi
+          if ! [[ "$DMG_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then DMG_VER="1.1.3"; fi
           hdiutil create -volname "EmbyPlayer" -srcfolder "$STAGE_DIR" -ov -format UDZO \
-            "desktopApp/build/compose/binaries/main/dmg/EmbyPlayer-${DMG_VER}.dmg"
+            "desktopApp/build/compose/binaries/main-release/dmg/EmbyPlayer-${DMG_VER}.dmg"
 
       - name: Upload macOS DMG to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" desktopApp/build/compose/binaries/main/dmg/*.dmg --clobber
+        run: gh release upload "$TAG" desktopApp/build/compose/binaries/main-release/dmg/*.dmg --clobber
 
       - name: Upload macOS DMG artifact (manual run)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: EmbyPlayer-macOS-DMG
-          path: desktopApp/build/compose/binaries/main/dmg/*.dmg
+          name: EmbyPlayer-macOS-Release-DMG
+          path: desktopApp/build/compose/binaries/main-release/dmg/*.dmg
           if-no-files-found: error
           retention-days: 1
