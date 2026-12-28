@@ -58,7 +58,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -121,6 +124,9 @@ fun AppsDrawerScreen(
     var showHidden by remember { mutableStateOf(false) }
     var isManagingPinned by remember { mutableStateOf(false) }
     var localContextApp by remember { mutableStateOf<InstalledTvApp?>(null) }
+    var lastFocusedAppKey by remember { mutableStateOf<String?>(null) }
+    val itemRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val coroutineScope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
 
     val pinnedSet = remember(playbackSettings.tvPinnedAppPackages) {
@@ -137,7 +143,25 @@ fun AppsDrawerScreen(
 
     DisposableEffect(Unit) {
         onRegisterRecoverFocus {
-            runCatching { firstTileFocusRequester.requestFocus() }.isSuccess
+            val lastFocusedReq = lastFocusedAppKey?.let { itemRequesters[it] }
+            if (lastFocusedReq != null && runCatching { lastFocusedReq.requestFocus() }.getOrDefault(false)) {
+                return@onRegisterRecoverFocus true
+            }
+            if (runCatching { firstTileFocusRequester.requestFocus() }.getOrDefault(false)) {
+                return@onRegisterRecoverFocus true
+            }
+            if (itemRequesters.values.any { req -> runCatching { req.requestFocus() }.getOrDefault(false) }) {
+                return@onRegisterRecoverFocus true
+            }
+            if (gridState.layoutInfo.totalItemsCount > 0) {
+                coroutineScope.launch {
+                    gridState.scrollToItem(0)
+                    withFrameNanos { }
+                    runCatching { firstTileFocusRequester.requestFocus() }
+                }
+                return@onRegisterRecoverFocus true
+            }
+            false
         }
         onDispose { onRegisterRecoverFocus(null) }
     }
@@ -435,6 +459,17 @@ fun AppsDrawerScreen(
                             items = pinnedApps,
                             key = { _, app -> "pinned-${app.packageName}" }
                         ) { idx, app ->
+                            val itemKey = "pinned-${app.packageName}"
+                            val fallbackRequester = remember(itemKey) { FocusRequester() }
+                            val tileRequester = if (idx == 0) firstTileFocusRequester else fallbackRequester
+                            DisposableEffect(itemKey, tileRequester) {
+                                itemRequesters[itemKey] = tileRequester
+                                onDispose {
+                                    if (itemRequesters[itemKey] === tileRequester) {
+                                        itemRequesters.remove(itemKey)
+                                    }
+                                }
+                            }
                             AppTileCard(
                                 app = app,
                                 isPinned = true,
@@ -442,7 +477,8 @@ fun AppsDrawerScreen(
                                 isManagingPinned = isManagingPinned,
                                 sideloadBadge = s.badgeSideload,
                                 hiddenBadge = s.badgeHidden,
-                                modifier = if (idx == 0) Modifier.focusRequester(firstTileFocusRequester) else Modifier,
+                                modifier = Modifier.focusRequester(tileRequester),
+                                onFocused = { lastFocusedAppKey = itemKey },
                                 onExitLeft = if (idx % colCount == 0) onExitLeftToSidebar else null,
                                 onClick = {
                                     if (isManagingPinned) togglePin(app.packageName)
@@ -477,6 +513,17 @@ fun AppsDrawerScreen(
                         key = { _, app -> "app-${app.packageName}" }
                     ) { idx, app ->
                         val isFirstOverall = pinnedApps.isEmpty() && idx == 0
+                        val itemKey = "app-${app.packageName}"
+                        val fallbackRequester = remember(itemKey) { FocusRequester() }
+                        val tileRequester = if (isFirstOverall) firstTileFocusRequester else fallbackRequester
+                        DisposableEffect(itemKey, tileRequester) {
+                            itemRequesters[itemKey] = tileRequester
+                            onDispose {
+                                if (itemRequesters[itemKey] === tileRequester) {
+                                    itemRequesters.remove(itemKey)
+                                }
+                            }
+                        }
                         val isPinned = app.packageName in pinnedSet
                         AppTileCard(
                             app = app,
@@ -485,7 +532,8 @@ fun AppsDrawerScreen(
                             isManagingPinned = isManagingPinned,
                             sideloadBadge = s.badgeSideload,
                             hiddenBadge = s.badgeHidden,
-                            modifier = if (isFirstOverall) Modifier.focusRequester(firstTileFocusRequester) else Modifier,
+                            modifier = Modifier.focusRequester(tileRequester),
+                            onFocused = { lastFocusedAppKey = itemKey },
                             onExitLeft = if (idx % colCount == 0) onExitLeftToSidebar else null,
                             onClick = {
                                 if (isManagingPinned) togglePin(app.packageName)
@@ -1096,6 +1144,7 @@ internal fun AppTileCard(
     sideloadBadge: String = LocalAppStrings.current.tvLauncher.badgeSideload,
     hiddenBadge: String = LocalAppStrings.current.tvLauncher.badgeHidden,
     modifier: Modifier = Modifier,
+    onFocused: (() -> Unit)? = null,
     onExitLeft: (() -> Unit)? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -1144,7 +1193,11 @@ internal fun AppTileCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .onFocusChanged {
+                val focusedNow = it.isFocused || it.hasFocus
+                hasFocus = focusedNow
+                if (focusedNow) onFocused?.invoke()
+            }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && onExitLeft != null) {
                     onExitLeft()

@@ -180,8 +180,8 @@ fun EmbyApp(
     var sidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
 
     fun focusActiveSidebar(): Boolean {
-        return runCatching { lastSidebarItemFocus.requestFocus() }.isSuccess ||
-            runCatching { homeNavFocusRequester.requestFocus() }.isSuccess
+        return runCatching { lastSidebarItemFocus.requestFocus() }.getOrDefault(false) ||
+            runCatching { homeNavFocusRequester.requestFocus() }.getOrDefault(false)
     }
 
     fun recoverCurrentFocus(): Boolean {
@@ -1520,17 +1520,25 @@ fun EmbyApp(
                                     if (uiState.currentRoute is AppRoute.Home && sidebarPreviewTarget != pendingSidebarPreviewTarget) {
                                         sidebarPreviewTarget = pendingSidebarPreviewTarget
                                     }
-                                    val preferFirstTile =
-                                        pendingSidebarPreviewTarget == SidebarPreviewTarget.Apps ||
-                                            pendingSidebarPreviewTarget == SidebarPreviewTarget.Favorites ||
-                                            uiState.currentRoute is AppRoute.Apps
-                                    val focusedFirst = preferFirstTile && (
-                                        runCatching { firstTileFocusRequester.requestFocus() }.isSuccess ||
-                                            screenRecoverFocus?.invoke() == true
-                                        )
-                                    if (!focusedFirst && !focusManager.moveFocus(FocusDirection.Right)) {
+                                    val isAppsActive =
+                                        uiState.currentRoute is AppRoute.Apps ||
+                                            (uiState.currentRoute is AppRoute.Home &&
+                                                pendingSidebarPreviewTarget == SidebarPreviewTarget.Apps)
+                                    val isFavoritesActive =
+                                        uiState.currentRoute is AppRoute.Home &&
+                                            pendingSidebarPreviewTarget == SidebarPreviewTarget.Favorites
+                                    val focusedTarget = when {
+                                        isAppsActive ->
+                                            screenRecoverFocus?.invoke() == true ||
+                                                runCatching { firstTileFocusRequester.requestFocus() }.getOrDefault(false)
+                                        isFavoritesActive ->
+                                            runCatching { firstTileFocusRequester.requestFocus() }.getOrDefault(false) ||
+                                                screenRecoverFocus?.invoke() == true
+                                        else -> false
+                                    }
+                                    if (!focusedTarget && !focusManager.moveFocus(FocusDirection.Right)) {
                                         if (screenRecoverFocus?.invoke() != true &&
-                                            runCatching { firstTileFocusRequester.requestFocus() }.isFailure
+                                            !runCatching { firstTileFocusRequester.requestFocus() }.getOrDefault(false)
                                         ) {
                                             focusManager.moveFocus(FocusDirection.Next)
                                         }
