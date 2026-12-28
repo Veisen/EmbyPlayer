@@ -1061,7 +1061,8 @@ fun EmbyApp(
                                         val topBarLauncherState by cz.embyplayer.system.TvAppsLauncher.state.collectAsState()
                                         TvLauncherTopBarActions(
                                             launcherState = topBarLauncherState,
-                                            compact = false
+                                            compact = false,
+                                            onExitLeft = { focusActiveSidebar() }
                                         )
                                     }
                                     val tempHigh = (systemState.health.cpuTempCelsius ?: 0f) >= 80f
@@ -1261,6 +1262,7 @@ fun EmbyApp(
                                                 playbackSettings = uiState.playbackSettings,
                                                 isCompactWidth = isCompactWidth,
                                                 showHeaderRow = isCompactWidth,
+                                                firstTileFocusRequester = firstTileFocusRequester,
                                                 onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
                                                 onOpenAppContextMenu = { activeAppContextMenu = it },
                                                 onExitLeftToSidebar = { focusActiveSidebar() },
@@ -1416,6 +1418,7 @@ fun EmbyApp(
                                             playbackSettings = uiState.playbackSettings,
                                             isCompactWidth = isCompactWidth,
                                             showHeaderRow = isCompactWidth,
+                                            firstTileFocusRequester = firstTileFocusRequester,
                                             onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
                                             onOpenAppContextMenu = { activeAppContextMenu = it },
                                             onExitLeftToSidebar = { focusActiveSidebar() },
@@ -1517,7 +1520,15 @@ fun EmbyApp(
                                     if (uiState.currentRoute is AppRoute.Home && sidebarPreviewTarget != pendingSidebarPreviewTarget) {
                                         sidebarPreviewTarget = pendingSidebarPreviewTarget
                                     }
-                                    if (!focusManager.moveFocus(FocusDirection.Right)) {
+                                    val preferFirstTile =
+                                        pendingSidebarPreviewTarget == SidebarPreviewTarget.Apps ||
+                                            pendingSidebarPreviewTarget == SidebarPreviewTarget.Favorites ||
+                                            uiState.currentRoute is AppRoute.Apps
+                                    val focusedFirst = preferFirstTile && (
+                                        runCatching { firstTileFocusRequester.requestFocus() }.isSuccess ||
+                                            screenRecoverFocus?.invoke() == true
+                                        )
+                                    if (!focusedFirst && !focusManager.moveFocus(FocusDirection.Right)) {
                                         if (screenRecoverFocus?.invoke() != true &&
                                             runCatching { firstTileFocusRequester.requestFocus() }.isFailure
                                         ) {

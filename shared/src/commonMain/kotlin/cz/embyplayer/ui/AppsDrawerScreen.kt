@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -107,6 +108,7 @@ fun AppsDrawerScreen(
     playbackSettings: PlaybackSettings,
     isCompactWidth: Boolean,
     showHeaderRow: Boolean = true,
+    firstTileFocusRequester: FocusRequester = remember { FocusRequester() },
     onUpdatePlaybackSettings: (PlaybackSettings) -> Unit,
     onOpenAppContextMenu: ((InstalledTvApp) -> Unit)? = null,
     onExitLeftToSidebar: () -> Unit = {},
@@ -119,7 +121,6 @@ fun AppsDrawerScreen(
     var showHidden by remember { mutableStateOf(false) }
     var isManagingPinned by remember { mutableStateOf(false) }
     var localContextApp by remember { mutableStateOf<InstalledTvApp?>(null) }
-    val firstTileFocusRequester = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
 
     val pinnedSet = remember(playbackSettings.tvPinnedAppPackages) {
@@ -257,7 +258,8 @@ fun AppsDrawerScreen(
                     AppsFilterPill(
                         selected = filter == AppDrawerFilter.ALL,
                         onClick = { filter = AppDrawerFilter.ALL },
-                        label = s.filterAll
+                        label = s.filterAll,
+                        onExitLeft = onExitLeftToSidebar
                     )
                     AppsFilterPill(
                         selected = filter == AppDrawerFilter.PINNED,
@@ -317,7 +319,8 @@ fun AppsDrawerScreen(
                     selected = filter == AppDrawerFilter.ALL,
                     onClick = { filter = AppDrawerFilter.ALL },
                     label = s.filterAll,
-                    compact = true
+                    compact = true,
+                    onExitLeft = onExitLeftToSidebar
                 )
                 AppsFilterPill(
                     selected = filter == AppDrawerFilter.PINNED,
@@ -396,100 +399,104 @@ fun AppsDrawerScreen(
             }
         } else {
             val minCellWidth = if (isCompactWidth) 136.dp else 188.dp
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Adaptive(minSize = minCellWidth),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 10.dp else 14.dp),
-                verticalArrangement = Arrangement.spacedBy(if (isCompactWidth) 12.dp else 16.dp)
-            ) {
-                if (pinnedApps.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "header-pinned") {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PushPin,
-                                contentDescription = null,
-                                tint = EstuaryColors.Gold,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = s.pinnedSection,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = EstuaryColors.Gold
+            val hSpacing = if (isCompactWidth) 10.dp else 14.dp
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val colCount = ((maxWidth + hSpacing) / (minCellWidth + hSpacing)).toInt().coerceAtLeast(1)
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(minSize = minCellWidth),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(hSpacing),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactWidth) 12.dp else 16.dp)
+                ) {
+                    if (pinnedApps.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "header-pinned") {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PushPin,
+                                    contentDescription = null,
+                                    tint = EstuaryColors.Gold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = s.pinnedSection,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = EstuaryColors.Gold
+                                )
+                            }
+                        }
+                        itemsIndexed(
+                            items = pinnedApps,
+                            key = { _, app -> "pinned-${app.packageName}" }
+                        ) { idx, app ->
+                            AppTileCard(
+                                app = app,
+                                isPinned = true,
+                                isHidden = app.packageName in hiddenSet,
+                                isManagingPinned = isManagingPinned,
+                                sideloadBadge = s.badgeSideload,
+                                hiddenBadge = s.badgeHidden,
+                                modifier = if (idx == 0) Modifier.focusRequester(firstTileFocusRequester) else Modifier,
+                                onExitLeft = if (idx % colCount == 0) onExitLeftToSidebar else null,
+                                onClick = {
+                                    if (isManagingPinned) togglePin(app.packageName)
+                                    else TvAppsLauncher.launchApp(app.packageName, app.activityName)
+                                },
+                                onLongClick = {
+                                    if (onOpenAppContextMenu != null) onOpenAppContextMenu(app)
+                                    else localContextApp = app
+                                }
                             )
                         }
+                        if (remainingApps.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "divider-all") {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    HorizontalDivider(
+                                        color = EstuaryColors.BorderSubtle,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                    Text(
+                                        text = s.allAppsSection,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = EstuaryColors.TextPrimary
+                                    )
+                                }
+                            }
+                        }
                     }
+
                     itemsIndexed(
-                        items = pinnedApps,
-                        key = { _, app -> "pinned-${app.packageName}" }
+                        items = remainingApps,
+                        key = { _, app -> "app-${app.packageName}" }
                     ) { idx, app ->
+                        val isFirstOverall = pinnedApps.isEmpty() && idx == 0
+                        val isPinned = app.packageName in pinnedSet
                         AppTileCard(
                             app = app,
-                            isPinned = true,
+                            isPinned = isPinned,
                             isHidden = app.packageName in hiddenSet,
                             isManagingPinned = isManagingPinned,
                             sideloadBadge = s.badgeSideload,
                             hiddenBadge = s.badgeHidden,
-                            modifier = if (idx == 0) Modifier.focusRequester(firstTileFocusRequester) else Modifier,
-                            onExitLeft = if (idx == 0) onExitLeftToSidebar else null,
+                            modifier = if (isFirstOverall) Modifier.focusRequester(firstTileFocusRequester) else Modifier,
+                            onExitLeft = if (idx % colCount == 0) onExitLeftToSidebar else null,
                             onClick = {
                                 if (isManagingPinned) togglePin(app.packageName)
                                 else TvAppsLauncher.launchApp(app.packageName, app.activityName)
                             },
                             onLongClick = {
-                            if (onOpenAppContextMenu != null) onOpenAppContextMenu(app)
-                            else localContextApp = app
-                        }
+                                if (onOpenAppContextMenu != null) onOpenAppContextMenu(app)
+                                else localContextApp = app
+                            }
                         )
                     }
-                    if (remainingApps.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "divider-all") {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                HorizontalDivider(
-                                    color = EstuaryColors.BorderSubtle,
-                                    modifier = Modifier.padding(top = 4.dp)
-                                )
-                                Text(
-                                    text = s.allAppsSection,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = EstuaryColors.TextPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                itemsIndexed(
-                    items = remainingApps,
-                    key = { _, app -> "app-${app.packageName}" }
-                ) { idx, app ->
-                    val isFirstOverall = pinnedApps.isEmpty() && idx == 0
-                    val isPinned = app.packageName in pinnedSet
-                    AppTileCard(
-                        app = app,
-                        isPinned = isPinned,
-                        isHidden = app.packageName in hiddenSet,
-                        isManagingPinned = isManagingPinned,
-                        sideloadBadge = s.badgeSideload,
-                        hiddenBadge = s.badgeHidden,
-                        modifier = if (isFirstOverall) Modifier.focusRequester(firstTileFocusRequester) else Modifier,
-                        onExitLeft = if (isFirstOverall) onExitLeftToSidebar else null,
-                        onClick = {
-                            if (isManagingPinned) togglePin(app.packageName)
-                            else TvAppsLauncher.launchApp(app.packageName, app.activityName)
-                        },
-                        onLongClick = {
-                            if (onOpenAppContextMenu != null) onOpenAppContextMenu(app)
-                            else localContextApp = app
-                        }
-                    )
                 }
             }
         }
@@ -512,7 +519,8 @@ private fun AppsFilterPill(
     onClick: () -> Unit,
     label: String,
     compact: Boolean = false,
-    accentOverride: Color? = null
+    accentOverride: Color? = null,
+    onExitLeft: (() -> Unit)? = null
 ) {
     var hasFocus by remember { mutableStateOf(false) }
     val shape = EstuaryShapes.Chip
@@ -549,6 +557,14 @@ private fun AppsFilterPill(
     Box(
         modifier = Modifier
             .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && onExitLeft != null) {
+                    onExitLeft()
+                    true
+                } else {
+                    false
+                }
+            }
             .graphicsLayer {
                 val s = if (hasFocus) 1.05f else 1f
                 scaleX = s
@@ -581,7 +597,8 @@ private fun AppsFilterPill(
 @Composable
 internal fun TvLauncherTopBarActions(
     launcherState: TvLauncherState,
-    compact: Boolean = false
+    compact: Boolean = false,
+    onExitLeft: (() -> Unit)? = null
 ) {
     val s = LocalAppStrings.current.tvLauncher
     val common = LocalAppStrings.current.common
@@ -594,6 +611,7 @@ internal fun TvLauncherTopBarActions(
             icon = Icons.Default.Refresh,
             label = if (compact) "" else common.refresh,
             contentDescription = common.refresh,
+            onExitLeft = onExitLeft,
             onClick = {
                 TvAppsLauncher.refreshStatus()
                 TvAppsLauncher.refreshApps()
@@ -636,6 +654,7 @@ private fun TopBarCompactPill(
     label: String,
     isPrimary: Boolean = false,
     contentDescription: String? = null,
+    onExitLeft: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var hasFocus by remember { mutableStateOf(false) }
@@ -654,6 +673,14 @@ private fun TopBarCompactPill(
     Row(
         modifier = Modifier
             .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && onExitLeft != null) {
+                    onExitLeft()
+                    true
+                } else {
+                    false
+                }
+            }
             .graphicsLayer {
                 val scale = if (hasFocus) 1.05f else 1f
                 scaleX = scale
