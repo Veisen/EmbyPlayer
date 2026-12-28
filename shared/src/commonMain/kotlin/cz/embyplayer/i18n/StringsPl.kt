@@ -572,6 +572,7 @@ val PlAppStrings = AppStrings(
         saverStartAfter = { min -> "Uruchom po bezczynności: $min min" },
         saverThemeLabel = "Motyw wygaszacza",
         saverSlideInterval = { sec -> "Interwał zmiany obrazów: $sec s" },
+        saverDimLevel = { pct -> if (pct <= 0) "Przyciemnienie obrazów: wył." else "Przyciemnienie obrazów: $pct%" },
         saverShowClockTitle = "Pokaż zegar",
         saverShowClockSubtitle = "Delikatnie się przesuwa, chroniąc ekran OLED",
         saverShowDateTitle = "Pokaż datę pod zegarem",

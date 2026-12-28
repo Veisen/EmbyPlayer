@@ -572,6 +572,7 @@ val RuAppStrings = AppStrings(
         saverStartAfter = { min -> "Запуск через: $min мин" },
         saverThemeLabel = "Тема заставки",
         saverSlideInterval = { sec -> "Интервал смены изображений: $sec с" },
+        saverDimLevel = { pct -> if (pct <= 0) "Затемнение изображений: выкл." else "Затемнение изображений: $pct%" },
         saverShowClockTitle = "Показывать часы",
         saverShowClockSubtitle = "Плавно смещаются для защиты OLED от выгорания",
         saverShowDateTitle = "Показывать дату под часами",

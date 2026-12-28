@@ -572,6 +572,7 @@ val FrAppStrings = AppStrings(
         saverStartAfter = { min -> "Démarrer après : $min min" },
         saverThemeLabel = "Thème de veille",
         saverSlideInterval = { sec -> "Intervalle d'images : $sec s" },
+        saverDimLevel = { pct -> if (pct <= 0) "Assombrissement des images : désactivé" else "Assombrissement des images : $pct %" },
         saverShowClockTitle = "Afficher l'horloge",
         saverShowClockSubtitle = "Se déplace doucement pour protéger l'OLED",
         saverShowDateTitle = "Afficher la date sous l'horloge",

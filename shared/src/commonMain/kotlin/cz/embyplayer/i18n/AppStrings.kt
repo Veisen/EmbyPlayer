@@ -585,6 +585,7 @@ data class SettingsStrings(
     val saverStartAfter: (min: Int) -> String,
     val saverThemeLabel: String,
     val saverSlideInterval: (sec: Int) -> String,
+    val saverDimLevel: (percent: Int) -> String,
     val saverShowClockTitle: String,
     val saverShowClockSubtitle: String,
     val saverShowDateTitle: String,

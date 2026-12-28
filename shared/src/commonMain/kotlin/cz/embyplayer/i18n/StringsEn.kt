@@ -572,6 +572,7 @@ val EnAppStrings = AppStrings(
         saverStartAfter = { min -> "Start after idle: $min min" },
         saverThemeLabel = "Screensaver theme",
         saverSlideInterval = { sec -> "Image slide interval: $sec s" },
+        saverDimLevel = { pct -> if (pct <= 0) "Image dimming: off" else "Image dimming: $pct%" },
         saverShowClockTitle = "Show clock",
         saverShowClockSubtitle = "Gently drifts across the screen to prevent OLED burn-in",
         saverShowDateTitle = "Show date under clock",

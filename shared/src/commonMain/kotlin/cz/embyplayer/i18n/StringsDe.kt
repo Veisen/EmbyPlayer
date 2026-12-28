@@ -572,6 +572,7 @@ val DeAppStrings = AppStrings(
         saverStartAfter = { min -> "Start nach Inaktivität: $min Min." },
         saverThemeLabel = "Schoner-Design",
         saverSlideInterval = { sec -> "Bildwechsel-Intervall: $sec s" },
+        saverDimLevel = { pct -> if (pct <= 0) "Bildabdunkelung: aus" else "Bildabdunkelung: $pct %" },
         saverShowClockTitle = "Uhr anzeigen",
         saverShowClockSubtitle = "Bewegt sich leicht zum Schutz vor OLED-Einbrennen",
         saverShowDateTitle = "Datum unter der Uhr anzeigen",

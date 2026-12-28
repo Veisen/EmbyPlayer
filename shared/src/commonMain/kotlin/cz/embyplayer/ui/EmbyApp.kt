@@ -2082,6 +2082,7 @@ fun EmbyApp(
                     clockText = clockText,
                     dateText = dateText,
                     slideSeconds = uiState.playbackSettings.screensaverSlideSeconds,
+                    dimPercent = uiState.playbackSettings.screensaverDimPercent,
                     session = session,
                     apiClient = viewModel.apiClient,
                     candidateItems = screensaverCandidates,

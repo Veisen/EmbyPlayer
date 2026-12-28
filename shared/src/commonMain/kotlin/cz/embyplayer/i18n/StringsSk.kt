@@ -572,6 +572,7 @@ val SkAppStrings = AppStrings(
         saverStartAfter = { min -> "Spustiť po nečinnosti: $min min" },
         saverThemeLabel = "Téma šetriča",
         saverSlideInterval = { sec -> "Interval striedania obrázkov: $sec s" },
+        saverDimLevel = { pct -> if (pct <= 0) "Stmavenie obrázkov: vypnuté" else "Stmavenie obrázkov: $pct %" },
         saverShowClockTitle = "Zobraziť hodiny",
         saverShowClockSubtitle = "Jemne sa posúvajú po obrazovke proti vypáleniu OLED",
         saverShowDateTitle = "Zobraziť dátum pod hodinami",

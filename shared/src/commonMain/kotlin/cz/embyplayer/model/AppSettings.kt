@@ -148,6 +148,7 @@ data class PlaybackSettings(
     val screensaverTimeoutMinutes: Int = 5,
     val screensaverTheme: String = ScreensaverTheme.FANART_FADE.id,
     val screensaverSlideSeconds: Int = 12,
+    val screensaverDimPercent: Int = 0,
     val screensaverShowClock: Boolean = true,
     val screensaverShowDate: Boolean = true,
     val screensaverClockScale: Float = 1.0f,

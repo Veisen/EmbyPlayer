@@ -572,6 +572,7 @@ val CsAppStrings = AppStrings(
         saverStartAfter = { min -> "Spustit po nečinnosti: $min min" },
         saverThemeLabel = "Motiv spořiče",
         saverSlideInterval = { sec -> "Interval změny obrázku: $sec s" },
+        saverDimLevel = { pct -> if (pct <= 0) "Ztmavení obrázků: vypnuto" else "Ztmavení obrázků: $pct %" },
         saverShowClockTitle = "Zobrazovat čas (hodiny)",
         saverShowClockSubtitle = "Hodiny se jemně posouvají po obrazovce proti vypálení OLED",
         saverShowDateTitle = "Zobrazovat datum pod hodinami",

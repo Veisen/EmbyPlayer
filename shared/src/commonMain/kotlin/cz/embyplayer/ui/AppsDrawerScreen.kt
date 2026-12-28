@@ -861,13 +861,37 @@ internal fun AppTileCard(
         value = if (bannerBytes == null) TvAppsLauncher.loadIconBytes(app) else null
     }
 
-    val shape = RoundedCornerShape(10.dp)
-    val borderColor = when {
-        hasFocus && isManagingPinned -> EstuaryColors.Gold
-        hasFocus -> EstuaryColors.AccentBright
-        isManagingPinned && isPinned -> EstuaryColors.Gold.copy(alpha = 0.85f)
-        isPinned -> EstuaryColors.Gold.copy(alpha = 0.45f)
-        else -> EstuaryColors.SoftWhiteBorder
+    val cardShape = EstuaryShapes.Card
+    val footerBrush = when {
+        hasFocus && isManagingPinned -> Brush.horizontalGradient(
+            listOf(Color(0xFF8A6508), EstuaryColors.Gold.copy(alpha = 0.85f))
+        )
+        hasFocus -> Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color(0xE0071C30), Color(0xEE041322))
+        )
+    }
+    val borderBrush = when {
+        hasFocus && isManagingPinned -> Brush.verticalGradient(
+            listOf(EstuaryColors.Gold, Color(0xFFE5A93B))
+        )
+        hasFocus -> Brush.verticalGradient(
+            listOf(Color(0xCC6CE4FF), EstuaryColors.AccentBright)
+        )
+        isManagingPinned && isPinned -> Brush.verticalGradient(
+            listOf(EstuaryColors.Gold.copy(alpha = 0.9f), EstuaryColors.Gold.copy(alpha = 0.55f))
+        )
+        else -> Brush.verticalGradient(
+            listOf(EstuaryColors.SurfaceTopHighlight, Color(0x14FFFFFF))
+        )
+    }
+    val borderWidth = if (hasFocus || (isManagingPinned && isPinned)) 2.dp else 1.dp
+    val subtitleText = when {
+        isHidden -> hiddenBadge
+        !app.isTvApp -> sideloadBadge
+        else -> LocalAppStrings.current.tvLauncher.title
     }
 
     Column(
@@ -883,33 +907,26 @@ internal fun AppTileCard(
                 }
             }
             .graphicsLayer {
-                val s = if (hasFocus) 1.06f else 1f
-                scaleX = s
-                scaleY = s
-                shadowElevation = if (hasFocus) 14.dp.toPx() else 3.dp.toPx()
+                val scale = if (hasFocus) 1.035f else 1f
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = if (hasFocus) 14.dp.toPx() else 4.dp.toPx()
+                shape = cardShape
+                clip = true
                 alpha = if (isHidden && !hasFocus) 0.55f else 1f
-            },
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            }
+            .background(EstuaryColors.CardBackgroundBottom, cardShape)
+            .border(borderWidth, borderBrush, cardShape)
+            .kodiItemInteraction(
+                onClick = onClick,
+                onContextMenu = onLongClick
+            )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF142A40), Color(0xFF0A1A2B))
-                    )
-                )
-                .border(
-                    width = if (hasFocus) 2.5.dp else if (isManagingPinned && isPinned) 2.dp else 1.dp,
-                    color = borderColor,
-                    shape = shape
-                )
-                .kodiItemInteraction(
-                    onClick = onClick,
-                    onContextMenu = onLongClick
-                ),
+                .background(EstuaryColors.SurfaceElevated),
             contentAlignment = Alignment.Center
         ) {
             when {
@@ -1017,15 +1034,31 @@ internal fun AppTileCard(
             }
         }
 
-        Text(
-            text = app.label,
-            color = if (hasFocus) Color.White else EstuaryColors.TextSecondary,
-            fontSize = 13.sp,
-            fontWeight = if (hasFocus) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(footerBrush)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = app.label,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitleText,
+                color = if (hasFocus) Color.White else EstuaryColors.TextSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 

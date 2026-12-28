@@ -867,6 +867,58 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = st.saverDimLevel(playbackSettings.screensaverDimPercent),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = EstuaryColors.TextPrimary
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    EstuaryActionButton(
+                                        text = "-10 %",
+                                        isPrimary = false,
+                                        onClick = {
+                                            val next = (playbackSettings.screensaverDimPercent - 10).coerceAtLeast(0)
+                                            onUpdatePlaybackSettings(playbackSettings.copy(screensaverDimPercent = next))
+                                        }
+                                    )
+                                    EstuaryActionButton(
+                                        text = "+10 %",
+                                        isPrimary = false,
+                                        onClick = {
+                                            val next = (playbackSettings.screensaverDimPercent + 10).coerceAtMost(90)
+                                            onUpdatePlaybackSettings(playbackSettings.copy(screensaverDimPercent = next))
+                                        }
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    0 to "0 %",
+                                    20 to "20 %",
+                                    40 to "40 %",
+                                    60 to "60 %",
+                                    80 to "80 %"
+                                ).forEach { (pct, label) ->
+                                    EstuaryFilterChip(
+                                        selected = playbackSettings.screensaverDimPercent == pct,
+                                        onClick = {
+                                            onUpdatePlaybackSettings(playbackSettings.copy(screensaverDimPercent = pct))
+                                        },
+                                        label = label
+                                    )
+                                }
+                            }
                         }
 
                         HorizontalDivider(color = EstuaryColors.BorderSubtle)

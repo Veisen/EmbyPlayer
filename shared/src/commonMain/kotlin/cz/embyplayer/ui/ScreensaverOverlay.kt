@@ -67,6 +67,7 @@ fun ScreensaverOverlay(
     clockText: String,
     dateText: String = "",
     slideSeconds: Int,
+    dimPercent: Int = 0,
     session: ServerSession,
     apiClient: EmbyApiClient,
     candidateItems: List<EmbyItem>,
@@ -180,6 +181,16 @@ fun ScreensaverOverlay(
                     )
             )
 
+            // Volitelné uživatelské ztmavení obrázku (zachová čitelné hodiny nad ním)
+            val extraDimAlpha = dimPercent.coerceIn(0, 90) / 100f
+            if (extraDimAlpha > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = extraDimAlpha))
+                )
+            }
+
             // Informace o aktuálně zobrazeném titulu (drifting spolu s hodinami)
             val currentItem = currentPair.first
             val titleText = if (currentItem.type.equals("Episode", ignoreCase = true) && !currentItem.seriesName.isNullOrBlank()) {
@@ -189,6 +200,7 @@ fun ScreensaverOverlay(
             }
             val yearText = currentItem.productionYear?.takeIf { it > 0 }?.toString().orEmpty()
             val clockAlign = CLOCK_ALIGNMENTS[alignmentIndex % 4]
+            val clockTextAlpha = (0.90f - extraDimAlpha * 0.35f).coerceAtLeast(0.45f)
 
             if (showClock || titleText.isNotBlank()) {
                 Box(
@@ -210,14 +222,14 @@ fun ScreensaverOverlay(
                             if (showClock && clockText.isNotBlank()) {
                                 Text(
                                     text = clockText,
-                                    color = Color.White.copy(alpha = 0.90f),
+                                    color = Color.White.copy(alpha = clockTextAlpha),
                                     fontSize = (46f * safeClockScale).sp,
                                     fontWeight = FontWeight.Light
                                 )
                                 if (showDate && dateText.isNotBlank()) {
                                     Text(
                                         text = dateText,
-                                        color = Color.White.copy(alpha = 0.72f),
+                                        color = Color.White.copy(alpha = (clockTextAlpha * 0.80f).coerceAtLeast(0.36f)),
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -227,7 +239,7 @@ fun ScreensaverOverlay(
                             if (t.isNotBlank()) {
                                 Text(
                                     text = if (y.isNotBlank()) "$t ($y)" else t,
-                                    color = Color.White.copy(alpha = 0.80f),
+                                    color = Color.White.copy(alpha = (clockTextAlpha * 0.88f).coerceAtLeast(0.40f)),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,

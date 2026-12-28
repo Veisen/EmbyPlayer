@@ -572,6 +572,7 @@ val EsAppStrings = AppStrings(
         saverStartAfter = { min -> "Iniciar tras: $min min" },
         saverThemeLabel = "Tema del salvapantallas",
         saverSlideInterval = { sec -> "Intervalo de imágenes: $sec s" },
+        saverDimLevel = { pct -> if (pct <= 0) "Atenuación de imagen: desactivada" else "Atenuación de imagen: $pct%" },
         saverShowClockTitle = "Mostrar reloj",
         saverShowClockSubtitle = "Se mueve suavemente para evitar quemado OLED",
         saverShowDateTitle = "Mostrar fecha bajo el reloj",
