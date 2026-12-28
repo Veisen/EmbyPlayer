@@ -382,6 +382,7 @@ val EsAppStrings = AppStrings(
         checkingButton = "Buscando…",
         installButtonWindows = "Descargar e instalar (.msi)",
         installButtonLinuxDeb = "Descargar e instalar (.deb)",
+        installButtonMacos = "Descargar e instalar (.dmg)",
         installButtonLinuxKiosk = "Descargar y actualizar kiosco",
         installingButton = "Instalando…",
         copyLinkButton = "Copiar enlace",

@@ -382,6 +382,7 @@ val DeAppStrings = AppStrings(
         checkingButton = "Suche…",
         installButtonWindows = "Herunterladen & installieren (.msi)",
         installButtonLinuxDeb = "Herunterladen & installieren (.deb)",
+        installButtonMacos = "Herunterladen & installieren (.dmg)",
         installButtonLinuxKiosk = "Herunterladen & Kiosk aktualisieren",
         installingButton = "Installiere…",
         copyLinkButton = "Download-Link kopieren",

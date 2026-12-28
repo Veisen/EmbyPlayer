@@ -382,6 +382,7 @@ val SkAppStrings = AppStrings(
         checkingButton = "Kontrolujem…",
         installButtonWindows = "Stiahnuť a nainštalovať (.msi)",
         installButtonLinuxDeb = "Stiahnuť a nainštalovať (.deb)",
+        installButtonMacos = "Stiahnuť a nainštalovať (.dmg)",
         installButtonLinuxKiosk = "Stiahnuť a aktualizovať kiosk",
         installingButton = "Inštalujem…",
         copyLinkButton = "Kopírovať odkaz",

@@ -382,6 +382,7 @@ val EnAppStrings = AppStrings(
         checkingButton = "Checking…",
         installButtonWindows = "Download & install (.msi)",
         installButtonLinuxDeb = "Download & install (.deb)",
+        installButtonMacos = "Download & install (.dmg)",
         installButtonLinuxKiosk = "Download & update kiosk",
         installingButton = "Installing…",
         copyLinkButton = "Copy download link",

@@ -382,6 +382,7 @@ val CsAppStrings = AppStrings(
         checkingButton = "Kontroluji…",
         installButtonWindows = "Stáhnout a nainstalovat (.msi)",
         installButtonLinuxDeb = "Stáhnout a nainstalovat (.deb)",
+        installButtonMacos = "Stáhnout a nainstalovat (.dmg)",
         installButtonLinuxKiosk = "Stáhnout a aktualizovat kiosk",
         installingButton = "Instaluji…",
         copyLinkButton = "Kopírovat odkaz na stažení",

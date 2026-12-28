@@ -382,6 +382,7 @@ val UkAppStrings = AppStrings(
         checkingButton = "Перевірка…",
         installButtonWindows = "Завантажити та встановити (.msi)",
         installButtonLinuxDeb = "Завантажити та встановити (.deb)",
+        installButtonMacos = "Завантажити та встановити (.dmg)",
         installButtonLinuxKiosk = "Завантажити й оновити кіоск",
         installingButton = "Встановлення…",
         copyLinkButton = "Копіювати посилання",

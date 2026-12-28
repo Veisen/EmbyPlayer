@@ -51,7 +51,7 @@ compose.desktop {
         mainClass = "cz.embyplayer.desktop.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "EmbyPlayer"
             packageVersion = "1.1.3"
             modules(

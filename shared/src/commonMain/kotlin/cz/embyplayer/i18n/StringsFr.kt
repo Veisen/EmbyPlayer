@@ -382,6 +382,7 @@ val FrAppStrings = AppStrings(
         checkingButton = "Vérification…",
         installButtonWindows = "Télécharger et installer (.msi)",
         installButtonLinuxDeb = "Télécharger et installer (.deb)",
+        installButtonMacos = "Télécharger et installer (.dmg)",
         installButtonLinuxKiosk = "Télécharger et mettre à jour le kiosque",
         installingButton = "Installation…",
         copyLinkButton = "Copier le lien",

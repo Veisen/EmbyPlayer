@@ -392,6 +392,7 @@ data class UpdateStrings(
     val checkingButton: String,
     val installButtonWindows: String,
     val installButtonLinuxDeb: String,
+    val installButtonMacos: String,
     val installButtonLinuxKiosk: String,
     val installingButton: String,
     val copyLinkButton: String,

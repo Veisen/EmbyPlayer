@@ -382,6 +382,7 @@ val PlAppStrings = AppStrings(
         checkingButton = "Sprawdzanie…",
         installButtonWindows = "Pobierz i zainstaluj (.msi)",
         installButtonLinuxDeb = "Pobierz i zainstaluj (.deb)",
+        installButtonMacos = "Pobierz i zainstaluj (.dmg)",
         installButtonLinuxKiosk = "Pobierz i zaktualizuj kiosk",
         installingButton = "Instalowanie…",
         copyLinkButton = "Kopiuj link",

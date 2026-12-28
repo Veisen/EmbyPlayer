@@ -81,7 +81,19 @@ actual object AppUpdateInstaller {
                     } ?: debs.firstOrNull { !it.name.contains("arm64", true) && !it.name.contains("aarch64", true) }
                 }
             }
-            DesktopPlatform.MACOS, DesktopPlatform.OTHER -> null
+            DesktopPlatform.MACOS -> {
+                val dmgs = info.assets.filter { it.name.endsWith(".dmg", ignoreCase = true) }
+                if (arm64) {
+                    dmgs.firstOrNull { it.name.contains("arm64", true) || it.name.contains("aarch64", true) }
+                        ?: dmgs.firstOrNull { !it.name.contains("x64", true) && !it.name.contains("x86_64", true) && !it.name.contains("amd64", true) }
+                        ?: dmgs.firstOrNull()
+                } else {
+                    dmgs.firstOrNull { it.name.contains("x64", true) || it.name.contains("x86_64", true) || it.name.contains("amd64", true) }
+                        ?: dmgs.firstOrNull { !it.name.contains("arm64", true) && !it.name.contains("aarch64", true) }
+                        ?: dmgs.firstOrNull()
+                }
+            }
+            DesktopPlatform.OTHER -> null
         }
     }
 
@@ -115,7 +127,13 @@ actual object AppUpdateInstaller {
                     else -> UpdateInstallSupport(supported = false, note = u.missingInstallerAsset(".deb"))
                 }
             }
-            DesktopPlatform.MACOS -> UpdateInstallSupport(supported = false, note = u.macosNote)
+            DesktopPlatform.MACOS -> {
+                if (asset != null) {
+                    UpdateInstallSupport(supported = true, buttonLabel = u.installButtonMacos)
+                } else {
+                    UpdateInstallSupport(supported = false, note = u.missingInstallerAsset(".dmg"))
+                }
+            }
             DesktopPlatform.OTHER -> UpdateInstallSupport(supported = false, note = u.unsupportedNote)
         }
     }
@@ -140,6 +158,10 @@ actual object AppUpdateInstaller {
             }
             DesktopPlatform.LINUX_KIOSK -> File("/tmp", "embyplayer-update-$safeVersion.tar.gz")
             DesktopPlatform.LINUX_DESKTOP -> File("/tmp", "embyplayer-update-$safeVersion.deb")
+            DesktopPlatform.MACOS -> {
+                val tmpDir = System.getProperty("java.io.tmpdir")?.let(::File) ?: File("/tmp")
+                File(tmpDir, "embyplayer-update-$safeVersion.dmg")
+            }
             else -> return@withContext Result.failure(UnsupportedOperationException(u.unsupportedNote))
         }
 
@@ -232,15 +254,129 @@ actual object AppUpdateInstaller {
                         targetFile.delete()
                         u.debInstalledRestart
                     }
+                    DesktopPlatform.MACOS -> {
+                        installMacosDmgUpdate(targetFile, safeVersion, onProgress)
+                    }
                     else -> error(u.unsupportedNote)
                 }
             } finally {
                 client.close()
             }
         }.onFailure {
-            if (platform == DesktopPlatform.LINUX_KIOSK) {
+            if (platform == DesktopPlatform.LINUX_KIOSK || platform == DesktopPlatform.MACOS) {
                 runCatching { targetFile.delete() }
             }
+        }
+    }
+
+    private suspend fun installMacosDmgUpdate(
+        dmgFile: File,
+        safeVersion: String,
+        onProgress: (progress: Float?, status: String) -> Unit
+    ): String = withContext(Dispatchers.IO) {
+        val u = AppStringsRegistry.current.update
+        onProgress(null, u.preparingUpdate)
+        val tmpDir = System.getProperty("java.io.tmpdir")?.let(::File) ?: File("/tmp")
+        val mountDir = File(tmpDir, "embyplayer-dmg-$safeVersion-${System.currentTimeMillis()}")
+        if (!mountDir.exists() && !mountDir.mkdirs()) {
+            error("Cannot create mount directory: ${mountDir.absolutePath}")
+        }
+        var attached = false
+        try {
+            val attachProc = ProcessBuilder(
+                "hdiutil", "attach",
+                "-nobrowse", "-readonly",
+                "-mountpoint", mountDir.absolutePath,
+                dmgFile.absolutePath
+            ).redirectErrorStream(true).start()
+            val attachOut = attachProc.inputStream.bufferedReader().use { it.readText() }.trim()
+            if (attachProc.waitFor() != 0) {
+                error(attachOut.lineSequence().lastOrNull()?.takeIf { it.isNotBlank() } ?: "hdiutil attach failed")
+            }
+            attached = true
+
+            val srcApp = File(mountDir, "EmbyPlayer.app").takeIf { it.isDirectory }
+                ?: mountDir.listFiles()?.firstOrNull { it.isDirectory && it.name.endsWith(".app", ignoreCase = true) }
+                ?: error("EmbyPlayer.app not found in DMG")
+            val destApp = resolveCurrentMacosAppBundle() ?: File("/Applications/EmbyPlayer.app")
+            val scriptFile = File(tmpDir, "embyplayer-update-$safeVersion.sh")
+            val script = """
+                #!/bin/sh
+                set -e
+                APP_PID="$1"
+                DMG_PATH="$2"
+                MOUNT_DIR="$3"
+                SRC_APP="$4"
+                DEST_APP="$5"
+                cleanup() {
+                    hdiutil detach "${'$'}MOUNT_DIR" -quiet >/dev/null 2>&1 || hdiutil detach "${'$'}MOUNT_DIR" -force -quiet >/dev/null 2>&1 || true
+                    rmdir "${'$'}MOUNT_DIR" >/dev/null 2>&1 || true
+                    rm -f "${'$'}DMG_PATH" "$0" >/dev/null 2>&1 || true
+                }
+                trap cleanup EXIT
+                i=0
+                while kill -0 "${'$'}APP_PID" 2>/dev/null && [ "${'$'}i" -lt 60 ]; do
+                    sleep 0.5
+                    i=${'$'}((i + 1))
+                done
+                DEST_PARENT="${'$'}(dirname "${'$'}DEST_APP")"
+                if [ ! -w "${'$'}DEST_PARENT" ] || { [ -e "${'$'}DEST_APP" ] && [ ! -w "${'$'}DEST_APP" ]; }; then
+                    esc() { printf '%s' "$1" | sed "s/'/'\\\\''/g"; }
+                    D_ESC="${'$'}(esc "${'$'}DEST_APP")"
+                    S_ESC="${'$'}(esc "${'$'}SRC_APP")"
+                    /usr/bin/osascript -e "do shell script \"rm -rf '${'$'}D_ESC' && ditto '${'$'}S_ESC' '${'$'}D_ESC' && xattr -dr com.apple.quarantine '${'$'}D_ESC'\" with administrator privileges"
+                else
+                    rm -rf "${'$'}DEST_APP"
+                    ditto "${'$'}SRC_APP" "${'$'}DEST_APP"
+                    xattr -dr com.apple.quarantine "${'$'}DEST_APP" >/dev/null 2>&1 || true
+                fi
+                open "${'$'}DEST_APP" >/dev/null 2>&1 || true
+            """.trimIndent() + "\n"
+            scriptFile.writeText(script)
+            scriptFile.setExecutable(true)
+
+            val pid = ProcessHandle.current().pid().toString()
+            ProcessBuilder(
+                "/bin/sh", "-c",
+                "nohup /bin/sh \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" \"$6\" >/dev/null 2>&1 &",
+                "_",
+                scriptFile.absolutePath,
+                pid,
+                dmgFile.absolutePath,
+                mountDir.absolutePath,
+                srcApp.absolutePath,
+                destApp.absolutePath
+            ).start()
+            attached = false // detached helper owns unmount & cleanup now
+            onProgress(1f, u.kioskUpdateDone)
+            delay(800.milliseconds)
+            exitProcess(0)
+        } finally {
+            if (attached) {
+                runCatching {
+                    ProcessBuilder("hdiutil", "detach", mountDir.absolutePath, "-quiet")
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        .redirectError(ProcessBuilder.Redirect.DISCARD)
+                        .start()
+                        .waitFor()
+                }
+            }
+            if (attached || mountDir.list().isNullOrEmpty()) {
+                runCatching { mountDir.delete() }
+            }
+        }
+    }
+
+    private fun resolveCurrentMacosAppBundle(): File? {
+        val fromCmd = runCatching {
+            ProcessHandle.current().info().command().orElse(null)?.let(::File)
+        }.getOrNull()
+        val fromCode = runCatching {
+            AppUpdateInstaller::class.java.protectionDomain?.codeSource?.location?.toURI()?.let(::File)
+        }.getOrNull()
+        return listOfNotNull(fromCmd, fromCode).firstNotNullOfOrNull { start ->
+            generateSequence(start) { it.parentFile }
+                .firstOrNull { it.isDirectory && it.name.endsWith(".app", ignoreCase = true) }
         }
     }
 

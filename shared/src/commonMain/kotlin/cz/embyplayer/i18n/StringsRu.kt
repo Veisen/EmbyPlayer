@@ -382,6 +382,7 @@ val RuAppStrings = AppStrings(
         checkingButton = "Проверка…",
         installButtonWindows = "Скачать и установить (.msi)",
         installButtonLinuxDeb = "Скачать и установить (.deb)",
+        installButtonMacos = "Скачать и установить (.dmg)",
         installButtonLinuxKiosk = "Скачать и обновить киоск",
         installingButton = "Установка…",
         copyLinkButton = "Копировать ссылку",
