@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -50,6 +51,7 @@ import androidx.media3.ui.SubtitleView
 import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.state.EmbyAppViewModel
+import cz.embyplayer.system.AppUpdateInstaller
 import cz.embyplayer.ui.EmbyApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -75,6 +77,9 @@ class MainActivity : ComponentActivity() {
     @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppUpdateInstaller.configure(applicationContext) { file ->
+            FileProvider.getUriForFile(applicationContext, "cz.embyplayer.fileprovider", file)
+        }
         enableEdgeToEdge()
         isSleepServiceEnabled = EmbySleepAccessibilityService.isEnabled(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
