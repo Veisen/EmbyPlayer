@@ -1699,7 +1699,8 @@ private fun ChaptersOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xAA000000))
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            .padding(vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -1739,7 +1740,10 @@ private fun ChaptersOverlay(
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.height(340.dp).mouseVerticalScroll(listState)
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = 340.dp)
+                        .mouseVerticalScroll(listState)
                 ) {
                     itemsIndexed(chapters) { idx, chap ->
                         val isCurrent = idx == currentChapterIndex

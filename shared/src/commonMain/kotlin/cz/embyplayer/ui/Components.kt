@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -124,6 +125,8 @@ fun EstuaryBadge(
             color = contentColor,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
         )
     }
@@ -675,7 +678,8 @@ fun KodiMediaFlagsBar(
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -686,22 +690,25 @@ fun KodiMediaFlagsBar(
                     .clip(EstuaryShapes.Badge)
                     .background(Color(0xB3071C30))
                     .border(BorderStroke(1.dp, Color(0x55A8D8FF)), EstuaryShapes.Badge)
-                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = flag,
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
     }
 
     if (singleLine) {
+        val scrollState = rememberScrollState()
         Row(
-            modifier = modifier,
+            modifier = modifier.horizontalScroll(scrollState),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

@@ -702,6 +702,7 @@ fun KodiDetailedInfoDialog(
     ) {
         val compact = maxWidth < 740.dp
         val shortHeight = maxHeight < 520.dp
+        val compactTvHeight = !shortHeight && maxHeight < 620.dp
 
         Surface(
             color = EstuaryColors.SidebarBackground,
@@ -1160,20 +1161,25 @@ fun KodiDetailedInfoDialog(
                     }
                 } else {
                     val posterScrollState = rememberScrollState()
+                    val posterWidth = when {
+                        shortHeight -> 128.dp
+                        compactTvHeight -> 180.dp
+                        else -> 220.dp
+                    }
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .clipToBounds()
-                            .padding(if (shortHeight) 12.dp else 20.dp),
+                            .padding(if (shortHeight) 12.dp else if (compactTvHeight) 16.dp else 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(if (shortHeight) 14.dp else 20.dp)
                     ) {
                         Column(
                             modifier = Modifier
-                                .width(if (shortHeight) 128.dp else 220.dp)
+                                .width(posterWidth)
                                 .fillMaxHeight()
                                 .mouseVerticalScroll(posterScrollState)
                                 .verticalScroll(posterScrollState),
-                            verticalArrangement = Arrangement.spacedBy(if (shortHeight) 8.dp else 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (shortHeight) 8.dp else 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Box(
@@ -1196,7 +1202,10 @@ fun KodiDetailedInfoDialog(
                                     Icon(Icons.Default.Movie, contentDescription = null, tint = EstuaryColors.TextSecondary, modifier = Modifier.size(48.dp))
                                 }
                             }
-                            KodiMediaFlagsBar(item = item)
+                            KodiMediaFlagsBar(
+                                item = item,
+                                modifier = Modifier.padding(bottom = 2.dp)
+                            )
                         }
 
                         infoContent(Modifier.weight(1f).fillMaxHeight())
