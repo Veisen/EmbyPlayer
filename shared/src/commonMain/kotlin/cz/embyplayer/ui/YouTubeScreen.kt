@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -88,8 +90,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.youtube.YouTubeAuthState
 import cz.embyplayer.youtube.YouTubeChannelItem
@@ -899,7 +905,8 @@ fun YouTubeScreen(
                             items(liked, key = { "liked_${it.id}_${it.url}" }) { video ->
                                 YouTubeVideoCard(
                                     video = video,
-                                    onClick = { controller.openVideoDetail(video) }
+                                    onClick = { controller.quickPlay(video) },
+                                    onContextMenu = { controller.openVideoDetail(video) }
                                 )
                             }
                         }
@@ -970,7 +977,8 @@ fun YouTubeScreen(
                     items(videos, key = { "${it.id}_${it.url}" }) { video ->
                         YouTubeVideoCard(
                             video = video,
-                            onClick = { controller.openVideoDetail(video) }
+                            onClick = { controller.quickPlay(video) },
+                            onContextMenu = { controller.openVideoDetail(video) }
                         )
                     }
                 }
@@ -1043,7 +1051,8 @@ fun YouTubeScreen(
                     )
                 }
             },
-            onOpenRelated = { related -> controller.openVideoDetail(related) },
+            onOpenRelated = { related -> controller.quickPlay(related) },
+            onOpenRelatedDetail = { related -> controller.openVideoDetail(related) },
             onDismiss = { controller.closeVideoDetail() }
         )
     }
@@ -1833,7 +1842,8 @@ private fun YouTubeGoogleAuthDialog(
 @Composable
 private fun YouTubeVideoCard(
     video: YouTubeVideoItem,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onContextMenu: () -> Unit = {}
 ) {
     var hasFocus by remember { mutableStateOf(false) }
     val cardShape = EstuaryShapes.Card
@@ -1870,7 +1880,7 @@ private fun YouTubeVideoCard(
             }
             .background(EstuaryColors.CardBackgroundBottom, cardShape)
             .border(if (hasFocus) 2.dp else 1.dp, borderBrush, cardShape)
-            .clickable(onClick = onClick)
+            .kodiItemInteraction(onClick = onClick, onContextMenu = onContextMenu)
     ) {
         Box(
             modifier = Modifier
@@ -1952,6 +1962,74 @@ private fun YouTubeVideoCard(
     }
 }
 
+@Composable
+private fun YouTubeModalButton(
+    text: String,
+    isPrimary: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = EstuaryShapes.Button
+    val bgBrush = when {
+        hasFocus -> Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+        isPrimary -> Brush.horizontalGradient(
+            listOf(EstuaryColors.Accent.copy(alpha = 0.58f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.48f))
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color(0xC00A243D), Color(0xCC061727))
+        )
+    }
+    Row(
+        modifier = modifier
+            .height(40.dp)
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .zIndex(if (hasFocus) 2f else 0f)
+            .graphicsLayer {
+                val s = if (hasFocus) 1.04f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (hasFocus) 10.dp.toPx() else 2.dp.toPx()
+                this.shape = shape
+                clip = true
+            }
+            .background(bgBrush, shape)
+            .border(
+                width = if (hasFocus) 1.5.dp else 1.dp,
+                color = when {
+                    hasFocus -> EstuaryColors.AccentBright
+                    isPrimary -> EstuaryColors.AccentBright.copy(alpha = 0.72f)
+                    else -> EstuaryColors.SoftWhiteBorder
+                },
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (hasFocus || isPrimary) Color.White else EstuaryColors.AccentBright,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Text(
+            text = text,
+            color = if (hasFocus || isPrimary) Color.White else EstuaryColors.TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun YouTubeVideoDetailDialog(
@@ -1969,6 +2047,7 @@ private fun YouTubeVideoDetailDialog(
     onOpenChannel: () -> Unit,
     onToggleSubscribe: () -> Unit,
     onOpenRelated: (YouTubeVideoItem) -> Unit,
+    onOpenRelatedDetail: (YouTubeVideoItem) -> Unit,
     onDismiss: () -> Unit
 ) {
     var selectedQuality by remember(info.video.id, maxPreferredHeight) {
@@ -1977,379 +2056,406 @@ private fun YouTubeVideoDetailDialog(
                 ?: info.availableQualities.lastOrNull()
         )
     }
+    val playFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(info.video.id) {
+        delay(60.milliseconds)
+        runCatching { playFocusRequester.requestFocus() }
+    }
 
     val yt = LocalAppStrings.current.youtube
     val common = LocalAppStrings.current.common
-    AlertDialog(
+    val dialogShape = EstuaryShapes.Dialog
+
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = EstuaryColors.SurfaceSolid,
-        title = {
-            Text(
-                text = info.video.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = EstuaryColors.TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        text = {
-            val detailScrollState = rememberScrollState()
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val isWide = maxWidth >= 580.dp
+            val maxDialogHeight = (maxHeight - 8.dp).coerceAtLeast(320.dp)
+
             Column(
                 modifier = Modifier
+                    .widthIn(max = 780.dp)
+                    .heightIn(max = maxDialogHeight)
                     .fillMaxWidth()
-                    .mouseVerticalScroll(detailScrollState)
-                    .verticalScroll(detailScrollState),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .clip(dialogShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xEE081E34), Color(0xF604111E))
+                        ),
+                        dialogShape
+                    )
+                    .border(1.dp, EstuaryColors.SoftWhiteBorder, dialogShape)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
+                // Header
+                Text(
+                    text = info.video.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                HorizontalDivider(color = EstuaryColors.SoftWhiteBorder)
+
+                // Scrollable Body
+                val detailScrollState = rememberScrollState()
+                Column(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black)
+                        .mouseVerticalScroll(detailScrollState)
+                        .verticalScroll(detailScrollState),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (info.video.thumbnailUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = info.video.thumbnailUrl,
-                            contentDescription = info.video.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    if (info.subtitles.isNotEmpty()) {
+                    val thumbnailBox: @Composable (Modifier) -> Unit = { mod ->
                         Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                                .background(Color(0xBB000000), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = mod
+                                .aspectRatio(16f / 9f)
+                                .clip(EstuaryShapes.Card)
+                                .background(EstuaryColors.SurfaceElevated)
+                                .border(1.dp, EstuaryColors.SoftWhiteBorder, EstuaryShapes.Card)
                         ) {
-                            Text(
-                                text = "CC (${info.subtitles.size})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
-
-                // Channel & subscribe row
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (info.video.uploaderName.isNotBlank()) {
-                        EstuaryActionButton(
-                            text = info.video.uploaderName,
-                            isPrimary = false,
-                            onClick = onOpenChannel
-                        )
-                        EstuaryActionButton(
-                            text = if (isSubscribed) yt.subscribed else yt.subscribe,
-                            isPrimary = false,
-                            onClick = onToggleSubscribe
-                        )
-                    }
-                }
-
-                val stats = listOf(
-                    formatYouTubeViews(info.video.viewCount),
-                    info.video.uploadDateText,
-                    formatYouTubeDuration(info.video.durationSeconds, info.video.isLive)
-                ).filter { it.isNotBlank() }.joinToString(" • ")
-                if (stats.isNotBlank()) {
-                    Text(
-                        text = stats,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EstuaryColors.TextSecondary
-                    )
-                }
-
-                // Likes / Return YouTube Dislike + SponsorBlock badges
-                val likes = dislikeInfo?.likes ?: info.likeCount
-                val dislikes = dislikeInfo?.dislikes ?: -1L
-                if (likes >= 0L || dislikes >= 0L || sponsorSegments.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (likes >= 0L) {
-                            Row(
-                                modifier = Modifier
-                                    .background(EstuaryColors.SurfaceElevated, RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(Icons.Default.ThumbUp, contentDescription = null, tint = EstuaryColors.AccentBright, modifier = Modifier.size(14.dp))
-                                Text(formatYouTubeCount(likes), style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextPrimary)
+                            if (info.video.thumbnailUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = info.video.thumbnailUrl,
+                                    contentDescription = info.video.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
-                        }
-                        if (dislikes >= 0L) {
-                            Row(
-                                modifier = Modifier
-                                    .background(EstuaryColors.SurfaceElevated, RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(Icons.Default.ThumbDown, contentDescription = null, tint = EstuaryColors.TextSecondary, modifier = Modifier.size(14.dp))
-                                Text(formatYouTubeCount(dislikes), style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
-                            }
-                        }
-                        if (sponsorSegments.isNotEmpty()) {
-                            EstuaryBadge(
-                                text = yt.sponsorBlockCount(sponsorSegments.size),
-                                containerColor = EstuaryColors.Success.copy(alpha = 0.22f),
-                                contentColor = EstuaryColors.Success
-                            )
-                        }
-                    }
-                }
-
-                // Quality chips
-                if (!info.isHls && info.availableQualities.isNotEmpty()) {
-                    Text(
-                        text = yt.streamQuality,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = EstuaryColors.TextPrimary
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        info.availableQualities.forEach { q ->
-                            EstuaryFilterChip(
-                                selected = selectedQuality == q,
-                                onClick = { selectedQuality = q },
-                                label = q.label
-                            )
-                        }
-                    }
-                } else if (info.isHls) {
-                    Text(
-                        text = yt.liveHls,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = EstuaryColors.AccentBright
-                    )
-                }
-
-                // Chapters
-                if (info.chapters.isNotEmpty()) {
-                    HorizontalDivider(color = EstuaryColors.BorderSubtle)
-                    Text(
-                        text = yt.chaptersCount(info.chapters.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = EstuaryColors.TextPrimary
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        info.chapters.take(12).forEach { ch ->
-                            EstuaryFilterChip(
-                                selected = false,
-                                onClick = { onPlay(selectedQuality, ch.startSeconds) },
-                                label = "${formatYouTubeDuration(ch.startSeconds.toLong())} ${ch.title.take(22)}"
-                            )
-                        }
-                    }
-                }
-
-                if (info.description.isNotBlank()) {
-                    HorizontalDivider(color = EstuaryColors.BorderSubtle)
-                    Text(
-                        text = info.description.take(450),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EstuaryColors.TextSecondary,
-                        maxLines = 6,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (info.relatedVideos.isNotEmpty()) {
-                    HorizontalDivider(color = EstuaryColors.BorderSubtle)
-                    Text(
-                        text = yt.relatedVideos,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = EstuaryColors.TextPrimary
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
-                    ) {
-                        items(info.relatedVideos.take(10), key = { it.id }) { rel ->
-                            var relFocused by remember { mutableStateOf(false) }
-                            val relShape = RoundedCornerShape(8.dp)
-                            Box(
-                                modifier = Modifier
-                                    .width(150.dp)
-                                    .onFocusChanged { relFocused = it.isFocused || it.hasFocus }
-                                    .zIndex(if (relFocused) 2f else 0f)
-                                    .graphicsLayer {
-                                        val s = if (relFocused) 1.05f else 1f
-                                        scaleX = s
-                                        scaleY = s
-                                    }
-                                    .background(
-                                        if (relFocused) Color(0xFF154A73) else EstuaryColors.SurfaceElevated,
-                                        relShape
-                                    )
-                                    .border(
-                                        width = if (relFocused) 2.5.dp else 1.dp,
-                                        color = if (relFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
-                                        shape = relShape
-                                    )
-                                    .clickable { onOpenRelated(rel) }
-                                    .padding(6.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (rel.thumbnailUrl.isNotBlank()) {
-                                        AsyncImage(
-                                            model = rel.thumbnailUrl,
-                                            contentDescription = rel.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(16f / 9f)
-                                                .clip(RoundedCornerShape(6.dp))
-                                        )
-                                    }
+                            if (info.subtitles.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .background(Color(0xCC04121F), RoundedCornerShape(5.dp))
+                                        .border(1.dp, Color(0x48FFFFFF), RoundedCornerShape(5.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
                                     Text(
-                                        text = rel.title,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EstuaryColors.TextPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = "CC (${info.subtitles.size})",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                         }
                     }
-                }
 
-                // Comments section (lazy loaded)
-                HorizontalDivider(color = EstuaryColors.BorderSubtle)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (commentsLoaded && comments.isNotEmpty()) yt.commentsCount(comments.size) else yt.commentsTitle,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = EstuaryColors.TextPrimary
-                    )
-                    if (!commentsLoaded && !isLoadingComments) {
-                        EstuaryActionButton(
-                            text = yt.loadComments,
-                            isPrimary = false,
-                            onClick = onLoadComments
-                        )
+                    val metaColumn: @Composable (Modifier) -> Unit = { mod ->
+                        Column(
+                            modifier = mod,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val stats = listOf(
+                                formatYouTubeViews(info.video.viewCount),
+                                info.video.uploadDateText,
+                                formatYouTubeDuration(info.video.durationSeconds, info.video.isLive)
+                            ).filter { it.isNotBlank() }.joinToString(" • ")
+                            if (stats.isNotBlank()) {
+                                Text(
+                                    text = stats,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EstuaryColors.TextSecondary
+                                )
+                            }
+
+                            val likes = dislikeInfo?.likes ?: info.likeCount
+                            val dislikes = dislikeInfo?.dislikes ?: -1L
+                            if (likes >= 0L || dislikes >= 0L || sponsorSegments.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (likes >= 0L) {
+                                        Row(
+                                            modifier = Modifier
+                                                .background(Color(0x990A243D), EstuaryShapes.Badge)
+                                                .border(1.dp, EstuaryColors.SoftWhiteBorder, EstuaryShapes.Badge)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Default.ThumbUp, contentDescription = null, tint = EstuaryColors.AccentBright, modifier = Modifier.size(13.dp))
+                                            Text(formatYouTubeCount(likes), fontSize = 11.sp, color = EstuaryColors.TextPrimary)
+                                        }
+                                    }
+                                    if (dislikes >= 0L) {
+                                        Row(
+                                            modifier = Modifier
+                                                .background(Color(0x990A243D), EstuaryShapes.Badge)
+                                                .border(1.dp, EstuaryColors.SoftWhiteBorder, EstuaryShapes.Badge)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Default.ThumbDown, contentDescription = null, tint = EstuaryColors.TextSecondary, modifier = Modifier.size(13.dp))
+                                            Text(formatYouTubeCount(dislikes), fontSize = 11.sp, color = EstuaryColors.TextSecondary)
+                                        }
+                                    }
+                                    if (sponsorSegments.isNotEmpty()) {
+                                        EstuaryBadge(
+                                            text = yt.sponsorBlockCount(sponsorSegments.size),
+                                            containerColor = EstuaryColors.Success.copy(alpha = 0.22f),
+                                            contentColor = EstuaryColors.Success
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (info.video.uploaderName.isNotBlank()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    YouTubeModalButton(
+                                        text = info.video.uploaderName,
+                                        icon = Icons.Default.Subscriptions,
+                                        onClick = onOpenChannel
+                                    )
+                                    YouTubeModalButton(
+                                        text = if (isSubscribed) yt.subscribed else yt.subscribe,
+                                        isPrimary = isSubscribed,
+                                        onClick = onToggleSubscribe
+                                    )
+                                }
+                            }
+
+                            if (info.description.isNotBlank()) {
+                                Text(
+                                    text = info.description.take(360),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EstuaryColors.TextSecondary,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
-                }
-                if (isLoadingComments) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
+
+                    if (isWide) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            thumbnailBox(Modifier.width(260.dp))
+                            metaColumn(Modifier.weight(1f))
+                        }
+                    } else {
+                        thumbnailBox(Modifier.fillMaxWidth())
+                        metaColumn(Modifier.fillMaxWidth())
+                    }
+
+                    // Quality chips (uniform height via YouTubeModalButton)
+                    if (!info.isHls && info.availableQualities.isNotEmpty()) {
+                        Text(
+                            text = yt.streamQuality,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EstuaryColors.TextPrimary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            info.availableQualities.forEach { q ->
+                                YouTubeModalButton(
+                                    text = q.label,
+                                    isPrimary = selectedQuality == q,
+                                    onClick = { selectedQuality = q }
+                                )
+                            }
+                        }
+                    } else if (info.isHls) {
+                        Text(
+                            text = yt.liveHls,
+                            style = MaterialTheme.typography.labelLarge,
                             color = EstuaryColors.AccentBright
                         )
-                        Text(yt.loadingComments, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
                     }
-                } else if (!commentsError.isNullOrBlank()) {
-                    Text(commentsError, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.Error)
-                } else if (commentsLoaded && comments.isEmpty()) {
-                    Text(yt.commentsDisabled, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
-                } else if (comments.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        comments.take(20).forEach { comment ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(EstuaryColors.SurfaceElevated, RoundedCornerShape(8.dp))
-                                    .padding(8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                if (comment.authorAvatarUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = comment.authorAvatarUrl,
-                                        contentDescription = comment.authorName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(28.dp).clip(CircleShape)
+
+                    // Chapters
+                    if (info.chapters.isNotEmpty()) {
+                        HorizontalDivider(color = EstuaryColors.SoftWhiteBorder)
+                        Text(
+                            text = yt.chaptersCount(info.chapters.size),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EstuaryColors.TextPrimary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            info.chapters.take(12).forEach { ch ->
+                                YouTubeModalButton(
+                                    text = "${formatYouTubeDuration(ch.startSeconds.toLong())} ${ch.title.take(22)}",
+                                    onClick = { onPlay(selectedQuality, ch.startSeconds) }
+                                )
+                            }
+                        }
+                    }
+
+                    // Related videos
+                    if (info.relatedVideos.isNotEmpty()) {
+                        HorizontalDivider(color = EstuaryColors.SoftWhiteBorder)
+                        Text(
+                            text = yt.relatedVideos,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EstuaryColors.TextPrimary
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                        ) {
+                            items(info.relatedVideos.take(10), key = { it.id }) { rel ->
+                                Box(modifier = Modifier.width(180.dp)) {
+                                    YouTubeVideoCard(
+                                        video = rel,
+                                        onClick = { onOpenRelated(rel) },
+                                        onContextMenu = { onOpenRelatedDetail(rel) }
                                     )
                                 }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                            }
+                        }
+                    }
+
+                    // Comments section (lazy loaded)
+                    HorizontalDivider(color = EstuaryColors.SoftWhiteBorder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (commentsLoaded && comments.isNotEmpty()) yt.commentsCount(comments.size) else yt.commentsTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EstuaryColors.TextPrimary
+                        )
+                        if (!commentsLoaded && !isLoadingComments) {
+                            YouTubeModalButton(
+                                text = yt.loadComments,
+                                onClick = onLoadComments
+                            )
+                        }
+                    }
+                    if (isLoadingComments) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = EstuaryColors.AccentBright
+                            )
+                            Text(yt.loadingComments, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                        }
+                    } else if (!commentsError.isNullOrBlank()) {
+                        Text(commentsError, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.Error)
+                    } else if (commentsLoaded && comments.isEmpty()) {
+                        Text(yt.commentsDisabled, style = MaterialTheme.typography.labelSmall, color = EstuaryColors.TextSecondary)
+                    } else if (comments.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            comments.take(20).forEach { comment ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0x880A243D), EstuaryShapes.RowItem)
+                                        .border(1.dp, EstuaryColors.SoftWhiteBorder, EstuaryShapes.RowItem)
+                                        .padding(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    if (comment.authorAvatarUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = comment.authorAvatarUrl,
+                                            contentDescription = comment.authorName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(28.dp).clip(CircleShape)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = comment.authorName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = EstuaryColors.AccentBright,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (comment.publishedText.isNotBlank()) {
+                                                Text(
+                                                    text = comment.publishedText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = EstuaryColors.TextSecondary
+                                                )
+                                            }
+                                            if (comment.isPinned) {
+                                                Text("📌", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            if (comment.isHeartedByUploader) {
+                                                Text("❤️", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
                                         Text(
-                                            text = comment.authorName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = EstuaryColors.AccentBright,
-                                            maxLines = 1,
+                                            text = comment.text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = EstuaryColors.TextPrimary,
+                                            maxLines = 5,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        if (comment.publishedText.isNotBlank()) {
+                                        if (comment.likeCount > 0) {
                                             Text(
-                                                text = comment.publishedText,
+                                                text = "👍 ${formatYouTubeCount(comment.likeCount.toLong())}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = EstuaryColors.TextSecondary
                                             )
                                         }
-                                        if (comment.isPinned) {
-                                            Text("📌", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        if (comment.isHeartedByUploader) {
-                                            Text("❤️", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                    Text(
-                                        text = comment.text,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = EstuaryColors.TextPrimary,
-                                        maxLines = 5,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (comment.likeCount > 0) {
-                                        Text(
-                                            text = "👍 ${formatYouTubeCount(comment.likeCount.toLong())}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = EstuaryColors.TextSecondary
-                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
+
+                // Footer: uniform equal-height action buttons
+                HorizontalDivider(color = EstuaryColors.SoftWhiteBorder)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    YouTubeModalButton(
+                        text = common.close,
+                        onClick = onDismiss
+                    )
+                    YouTubeModalButton(
+                        text = common.play,
+                        isPrimary = true,
+                        icon = Icons.Default.PlayArrow,
+                        modifier = Modifier.focusRequester(playFocusRequester),
+                        onClick = { onPlay(selectedQuality, 0) }
+                    )
+                }
             }
-        },
-        confirmButton = {
-            EstuaryActionButton(
-                text = common.play,
-                isPrimary = true,
-                onClick = { onPlay(selectedQuality, 0) },
-                leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
-            )
-        },
-        dismissButton = {
-            EstuaryActionButton(
-                text = common.close,
-                isPrimary = false,
-                onClick = onDismiss
-            )
         }
-    )
+    }
 }
