@@ -176,6 +176,7 @@ fun EmbyApp(
     var savedRouteBeforeOverlay by remember { mutableStateOf<AppRoute?>(null) }
     var savedSidebarPreviewBeforeOverlay by remember { mutableStateOf<SidebarPreviewTarget?>(null) }
     var screenRecoverFocus by remember { mutableStateOf<(() -> Boolean)?>(null) }
+    var fileManagerTopBarActions by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     var lastSidebarItemFocus by remember { mutableStateOf(homeNavFocusRequester) }
     var pendingSidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
     var sidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
@@ -1026,25 +1027,29 @@ fun EmbyApp(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     if (uiState.backStack.isNotEmpty() || route !is AppRoute.Home) {
                                         IconButton(
                                             onClick = { viewModel.navigateBack() },
                                             modifier = Modifier
-                                                .size(38.dp)
+                                                .size(34.dp)
                                                 .estuaryFocusBorder(shape = EstuaryShapes.Button)
                                                 .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Button)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                                 contentDescription = appStrings.common.back,
-                                                tint = EstuaryColors.TextPrimary
+                                                tint = EstuaryColors.TextPrimary,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
-                                    if (isCompactWidth) {
+                                    if (!isCompactWidth && route is AppRoute.FileManager) {
+                                        fileManagerTopBarActions?.invoke()
+                                    } else if (isCompactWidth) {
                                         Text(
                                             text = session.serverName,
                                             style = MaterialTheme.typography.titleMedium,
@@ -1444,6 +1449,9 @@ fun EmbyApp(
                                             onRegisterBackIntercept = { handler ->
                                                 viewModel.fileManagerBackIntercept = handler
                                             },
+                                            onRegisterTopBarActions = { actions ->
+                                                fileManagerTopBarActions = actions
+                                            },
                                             onExitLeftToSidebar = { focusActiveSidebar() },
                                             onRegisterRecoverFocus = { screenRecoverFocus = it }
                                         )
@@ -1551,6 +1559,8 @@ fun EmbyApp(
                                         uiState.currentRoute is AppRoute.Home &&
                                             pendingSidebarPreviewTarget == SidebarPreviewTarget.Favorites
                                     val focusedTarget = when {
+                                        uiState.currentRoute is AppRoute.FileManager ->
+                                            screenRecoverFocus?.invoke() == true
                                         isAppsActive ->
                                             screenRecoverFocus?.invoke() == true ||
                                                 runCatching { firstTileFocusRequester.requestFocus() }.getOrDefault(false)

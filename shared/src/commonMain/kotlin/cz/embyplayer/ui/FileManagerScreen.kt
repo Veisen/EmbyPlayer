@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -96,6 +97,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -131,6 +133,7 @@ private class FilePanelState(
     var loading by mutableStateOf(false)
     var errorMessage by mutableStateOf<String?>(null)
     var selectedKeys by mutableStateOf<Set<String>>(emptySet())
+    var focusedEntry by mutableStateOf<FileEntry?>(null)
     var reloadTick by mutableIntStateOf(0)
 
     fun refresh() {
@@ -147,6 +150,7 @@ fun FileManagerScreen(
     onUpdatePlaybackSettings: (PlaybackSettings) -> Unit,
     onPlayMedia: (title: String, streamUrl: String, container: String?) -> Unit,
     onRegisterBackIntercept: (((() -> Boolean))?) -> Unit = {},
+    onRegisterTopBarActions: ((@Composable () -> Unit)?) -> Unit = {},
     onExitLeftToSidebar: () -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {},
     modifier: Modifier = Modifier
@@ -190,6 +194,7 @@ fun FileManagerScreen(
     val otherPanel = if (activePaneIndex == 0) rightPanel else leftPanel
 
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var toolbarHint by remember { mutableStateOf<String?>(null) }
     var actionMenuEntry by remember { mutableStateOf<FileEntry?>(null) }
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<FileEntry?>(null) }
@@ -204,6 +209,8 @@ fun FileManagerScreen(
     val toolbarFirstFocus = remember { FocusRequester() }
     val leftFirstItemFocus = remember { FocusRequester() }
     val rightFirstItemFocus = remember { FocusRequester() }
+    val leftBookmarkFocus = remember { FocusRequester() }
+    val rightBookmarkFocus = remember { FocusRequester() }
 
     val anyModalOpen = actionMenuEntry != null ||
         showNewFolderDialog ||
@@ -275,12 +282,19 @@ fun FileManagerScreen(
         qrInfo = null
     }
 
+    val focusActivePanelContent: () -> Boolean = {
+        val targetItem = if (activePaneIndex == 0) leftFirstItemFocus else rightFirstItemFocus
+        val targetBm = if (activePaneIndex == 0) leftBookmarkFocus else rightBookmarkFocus
+        runCatching { targetItem.requestFocus() }.getOrDefault(false) ||
+            runCatching { targetBm.requestFocus() }.getOrDefault(false) ||
+            runCatching { toolbarFirstFocus.requestFocus() }.getOrDefault(false)
+    }
+
     DisposableEffect(Unit) {
-        onRegisterRecoverFocus {
-            runCatching { toolbarFirstFocus.requestFocus() }.isSuccess
-        }
+        onRegisterRecoverFocus { focusActivePanelContent() }
         onDispose {
             FileManagerPlatform.stopQrTransferServer()
+            onRegisterTopBarActions(null)
             onRegisterRecoverFocus(null)
             onRegisterBackIntercept(null)
         }
@@ -439,6 +453,138 @@ fun FileManagerScreen(
         }
     }
 
+    val focusPanel: (Int) -> Unit = { idx ->
+        activePaneIndex = idx
+        val itemReq = if (idx == 0) leftFirstItemFocus else rightFirstItemFocus
+        val bmReq = if (idx == 0) leftBookmarkFocus else rightBookmarkFocus
+        if (!runCatching { itemReq.requestFocus() }.getOrDefault(false)) {
+            runCatching { bmReq.requestFocus() }
+        }
+    }
+
+    val openActionsForFocused: () -> Unit = {
+        val entry = activePanel.focusedEntry
+            ?: activePanel.entries.firstOrNull { it.location.displayKey in activePanel.selectedKeys }
+            ?: activePanel.entries.firstOrNull()
+        if (entry != null) {
+            actionMenuEntry = entry
+        } else {
+            statusMessage = "Vyber nejdřív soubor nebo složku v panelu."
+        }
+    }
+
+    val cycleSort: () -> Unit = {
+        val values = FileSortMode.entries
+        val nextIdx = (values.indexOf(sortMode) + 1) % values.size
+        if (nextIdx == 0) sortAscending = !sortAscending
+        sortMode = values[nextIdx]
+        toolbarHint = "Řadit: ${sortMode.label}${if (sortAscending) " ↑" else " ↓"}"
+    }
+
+    // Push compact toolbar into EmbyApp's top bar next to AVR PASSTHROUGH on wide/TV screens
+    DisposableEffect(isCompactWidth, sortMode, sortAscending, showHidden, qrInfo != null) {
+        if (!isCompactWidth) {
+            onRegisterTopBarActions {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    FmToolbarChip(
+                        label = "Kopír.",
+                        hint = "Kopírovat vybrané / fokusovaný soubor do druhého panelu",
+                        icon = Icons.Default.ContentCopy,
+                        compact = true,
+                        modifier = Modifier.focusRequester(toolbarFirstFocus),
+                        onLeft = onExitLeftToSidebar,
+                        onDown = { focusActivePanelContent() },
+                        onHintChange = { toolbarHint = it },
+                        onClick = { startCopyOrMove(targetEntriesForAction(activePanel.focusedEntry), move = false) }
+                    )
+                    FmToolbarChip(
+                        label = "Přes.",
+                        hint = "Přesunout vybrané / fokusovaný soubor do druhého panelu",
+                        icon = Icons.AutoMirrored.Filled.DriveFileMove,
+                        compact = true,
+                        onDown = { focusActivePanelContent() },
+                        onHintChange = { toolbarHint = it },
+                        onClick = { startCopyOrMove(targetEntriesForAction(activePanel.focusedEntry), move = true) }
+                    )
+                    FmToolbarChip(
+                        label = "Složka",
+                        hint = "Vytvořit novou složku v aktivním panelu",
+                        icon = Icons.Default.CreateNewFolder,
+                        compact = true,
+                        onDown = { focusActivePanelContent() },
+                        onHintChange = { toolbarHint = it },
+                        onClick = { showNewFolderDialog = true }
+                    )
+                    FmToolbarChip(
+                        label = "Akce",
+                        hint = "Otevřít nabídku akcí (přejmenovat, smazat, označit…)",
+                        icon = Icons.Default.MoreVert,
+                        compact = true,
+                        onDown = { focusActivePanelContent() },
+                        onHintChange = { toolbarHint = it },
+                        onClick = openActionsForFocused
+                    )
+                    FmToolbarChip(
+                        label = "QR",
+                        hint = "Spustit QR přenos souborů z mobilu přes Wi-Fi",
+                        icon = Icons.Default.QrCode2,
+                        compact = true,
+                        highlight = qrInfo != null,
+                        onDown = { focusActivePanelContent() },
+                        onHintChange = { toolbarHint = it },
+                        onClick = startQrTransfer
+                    )
+                    FmToolbarChip(
+                        label = "SMB",
+                        hint = "Přidat nové SMB / NAS sdílení",
+                        icon = Icons.Default.Lan,
+                        compact = true,
+                        onDown = { focusActivePanelContent() },
+                        onHintChange = { toolbarHint = it },
+                        onClick = {
+                            editingSmbShare = null
+                            showSmbDialog = true
+                        }
+                    )
+                    FmToolbarIconChip(
+                        hint = "Řadit: ${sortMode.label}${if (sortAscending) " ↑" else " ↓"}",
+                        icon = Icons.AutoMirrored.Filled.Sort,
+                        onDown = { focusActivePanelContent() },
+                        onHintChange = { toolbarHint = it },
+                        onClick = cycleSort
+                    )
+                    FmToolbarIconChip(
+                        hint = if (showHidden) "Skryté soubory: ANO" else "Skryté soubory: NE",
+                        icon = if (showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        highlight = showHidden,
+                        onDown = { focusActivePanelContent() },
+                        onHintChange = { toolbarHint = it },
+                        onClick = {
+                            showHidden = !showHidden
+                            toolbarHint = if (showHidden) "Skryté soubory: ANO" else "Skryté soubory: NE"
+                        }
+                    )
+                    FmToolbarIconChip(
+                        hint = "Obnovit oba panely",
+                        icon = Icons.Default.Refresh,
+                        onDown = { focusActivePanelContent() },
+                        onHintChange = { toolbarHint = it },
+                        onClick = refreshBothPanels
+                    )
+                }
+            }
+        } else {
+            onRegisterTopBarActions(null)
+        }
+        onDispose {
+            // Keep null-cleanup in outer DisposableEffect so state toggles don't flicker top bar
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -447,82 +593,69 @@ fun FileManagerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (isCompactWidth) 10.dp else 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = if (isCompactWidth) 10.dp else 12.dp, vertical = if (isCompactWidth) 8.dp else 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // === TOP TOOLBAR ===
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.FolderOpen,
-                    contentDescription = null,
-                    tint = EstuaryColors.AccentBright,
-                    modifier = Modifier.size(22.dp)
-                )
-                Text(
-                    text = "Správce souborů",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-
-                FmToolbarChip(
-                    label = "Kopírovat",
-                    icon = Icons.Default.ContentCopy,
-                    modifier = Modifier.focusRequester(toolbarFirstFocus),
-                    onLeft = onExitLeftToSidebar,
-                    onClick = { startCopyOrMove(targetEntriesForAction(null), move = false) }
-                )
-                FmToolbarChip(
-                    label = "Přesunout",
-                    icon = Icons.AutoMirrored.Filled.DriveFileMove,
-                    onClick = { startCopyOrMove(targetEntriesForAction(null), move = true) }
-                )
-                FmToolbarChip(
-                    label = "Nová složka",
-                    icon = Icons.Default.CreateNewFolder,
-                    onClick = { showNewFolderDialog = true }
-                )
-                FmToolbarChip(
-                    label = "QR přenos",
-                    icon = Icons.Default.QrCode2,
-                    highlight = qrInfo != null,
-                    onClick = startQrTransfer
-                )
-                FmToolbarChip(
-                    label = "+ SMB",
-                    icon = Icons.Default.Lan,
-                    onClick = {
-                        editingSmbShare = null
-                        showSmbDialog = true
-                    }
-                )
-                FmToolbarChip(
-                    label = "Řadit: ${sortMode.label}${if (sortAscending) " ↑" else " ↓"}",
-                    icon = Icons.AutoMirrored.Filled.Sort,
-                    onClick = {
-                        val values = FileSortMode.entries
-                        val nextIdx = (values.indexOf(sortMode) + 1) % values.size
-                        if (nextIdx == 0) sortAscending = !sortAscending
-                        sortMode = values[nextIdx]
-                    }
-                )
-                FmToolbarChip(
-                    label = if (showHidden) "Skryté: ANO" else "Skryté: NE",
-                    icon = if (showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    onClick = { showHidden = !showHidden }
-                )
-                FmToolbarChip(
-                    label = "Obnovit",
-                    icon = Icons.Default.Refresh,
-                    onClick = refreshBothPanels
-                )
+            // === COMPACT TOOLBAR (only when top bar isn't hosting actions) ===
+            if (isCompactWidth) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    FmToolbarChip(
+                        label = "Kopírovat",
+                        icon = Icons.Default.ContentCopy,
+                        modifier = Modifier.focusRequester(toolbarFirstFocus),
+                        onLeft = onExitLeftToSidebar,
+                        onClick = { startCopyOrMove(targetEntriesForAction(activePanel.focusedEntry), move = false) }
+                    )
+                    FmToolbarChip(
+                        label = "Přesunout",
+                        icon = Icons.AutoMirrored.Filled.DriveFileMove,
+                        onClick = { startCopyOrMove(targetEntriesForAction(activePanel.focusedEntry), move = true) }
+                    )
+                    FmToolbarChip(
+                        label = "Složka",
+                        icon = Icons.Default.CreateNewFolder,
+                        onClick = { showNewFolderDialog = true }
+                    )
+                    FmToolbarChip(
+                        label = "Akce",
+                        icon = Icons.Default.MoreVert,
+                        onClick = openActionsForFocused
+                    )
+                    FmToolbarChip(
+                        label = "QR",
+                        icon = Icons.Default.QrCode2,
+                        highlight = qrInfo != null,
+                        onClick = startQrTransfer
+                    )
+                    FmToolbarChip(
+                        label = "+ SMB",
+                        icon = Icons.Default.Lan,
+                        onClick = {
+                            editingSmbShare = null
+                            showSmbDialog = true
+                        }
+                    )
+                    FmToolbarChip(
+                        label = "${sortMode.label}${if (sortAscending) " ↑" else " ↓"}",
+                        icon = Icons.AutoMirrored.Filled.Sort,
+                        onClick = cycleSort
+                    )
+                    FmToolbarChip(
+                        label = if (showHidden) "Skryté: ANO" else "Skryté: NE",
+                        icon = if (showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        onClick = { showHidden = !showHidden }
+                    )
+                    FmToolbarChip(
+                        label = "Obnovit",
+                        icon = Icons.Default.Refresh,
+                        onClick = refreshBothPanels
+                    )
+                }
             }
 
             // === ALL-FILES PERMISSION BANNER (Android 11+) ===
@@ -602,15 +735,18 @@ fun FileManagerScreen(
                     ) {
                         FilePanelView(
                             title = "Levý panel",
+                            paneIndex = 0,
                             state = leftPanel,
                             isActive = activePaneIndex == 0,
                             bookmarks = allBookmarks,
                             smbShares = smbShares,
                             firstItemFocus = leftFirstItemFocus,
+                            firstBookmarkFocus = leftBookmarkFocus,
                             onActivate = { activePaneIndex = 0 },
                             onSelectBookmark = { bm ->
                                 activePaneIndex = 0
                                 leftPanel.selectedKeys = emptySet()
+                                leftPanel.focusedEntry = null
                                 leftPanel.location = bm.location
                             },
                             onEditSmbBookmark = { cfg ->
@@ -621,15 +757,22 @@ fun FileManagerScreen(
                                 activePaneIndex = 0
                                 leftPanel.location?.let { FileManagerPlatform.parentOf(it) }?.let { p ->
                                     leftPanel.selectedKeys = emptySet()
+                                    leftPanel.focusedEntry = null
                                     leftPanel.location = p
                                 }
                             },
+                            onEntryFocused = { entry ->
+                                activePaneIndex = 0
+                                leftPanel.focusedEntry = entry
+                            },
                             onEntryClick = { entry ->
                                 activePaneIndex = 0
+                                leftPanel.focusedEntry = entry
                                 openEntry(entry)
                             },
                             onEntryLongClick = { entry ->
                                 activePaneIndex = 0
+                                leftPanel.focusedEntry = entry
                                 actionMenuEntry = entry
                             },
                             onToggleSelect = { entry ->
@@ -641,24 +784,24 @@ fun FileManagerScreen(
                                     leftPanel.selectedKeys + key
                                 }
                             },
-                            onSwitchPane = {
-                                activePaneIndex = 1
-                                runCatching { rightFirstItemFocus.requestFocus() }
-                            },
+                            onSwitchPane = { focusPanel(1) },
                             onExitLeft = onExitLeftToSidebar,
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                         FilePanelView(
                             title = "Pravý panel",
+                            paneIndex = 1,
                             state = rightPanel,
                             isActive = activePaneIndex == 1,
                             bookmarks = allBookmarks,
                             smbShares = smbShares,
                             firstItemFocus = rightFirstItemFocus,
+                            firstBookmarkFocus = rightBookmarkFocus,
                             onActivate = { activePaneIndex = 1 },
                             onSelectBookmark = { bm ->
                                 activePaneIndex = 1
                                 rightPanel.selectedKeys = emptySet()
+                                rightPanel.focusedEntry = null
                                 rightPanel.location = bm.location
                             },
                             onEditSmbBookmark = { cfg ->
@@ -669,15 +812,22 @@ fun FileManagerScreen(
                                 activePaneIndex = 1
                                 rightPanel.location?.let { FileManagerPlatform.parentOf(it) }?.let { p ->
                                     rightPanel.selectedKeys = emptySet()
+                                    rightPanel.focusedEntry = null
                                     rightPanel.location = p
                                 }
                             },
+                            onEntryFocused = { entry ->
+                                activePaneIndex = 1
+                                rightPanel.focusedEntry = entry
+                            },
                             onEntryClick = { entry ->
                                 activePaneIndex = 1
+                                rightPanel.focusedEntry = entry
                                 openEntry(entry)
                             },
                             onEntryLongClick = { entry ->
                                 activePaneIndex = 1
+                                rightPanel.focusedEntry = entry
                                 actionMenuEntry = entry
                             },
                             onToggleSelect = { entry ->
@@ -689,14 +839,8 @@ fun FileManagerScreen(
                                     rightPanel.selectedKeys + key
                                 }
                             },
-                            onSwitchPane = {
-                                activePaneIndex = 0
-                                runCatching { leftFirstItemFocus.requestFocus() }
-                            },
-                            onExitLeft = {
-                                activePaneIndex = 0
-                                runCatching { leftFirstItemFocus.requestFocus() }
-                            },
+                            onSwitchPane = { focusPanel(0) },
+                            onExitLeft = { focusPanel(0) },
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                     }
@@ -724,14 +868,17 @@ fun FileManagerScreen(
                         }
                         FilePanelView(
                             title = if (activePaneIndex == 0) "Panel 1" else "Panel 2",
+                            paneIndex = activePaneIndex,
                             state = activePanel,
                             isActive = true,
                             bookmarks = allBookmarks,
                             smbShares = smbShares,
                             firstItemFocus = if (activePaneIndex == 0) leftFirstItemFocus else rightFirstItemFocus,
+                            firstBookmarkFocus = if (activePaneIndex == 0) leftBookmarkFocus else rightBookmarkFocus,
                             onActivate = {},
                             onSelectBookmark = { bm ->
                                 activePanel.selectedKeys = emptySet()
+                                activePanel.focusedEntry = null
                                 activePanel.location = bm.location
                             },
                             onEditSmbBookmark = { cfg ->
@@ -741,11 +888,19 @@ fun FileManagerScreen(
                             onNavigateUp = {
                                 activePanel.location?.let { FileManagerPlatform.parentOf(it) }?.let { p ->
                                     activePanel.selectedKeys = emptySet()
+                                    activePanel.focusedEntry = null
                                     activePanel.location = p
                                 }
                             },
-                            onEntryClick = openEntry,
-                            onEntryLongClick = { actionMenuEntry = it },
+                            onEntryFocused = { entry -> activePanel.focusedEntry = entry },
+                            onEntryClick = { entry ->
+                                activePanel.focusedEntry = entry
+                                openEntry(entry)
+                            },
+                            onEntryLongClick = { entry ->
+                                activePanel.focusedEntry = entry
+                                actionMenuEntry = entry
+                            },
                             onToggleSelect = { entry ->
                                 val key = entry.location.displayKey
                                 activePanel.selectedKeys = if (key in activePanel.selectedKeys) {
@@ -760,6 +915,19 @@ fun FileManagerScreen(
                         )
                     }
                 }
+            }
+
+            // === SUBTLE KEY HINT / TOOLBAR TOOLTIP BAR ===
+            if (!isCompactWidth) {
+                Text(
+                    text = toolbarHint
+                        ?: "OK: otevřít / přehrát  •  Dlouhý OK / Menu / Akce: možnosti  •  Mezerník: označit  •  ← / →: panel",
+                    color = if (toolbarHint != null) EstuaryColors.AccentBright else EstuaryColors.TextSecondary.copy(alpha = 0.78f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                )
             }
         }
 
@@ -954,15 +1122,18 @@ fun FileManagerScreen(
 @Composable
 private fun FilePanelView(
     title: String,
+    paneIndex: Int,
     state: FilePanelState,
     isActive: Boolean,
     bookmarks: List<StorageBookmark>,
     smbShares: List<SmbShareConfig>,
     firstItemFocus: FocusRequester,
+    firstBookmarkFocus: FocusRequester,
     onActivate: () -> Unit,
     onSelectBookmark: (StorageBookmark) -> Unit,
     onEditSmbBookmark: (SmbShareConfig) -> Unit,
     onNavigateUp: () -> Unit,
+    onEntryFocused: (FileEntry) -> Unit,
     onEntryClick: (FileEntry) -> Unit,
     onEntryLongClick: (FileEntry) -> Unit,
     onToggleSelect: (FileEntry) -> Unit,
@@ -981,16 +1152,17 @@ private fun FilePanelView(
             .clip(shape)
             .background(EstuaryColors.SurfaceSolid.copy(alpha = 0.88f))
             .border(BorderStroke(if (isActive) 2.dp else 1.dp, borderColor), shape)
-            .clickable(onClick = onActivate)
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            // Use pointerInput (NOT clickable!) so D-Pad focus enters bookmarks & files instead of getting trapped on the outer panel box
+            .pointerInput(Unit) { detectTapGestures { onActivate() } }
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Panel Header + Quick Bookmarks
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -999,7 +1171,7 @@ private fun FilePanelView(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
-            bookmarks.forEach { bm ->
+            bookmarks.forEachIndexed { bmIdx, bm ->
                 val isCurrentRoot = when (val cur = state.location) {
                     is FileLocation.Local -> (bm.location as? FileLocation.Local)?.path == cur.path
                     is FileLocation.Smb -> (bm.location as? FileLocation.Smb)?.shareId == cur.shareId
@@ -1017,9 +1189,25 @@ private fun FilePanelView(
                 }
                 Row(
                     modifier = Modifier
+                        .let { m -> if (bmIdx == 0) m.focusRequester(firstBookmarkFocus) else m }
                         .clip(EstuaryShapes.Chip)
                         .background(if (isCurrentRoot) EstuaryColors.Accent.copy(alpha = 0.55f) else EstuaryColors.SurfaceElevated)
                         .estuaryFocusBorder(shape = EstuaryShapes.Chip, scaleOnFocus = 1.03f)
+                        .onFocusChanged { if (it.isFocused) onActivate() }
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when {
+                                bmIdx == 0 && ev.key == Key.DirectionLeft -> {
+                                    onExitLeft()
+                                    true
+                                }
+                                ev.key == Key.Tab -> {
+                                    onSwitchPane()
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
                         .combinedClickable(
                             onClick = { onSelectBookmark(bm) },
                             onLongClick = {
@@ -1029,15 +1217,15 @@ private fun FilePanelView(
                                 }
                             }
                         )
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
                     Text(
                         text = bm.label,
                         color = Color.White,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1051,30 +1239,41 @@ private fun FilePanelView(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
                 .background(EstuaryColors.Background.copy(alpha = 0.65f))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(if (canGoUp) EstuaryColors.SurfaceElevated else Color.Transparent)
-                    .estuaryFocusBorder(shape = CircleShape, scaleOnFocus = 1.06f)
-                    .clickable(enabled = canGoUp, onClick = onNavigateUp),
+                    .let { m ->
+                        if (canGoUp) {
+                            m.estuaryFocusBorder(shape = CircleShape, scaleOnFocus = 1.06f)
+                                .onFocusChanged { if (it.isFocused) onActivate() }
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                        onExitLeft()
+                                        true
+                                    } else false
+                                }
+                                .clickable(onClick = onNavigateUp)
+                        } else m
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     Icons.Default.ArrowUpward,
                     contentDescription = "O úroveň výš",
                     tint = if (canGoUp) Color.White else EstuaryColors.TextSecondary.copy(alpha = 0.35f),
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
             Text(
                 text = locLabel,
                 color = EstuaryColors.TextPrimary,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -1120,7 +1319,7 @@ private fun FilePanelView(
                 else -> {
                     LazyColumn(
                         state = listState,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .mouseVerticalScroll(listState)
@@ -1132,12 +1331,21 @@ private fun FilePanelView(
                                 isSelected = isSelected,
                                 modifier = Modifier
                                     .let { m -> if (idx == 0) m.focusRequester(firstItemFocus) else m }
-                                    .onFocusChanged { if (it.isFocused) onActivate() }
+                                    .onFocusChanged {
+                                        if (it.isFocused) {
+                                            onActivate()
+                                            onEntryFocused(entry)
+                                        }
+                                    }
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (ev.key) {
-                                            Key.Menu -> {
+                                            Key.Menu, Key.Info, Key.ButtonY -> {
                                                 onEntryLongClick(entry)
+                                                true
+                                            }
+                                            Key.Spacebar, Key.ButtonX -> {
+                                                onToggleSelect(entry)
                                                 true
                                             }
                                             Key.Tab -> {
@@ -1145,7 +1353,7 @@ private fun FilePanelView(
                                                 true
                                             }
                                             Key.DirectionRight -> {
-                                                if (title == "Levý panel") {
+                                                if (paneIndex == 0) {
                                                     onSwitchPane()
                                                     true
                                                 } else false
@@ -1203,9 +1411,9 @@ private fun FileEntryRow(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
             imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
@@ -1213,19 +1421,19 @@ private fun FileEntryRow(
             tint = if (isSelected) EstuaryColors.AccentBright else EstuaryColors.TextSecondary.copy(alpha = 0.6f),
             modifier = Modifier
                 .size(18.dp)
-                .clickable(onClick = onToggleSelect)
+                .pointerInput(entry.location.displayKey) { detectTapGestures { onToggleSelect() } }
         )
         Icon(
             imageVector = iconAndTint.first,
             contentDescription = null,
             tint = iconAndTint.second,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(19.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = entry.name,
                 color = Color.White,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = if (entry.isDirectory) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1237,7 +1445,7 @@ private fun FileEntryRow(
             Text(
                 text = meta,
                 color = EstuaryColors.TextSecondary,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1250,8 +1458,12 @@ private fun FmToolbarChip(
     label: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
+    hint: String? = null,
+    compact: Boolean = false,
     highlight: Boolean = false,
     onLeft: (() -> Unit)? = null,
+    onDown: (() -> Boolean)? = null,
+    onHintChange: ((String?) -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val shape = EstuaryShapes.Button
@@ -1260,25 +1472,69 @@ private fun FmToolbarChip(
             .clip(shape)
             .background(if (highlight) EstuaryColors.Accent else EstuaryColors.SurfaceElevated)
             .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.03f)
+            .onFocusChanged { st ->
+                if (onHintChange != null && hint != null) {
+                    if (st.isFocused) onHintChange(hint)
+                }
+            }
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && onLeft != null) {
-                    onLeft()
-                    true
-                } else false
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when {
+                    ev.key == Key.DirectionLeft && onLeft != null -> {
+                        onLeft()
+                        true
+                    }
+                    ev.key == Key.DirectionDown && onDown != null -> onDown()
+                    else -> false
+                }
             }
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(
+                horizontal = if (compact) 5.dp else 9.dp,
+                vertical = if (compact) 4.dp else 6.dp
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(if (compact) 13.dp else 15.dp))
         Text(
             text = label,
             color = Color.White,
-            fontSize = 11.sp,
+            fontSize = if (compact) 10.sp else 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun FmToolbarIconChip(
+    hint: String,
+    icon: ImageVector,
+    highlight: Boolean = false,
+    onDown: (() -> Boolean)? = null,
+    onHintChange: ((String?) -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    val shape = EstuaryShapes.Button
+    Box(
+        modifier = Modifier
+            .size(25.dp)
+            .clip(shape)
+            .background(if (highlight) EstuaryColors.Accent else EstuaryColors.SurfaceElevated)
+            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.05f)
+            .onFocusChanged { st ->
+                if (onHintChange != null && st.isFocused) onHintChange(hint)
+            }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && onDown != null) {
+                    onDown()
+                } else false
+            }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = hint, tint = Color.White, modifier = Modifier.size(14.dp))
     }
 }
 
@@ -1395,7 +1651,9 @@ private fun FileActionsModal(
     }
     FmModalShell(
         title = entry.name,
-        maxWidthDp = 460,
+        maxWidthDp = 500,
+        contentPaddingDp = 12,
+        contentSpacingDp = 8,
         onDismiss = onDismiss,
         firstFocus = firstFocus
     ) { closeFocus ->
@@ -1418,47 +1676,58 @@ private fun FileActionsModal(
                 text = "Cíl druhého panelu: $otherPaneLabel",
                 color = EstuaryColors.AccentBright,
                 fontSize = 11.sp,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
         EstuaryActionButton(openLabel, isPrimary = true, onClick = onOpenOrPlay, modifier = Modifier.fillMaxWidth().focusRequester(firstFocus).then(upMod))
-        EstuaryActionButton(if (isEntrySelected) "Zrušit označení" else "Označit", isPrimary = false, onClick = onToggleSelect, modifier = Modifier.fillMaxWidth())
-        EstuaryActionButton(
-            text = "Vybrat / zrušit vše",
-            isPrimary = false,
-            onClick = onSelectAll,
-            modifier = Modifier.fillMaxWidth(),
-            leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null, modifier = Modifier.size(18.dp)) }
-        )
-        EstuaryActionButton(
-            text = "Kopírovat do druhého panelu$countSuffix",
-            isPrimary = false,
-            onClick = onCopy,
-            modifier = Modifier.fillMaxWidth(),
-            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) }
-        )
-        EstuaryActionButton(
-            text = "Přesunout do druhého panelu$countSuffix",
-            isPrimary = false,
-            onClick = onMove,
-            modifier = Modifier.fillMaxWidth(),
-            leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp)) }
-        )
-        EstuaryActionButton(
-            text = "Přejmenovat",
-            isPrimary = false,
-            onClick = onRename,
-            modifier = Modifier.fillMaxWidth(),
-            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) }
-        )
-        EstuaryActionButton(
-            text = "Smazat$countSuffix",
-            isPrimary = false,
-            onClick = onDelete,
-            modifier = Modifier.fillMaxWidth(),
-            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF8A80), modifier = Modifier.size(18.dp)) }
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            EstuaryActionButton(
+                text = if (isEntrySelected) "Zrušit výběr" else "Označit",
+                isPrimary = false,
+                onClick = onToggleSelect,
+                modifier = Modifier.weight(1f)
+            )
+            EstuaryActionButton(
+                text = "Vybrat vše",
+                isPrimary = false,
+                onClick = onSelectAll,
+                modifier = Modifier.weight(1f),
+                leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null, modifier = Modifier.size(16.dp)) }
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            EstuaryActionButton(
+                text = "Kopírovat$countSuffix",
+                isPrimary = false,
+                onClick = onCopy,
+                modifier = Modifier.weight(1f),
+                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) }
+            )
+            EstuaryActionButton(
+                text = "Přesunout$countSuffix",
+                isPrimary = false,
+                onClick = onMove,
+                modifier = Modifier.weight(1f),
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp)) }
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            EstuaryActionButton(
+                text = "Přejmenovat",
+                isPrimary = false,
+                onClick = onRename,
+                modifier = Modifier.weight(1f),
+                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp)) }
+            )
+            EstuaryActionButton(
+                text = "Smazat$countSuffix",
+                isPrimary = false,
+                onClick = onDelete,
+                modifier = Modifier.weight(1f),
+                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF8A80), modifier = Modifier.size(16.dp)) }
+            )
+        }
     }
 }
 
