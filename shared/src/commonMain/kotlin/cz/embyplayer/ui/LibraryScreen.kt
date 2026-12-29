@@ -1700,8 +1700,8 @@ fun KodiMediaListScreen(
                     modifier = Modifier
                         .width(320.dp)
                         .fillMaxHeight()
-                        .focusGroup()
                         .focusProperties { onExit = { if (!isKeyboardOpen) cancelFocusChange() } }
+                        .focusGroup()
                         .pointerInput(Unit) { detectTapGestures { /* consume */ } }
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {

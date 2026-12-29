@@ -722,8 +722,8 @@ fun EmbyApp(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(EstuaryColors.Background)
-                        .focusGroup()
                         .focusProperties { onEnter = { if (playerState.isActive || hasAnyModal) cancelFocusChange() } }
+                        .focusGroup()
                 ) {
                 val isLandscape = maxWidth > maxHeight
                 val useBottomNav = !isLandscape && maxWidth < 600.dp

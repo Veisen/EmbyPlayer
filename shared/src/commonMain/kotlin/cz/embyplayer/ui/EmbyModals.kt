@@ -157,8 +157,8 @@ fun KodiStreamSelectionDialog(
                 .fillMaxWidth(0.88f)
                 .heightIn(max = 560.dp)
                 .pointerInput(Unit) { detectTapGestures { /* consume */ } }
-                .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
         ) {
             Column {
                 Row(
@@ -333,8 +333,8 @@ fun KodiResumeChoiceDialog(
                 .widthIn(min = 300.dp, max = 460.dp)
                 .fillMaxWidth(0.84f)
                 .pointerInput(Unit) { detectTapGestures { /* consume */ } }
-                .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
         ) {
             Column {
                 val m = LocalAppStrings.current.modals
@@ -480,8 +480,8 @@ fun KodiContextMenuDialog(
                 .widthIn(min = 300.dp, max = 440.dp)
                 .fillMaxWidth(0.82f)
                 .pointerInput(Unit) { detectTapGestures { /* consume */ } }
-                .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
         ) {
             Column {
                 val strings = LocalAppStrings.current
@@ -3079,8 +3079,8 @@ fun StillWatchingDialog(
             modifier = Modifier
                 .widthIn(min = 300.dp, max = 460.dp)
                 .fillMaxWidth(0.84f)
-                .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
         ) {
             Column(
                 modifier = Modifier.padding(22.dp),

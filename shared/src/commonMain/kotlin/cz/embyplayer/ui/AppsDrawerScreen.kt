@@ -1015,8 +1015,8 @@ internal fun TvAppContextMenuDialog(
                 .width(420.dp)
                 .fillMaxWidth(0.82f)
                 .pointerInput(Unit) { detectTapGestures { /* consume */ } }
-                .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
         ) {
             Column {
                 Column(

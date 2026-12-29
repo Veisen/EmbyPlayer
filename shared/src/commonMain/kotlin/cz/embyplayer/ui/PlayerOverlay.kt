@@ -159,6 +159,7 @@ fun EstuaryPlayerScreen(
     var showChaptersDialog by remember { mutableStateOf(false) }
     var showToolsDialog by remember { mutableStateOf(false) }
     var showSyncDialog by remember { mutableStateOf(false) }
+    var returnToToolsOnDismiss by remember { mutableStateOf(false) }
     var lastInteractionTick by remember { mutableIntStateOf(0) }
     var chapterFeedbackVisible by remember { mutableStateOf(false) }
     var chapterFeedbackText by remember { mutableStateOf("") }
@@ -316,27 +317,30 @@ fun EstuaryPlayerScreen(
 
     val anySubDialogOpen = showAudioDialog || showSubtitleDialog || showChaptersDialog || showToolsDialog || showSyncDialog
 
+    val dismissSubDialog: () -> Unit = {
+        val reopenTools = returnToToolsOnDismiss
+        returnToToolsOnDismiss = false
+        when {
+            showSyncDialog -> showSyncDialog = false
+            showChaptersDialog -> showChaptersDialog = false
+            showAudioDialog -> showAudioDialog = false
+            showSubtitleDialog -> showSubtitleDialog = false
+        }
+        if (reopenTools) {
+            showToolsDialog = true
+        }
+    }
+
     DisposableEffect(Unit) {
         onRegisterBackIntercept {
             when {
-                showSyncDialog -> {
-                    showSyncDialog = false
+                showSyncDialog || showChaptersDialog || showAudioDialog || showSubtitleDialog -> {
+                    dismissSubDialog()
                     true
                 }
                 showToolsDialog -> {
+                    returnToToolsOnDismiss = false
                     showToolsDialog = false
-                    true
-                }
-                showChaptersDialog -> {
-                    showChaptersDialog = false
-                    true
-                }
-                showAudioDialog -> {
-                    showAudioDialog = false
-                    true
-                }
-                showSubtitleDialog -> {
-                    showSubtitleDialog = false
                     true
                 }
                 controlsVisible && !playerState.isExternalDesktopWindow -> {
@@ -405,11 +409,12 @@ fun EstuaryPlayerScreen(
 
                 if (anySubDialogOpen) {
                     if (event.key == Key.Back || event.key == Key.Escape || event.key == Key.Backspace) {
-                        showSyncDialog = false
-                        showToolsDialog = false
-                        showChaptersDialog = false
-                        showAudioDialog = false
-                        showSubtitleDialog = false
+                        if (showSyncDialog || showChaptersDialog || showAudioDialog || showSubtitleDialog) {
+                            dismissSubDialog()
+                        } else {
+                            returnToToolsOnDismiss = false
+                            showToolsDialog = false
+                        }
                         return@onPreviewKeyEvent true
                     }
                     return@onPreviewKeyEvent false
@@ -1421,26 +1426,38 @@ fun EstuaryPlayerScreen(
                             PlayerOsdSmallAction(
                                 icon = Icons.AutoMirrored.Filled.FormatListBulleted,
                                 label = p.chaptersCount(chapters.size),
-                                onClick = { showChaptersDialog = true },
+                                onClick = {
+                                    returnToToolsOnDismiss = false
+                                    showChaptersDialog = true
+                                },
                                 onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
                             )
                         }
                         PlayerOsdIconButton(
                             icon = Icons.Default.Audiotrack,
                             contentDescription = p.audioTracks,
-                            onClick = { showAudioDialog = true },
+                            onClick = {
+                                returnToToolsOnDismiss = false
+                                showAudioDialog = true
+                            },
                             onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
                         )
                         PlayerOsdIconButton(
                             icon = Icons.Default.Subtitles,
                             contentDescription = p.subtitles,
-                            onClick = { showSubtitleDialog = true },
+                            onClick = {
+                                returnToToolsOnDismiss = false
+                                showSubtitleDialog = true
+                            },
                             onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
                         )
                         PlayerOsdIconButton(
                             icon = Icons.Default.Settings,
                             contentDescription = p.playbackSettings,
-                            onClick = { showToolsDialog = true },
+                            onClick = {
+                                returnToToolsOnDismiss = false
+                                showToolsDialog = true
+                            },
                             onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
                         )
                     }
@@ -1481,9 +1498,10 @@ fun EstuaryPlayerScreen(
                 apiClient = apiClient,
                 onSelectChapter = { chap ->
                     onSeekTo(chap.startPositionMs)
+                    returnToToolsOnDismiss = false
                     showChaptersDialog = false
                 },
-                onDismiss = { showChaptersDialog = false }
+                onDismiss = dismissSubDialog
             )
         }
 
@@ -1497,9 +1515,10 @@ fun EstuaryPlayerScreen(
                 allowDisable = false,
                 onSelect = { stream ->
                     if (stream != null) onSelectAudioStream(stream)
+                    returnToToolsOnDismiss = false
                     showAudioDialog = false
                 },
-                onDismiss = { showAudioDialog = false }
+                onDismiss = dismissSubDialog
             )
         }
 
@@ -1513,9 +1532,10 @@ fun EstuaryPlayerScreen(
                 allowDisable = true,
                 onSelect = { stream ->
                     onSelectSubtitleStream(stream)
+                    returnToToolsOnDismiss = false
                     showSubtitleDialog = false
                 },
-                onDismiss = { showSubtitleDialog = false }
+                onDismiss = dismissSubDialog
             )
         }
 
@@ -1526,18 +1546,22 @@ fun EstuaryPlayerScreen(
                 hasChapters = chapters.isNotEmpty(),
                 voiceSearchSupported = voiceSearchSupported,
                 onOpenChapters = {
+                    returnToToolsOnDismiss = true
                     showToolsDialog = false
                     showChaptersDialog = true
                 },
                 onOpenAudio = {
+                    returnToToolsOnDismiss = true
                     showToolsDialog = false
                     showAudioDialog = true
                 },
                 onOpenSubtitles = {
+                    returnToToolsOnDismiss = true
                     showToolsDialog = false
                     showSubtitleDialog = true
                 },
                 onOpenSync = {
+                    returnToToolsOnDismiss = true
                     showToolsDialog = false
                     showSyncDialog = true
                 },
@@ -1545,14 +1569,19 @@ fun EstuaryPlayerScreen(
                 sleepTimerRemainingSec = sleepTimerRemainingSec,
                 onSetSleepTimerSec = { sleepTimerRemainingSec = it },
                 onPlayNext = {
+                    returnToToolsOnDismiss = false
                     showToolsDialog = false
                     onPlayNext()
                 },
                 onVoiceSearch = {
+                    returnToToolsOnDismiss = false
                     showToolsDialog = false
                     onVoiceSearch()
                 },
-                onDismiss = { showToolsDialog = false }
+                onDismiss = {
+                    returnToToolsOnDismiss = false
+                    showToolsDialog = false
+                }
             )
         }
 
@@ -1562,7 +1591,7 @@ fun EstuaryPlayerScreen(
                 subtitleDelayMs = playerState.subtitleDelayMs,
                 onAdjustAudioDelay = onAdjustAudioDelay,
                 onAdjustSubtitleDelay = onAdjustSubtitleDelay,
-                onDismiss = { showSyncDialog = false }
+                onDismiss = dismissSubDialog
             )
         }
     }
@@ -1714,8 +1743,8 @@ private fun ChaptersOverlay(
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth(0.9f)
-                .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
                 .pointerInput(Unit) { detectTapGestures { /* consume */ } }
         ) {
             Column(
@@ -1884,8 +1913,8 @@ private fun PlayerToolsOverlay(
             modifier = Modifier
                 .widthIn(max = 460.dp)
                 .fillMaxWidth(0.9f)
-                .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
                 .pointerInput(Unit) { detectTapGestures { /* consume */ } }
         ) {
             Column(
@@ -2107,8 +2136,8 @@ private fun SyncOffsetOverlay(
             modifier = Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth(0.9f)
-                .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
                 .pointerInput(Unit) { detectTapGestures { /* consume */ } }
         ) {
             Column(
@@ -2207,8 +2236,8 @@ private fun TrackSelectorOverlay(
             modifier = Modifier
                 .widthIn(max = 460.dp)
                 .fillMaxWidth(0.9f)
-                .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
                 .pointerInput(Unit) { detectTapGestures { /* consume */ } }
         ) {
             Column(

@@ -551,8 +551,8 @@ private fun OnScreenKeyboardOverlay(
             modifier = Modifier
                 .widthIn(max = 820.dp)
                 .fillMaxWidth(0.92f)
-                .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
                 .pointerInput(Unit) { detectTapGestures { /* consume */ } }
         ) {
             Column(
