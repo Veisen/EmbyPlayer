@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -34,8 +35,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -1820,6 +1823,7 @@ private fun PlayerToolsOverlay(
     onDismiss: () -> Unit
 ) {
     val firstFocus = remember { FocusRequester() }
+    val toolsScrollState = rememberScrollState()
     LaunchedEffect(Unit) {
         runCatching { firstFocus.requestFocus() }
     }
@@ -1828,7 +1832,8 @@ private fun PlayerToolsOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xAA000000))
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            .padding(vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -1865,6 +1870,15 @@ private fun PlayerToolsOverlay(
                         Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = EstuaryColors.TextSecondary)
                     }
                 }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .mouseVerticalScroll(toolsScrollState)
+                        .verticalScroll(toolsScrollState),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
 
                 // Technical diagnostics summary
                 val infoParts = listOfNotNull(
@@ -1988,6 +2002,7 @@ private fun PlayerToolsOverlay(
                         leadingIcon = { Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp)) }
                     )
                 }
+                }
             }
         }
     }
@@ -2002,6 +2017,7 @@ private fun SyncOffsetOverlay(
     onDismiss: () -> Unit
 ) {
     val firstFocusRequester = remember { FocusRequester() }
+    val syncScrollState = rememberScrollState()
     LaunchedEffect(Unit) {
         runCatching { firstFocusRequester.requestFocus() }
     }
@@ -2010,7 +2026,8 @@ private fun SyncOffsetOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xAA000000))
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            .padding(vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -2040,15 +2057,24 @@ private fun SyncOffsetOverlay(
                         Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = EstuaryColors.TextSecondary)
                     }
                 }
-                Text(LocalAppStrings.current.player.audioDelayMs(audioDelayMs), color = EstuaryColors.TextPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EstuaryActionButton("-100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(-100L) }, modifier = Modifier.weight(1f).focusRequester(firstFocusRequester))
-                    EstuaryActionButton("+100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(100L) }, modifier = Modifier.weight(1f))
-                }
-                Text(LocalAppStrings.current.player.subtitleDelayMs(subtitleDelayMs), color = EstuaryColors.TextPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EstuaryActionButton("-100 ms", isPrimary = false, onClick = { onAdjustSubtitleDelay(-100L) }, modifier = Modifier.weight(1f))
-                    EstuaryActionButton("+100 ms", isPrimary = false, onClick = { onAdjustSubtitleDelay(100L) }, modifier = Modifier.weight(1f))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .mouseVerticalScroll(syncScrollState)
+                        .verticalScroll(syncScrollState),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(LocalAppStrings.current.player.audioDelayMs(audioDelayMs), color = EstuaryColors.TextPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        EstuaryActionButton("-100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(-100L) }, modifier = Modifier.weight(1f).focusRequester(firstFocusRequester))
+                        EstuaryActionButton("+100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(100L) }, modifier = Modifier.weight(1f))
+                    }
+                    Text(LocalAppStrings.current.player.subtitleDelayMs(subtitleDelayMs), color = EstuaryColors.TextPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        EstuaryActionButton("-100 ms", isPrimary = false, onClick = { onAdjustSubtitleDelay(-100L) }, modifier = Modifier.weight(1f))
+                        EstuaryActionButton("+100 ms", isPrimary = false, onClick = { onAdjustSubtitleDelay(100L) }, modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -2073,7 +2099,8 @@ private fun TrackSelectorOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xAA000000))
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            .padding(vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -2113,7 +2140,10 @@ private fun TrackSelectorOverlay(
                 LazyColumn(
                     state = trackListState,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.height(260.dp).mouseVerticalScroll(trackListState)
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = 260.dp)
+                        .mouseVerticalScroll(trackListState)
                 ) {
                     if (allowDisable) {
                         item {

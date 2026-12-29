@@ -81,6 +81,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -700,6 +701,7 @@ fun KodiDetailedInfoDialog(
         contentAlignment = Alignment.Center
     ) {
         val compact = maxWidth < 740.dp
+        val shortHeight = maxHeight < 520.dp
 
         Surface(
             color = EstuaryColors.SidebarBackground,
@@ -709,7 +711,7 @@ fun KodiDetailedInfoDialog(
             modifier = Modifier
                 .widthIn(max = 1040.dp)
                 .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.88f)
+                .fillMaxHeight(if (shortHeight) 0.94f else 0.88f)
                 .pointerInput(Unit) { detectTapGestures { /* consume */ } }
                 .focusProperties { onExit = { cancelFocusChange() } }
                 .focusGroup()
@@ -724,7 +726,10 @@ fun KodiDetailedInfoDialog(
                                 listOf(EstuaryColors.BannerGradientStart, EstuaryColors.BannerGradientEnd)
                             )
                         )
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .padding(
+                            horizontal = if (shortHeight) 16.dp else 20.dp,
+                            vertical = if (shortHeight) 8.dp else 12.dp
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -793,7 +798,7 @@ fun KodiDetailedInfoDialog(
                             .mouseVerticalScroll(infoScrollState)
                             .verticalScroll(infoScrollState)
                             .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (shortHeight) 10.dp else 14.dp)
                     ) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -856,7 +861,7 @@ fun KodiDetailedInfoDialog(
                         }
                         val overviewModifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 185.dp)
+                            .heightIn(max = if (shortHeight) 84.dp else 185.dp)
                             .clip(EstuaryShapes.Card)
                             .then(
                                 if (hasOverviewText) {
@@ -1144,20 +1149,31 @@ fun KodiDetailedInfoDialog(
 
                 if (compact) {
                     Column(
-                        modifier = Modifier.weight(1f).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clipToBounds()
+                            .padding(if (shortHeight) 12.dp else 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (shortHeight) 8.dp else 12.dp)
                     ) {
                         infoContent(Modifier.weight(1f).fillMaxWidth())
                         KodiMediaFlagsBar(item = item)
                     }
                 } else {
+                    val posterScrollState = rememberScrollState()
                     Row(
-                        modifier = Modifier.weight(1f).padding(20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clipToBounds()
+                            .padding(if (shortHeight) 12.dp else 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (shortHeight) 14.dp else 20.dp)
                     ) {
                         Column(
-                            modifier = Modifier.width(220.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .width(if (shortHeight) 128.dp else 220.dp)
+                                .fillMaxHeight()
+                                .mouseVerticalScroll(posterScrollState)
+                                .verticalScroll(posterScrollState),
+                            verticalArrangement = Arrangement.spacedBy(if (shortHeight) 8.dp else 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Box(
