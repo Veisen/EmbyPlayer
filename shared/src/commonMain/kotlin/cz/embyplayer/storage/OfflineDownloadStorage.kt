@@ -30,7 +30,11 @@ data class OfflineDownloadItem(
 interface OfflineDownloadStorage {
     val downloadDirectoryPath: String
     val canOpenDirectory: Boolean
+    val canChangeDirectory: Boolean get() = false
+    val hasCustomDirectory: Boolean get() = false
     fun openDownloadDirectory() {}
+    fun pickDownloadDirectory(onChanged: (Result<String>) -> Unit) {}
+    fun resetDownloadDirectory(onChanged: (String) -> Unit) {}
     suspend fun loadIndex(): List<OfflineDownloadItem>
     suspend fun saveIndex(items: List<OfflineDownloadItem>)
     fun targetFilePath(itemId: String, title: String, container: String): String
@@ -40,6 +44,7 @@ interface OfflineDownloadStorage {
         url: String,
         headers: Map<String, String>,
         destPath: String,
+        onDestinationResolved: (String) -> Unit = {},
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Long
     fun onDownloadStarted(itemId: String, title: String) {}
@@ -62,6 +67,7 @@ object NoOpOfflineDownloadStorage : OfflineDownloadStorage {
         url: String,
         headers: Map<String, String>,
         destPath: String,
+        onDestinationResolved: (String) -> Unit,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Long = 0L
 }

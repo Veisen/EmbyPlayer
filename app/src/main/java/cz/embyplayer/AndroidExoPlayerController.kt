@@ -18,6 +18,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -149,8 +150,10 @@ class AndroidExoPlayerController(
             }
         }
 
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+
         val mediaSourceFactory = DefaultMediaSourceFactory(context)
-            .setDataSourceFactory(httpFactory)
+            .setDataSourceFactory(dataSourceFactory)
             .setLoadErrorHandlingPolicy(resilientLoadErrorPolicy)
 
         val loadControl = DefaultLoadControl.Builder()
@@ -437,7 +440,8 @@ class AndroidExoPlayerController(
                         setDefaultRequestProperties(combinedHeaders)
                     }
                 }
-            val msFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory)
+            val msFactory = DefaultMediaSourceFactory(context)
+                .setDataSourceFactory(DefaultDataSource.Factory(context, httpFactory))
             val videoSource = msFactory.createMediaSource(mediaItem)
             val audioSource = msFactory.createMediaSource(MediaItem.fromUri(separateAudio))
             exo.setMediaSource(MergingMediaSource(videoSource, audioSource), startMs)

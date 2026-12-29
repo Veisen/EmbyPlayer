@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var playerController: AndroidExoPlayerController
     private lateinit var voiceSearchController: AndroidVoiceSearchController
+    private lateinit var offlineDownloadStorage: AndroidOfflineDownloadStorage
     private lateinit var viewModel: EmbyAppViewModel
     private lateinit var displayManager: DisplayManager
     private lateinit var inputManager: InputManager
@@ -74,6 +75,13 @@ class MainActivity : ComponentActivity() {
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* handled gracefully by AndroidOfflineDownloadStorage */ }
+    private val openDownloadTreeLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (::offlineDownloadStorage.isInitialized) {
+            offlineDownloadStorage.handlePickedTreeUri(uri)
+        }
+    }
 
     @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,6 +117,23 @@ class MainActivity : ComponentActivity() {
 
         playerController = AndroidExoPlayerController(applicationContext)
         voiceSearchController = AndroidVoiceSearchController(this)
+        offlineDownloadStorage = AndroidOfflineDownloadStorage(
+            context = applicationContext,
+            onEnsureNotificationPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    runCatching {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            },
+            onLaunchDirectoryPicker = {
+                runCatching {
+                    openDownloadTreeLauncher.launch(null)
+                }.onFailure { err ->
+                    offlineDownloadStorage.handlePickerUnavailable(err)
+                }
+            }
+        )
         viewModel = EmbyAppViewModel(
             apiClient = EmbyApiClient(),
             storage = AndroidPreferencesStorage(applicationContext),
@@ -116,16 +141,7 @@ class MainActivity : ComponentActivity() {
             platformKind = platformKind,
             cacheStorage = AndroidLibraryCacheStorage(applicationContext),
             voiceSearchController = voiceSearchController,
-            downloadStorage = AndroidOfflineDownloadStorage(
-                context = applicationContext,
-                onEnsureNotificationPermission = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        runCatching {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    }
-                }
-            )
+            downloadStorage = offlineDownloadStorage
         )
 
         if (platformKind == PlatformKind.ANDROID_TV || TvLauncherPublisher.isAndroidTv(applicationContext)) {

@@ -623,6 +623,8 @@ data class SettingsStrings(
     val offlineCardTitle: String,
     val folderPrefix: (path: String) -> String,
     val openFolderButton: String,
+    val changeFolderButton: String = "Change folder",
+    val resetFolderButton: String = "Use default",
     val noOfflineDownloads: String,
     val dlStatusDownloading: (size: String, pct: Int) -> String,
     val dlStatusCompleted: (size: String) -> String,

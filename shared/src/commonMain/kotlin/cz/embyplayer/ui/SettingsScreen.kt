@@ -195,9 +195,13 @@ fun SettingsScreen(
     offlineDownloads: List<OfflineDownloadItem> = emptyList(),
     downloadDirectoryPath: String = "",
     canOpenDownloadDirectory: Boolean = false,
+    canChangeDownloadDirectory: Boolean = false,
+    hasCustomDownloadDirectory: Boolean = false,
     onPlayOfflineDownload: (OfflineDownloadItem) -> Unit = {},
     onCancelOrDeleteDownload: (String) -> Unit = {},
     onOpenDownloadDirectory: () -> Unit = {},
+    onPickDownloadDirectory: () -> Unit = {},
+    onResetDownloadDirectory: () -> Unit = {},
     onTogglePassthrough: (Boolean) -> Unit,
     onToggleCodec: (AudioCodec, Boolean) -> Unit,
     onTogglePcmFallback: (Boolean) -> Unit,
@@ -1380,13 +1384,35 @@ fun SettingsScreen(
                             color = EstuaryColors.TextSecondary
                         )
                     }
-                    if (canOpenDownloadDirectory) {
-                        EstuaryActionButton(
-                            text = st.openFolderButton,
-                            isPrimary = false,
-                            onClick = onOpenDownloadDirectory,
-                            leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) }
-                        )
+                    if (canOpenDownloadDirectory || canChangeDownloadDirectory || hasCustomDownloadDirectory) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (canChangeDownloadDirectory) {
+                                EstuaryActionButton(
+                                    text = st.changeFolderButton,
+                                    isPrimary = false,
+                                    onClick = onPickDownloadDirectory,
+                                    leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) }
+                                )
+                            }
+                            if (canOpenDownloadDirectory) {
+                                EstuaryActionButton(
+                                    text = st.openFolderButton,
+                                    isPrimary = false,
+                                    onClick = onOpenDownloadDirectory,
+                                    leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) }
+                                )
+                            }
+                            if (hasCustomDownloadDirectory) {
+                                EstuaryActionButton(
+                                    text = st.resetFolderButton,
+                                    isPrimary = false,
+                                    onClick = onResetDownloadDirectory
+                                )
+                            }
+                        }
                     }
                     if (offlineDownloads.isEmpty()) {
                         Text(

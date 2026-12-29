@@ -190,6 +190,8 @@ data class EmbyAppUiState(
     val downloadToast: DownloadToast? = null,
     val downloadDirectoryPath: String = "",
     val canOpenDownloadDirectory: Boolean = false,
+    val canChangeDownloadDirectory: Boolean = false,
+    val hasCustomDownloadDirectory: Boolean = false,
     val connectionTestStatus: String? = null,
     val isTestingConnection: Boolean = false,
     val pendingPinPromptTitle: String? = null,
@@ -394,6 +396,8 @@ class EmbyAppViewModel(
                     offlineDownloads = savedDownloads,
                     downloadDirectoryPath = downloadStorage.downloadDirectoryPath,
                     canOpenDownloadDirectory = downloadStorage.canOpenDirectory,
+                    canChangeDownloadDirectory = downloadStorage.canChangeDirectory,
+                    hasCustomDownloadDirectory = downloadStorage.hasCustomDirectory,
                     voiceSearchSupported = voiceSearchController.isSupported
                 )
             }
@@ -2963,6 +2967,17 @@ class EmbyAppViewModel(
                     url = url,
                     headers = headers,
                     destPath = destPath,
+                    onDestinationResolved = { resolvedPath ->
+                        val updated = _uiState.value.offlineDownloads.map {
+                            if (it.itemId == item.id && it.filePath != resolvedPath) {
+                                it.copy(filePath = resolvedPath)
+                            } else {
+                                it
+                            }
+                        }
+                        _uiState.update { it.copy(offlineDownloads = updated) }
+                        scope.launch { downloadStorage.saveIndex(updated) }
+                    },
                     onProgress = { downloaded, total ->
                         downloadStorage.onDownloadProgress(item.id, displayTitle, downloaded, total)
                         _uiState.update { state ->
@@ -3089,6 +3104,37 @@ class EmbyAppViewModel(
         downloadStorage.openDownloadDirectory()
     }
 
+    fun pickDownloadDirectory() {
+        downloadStorage.pickDownloadDirectory { result ->
+            result.onSuccess { newPath ->
+                _uiState.update {
+                    it.copy(
+                        downloadDirectoryPath = newPath,
+                        canOpenDownloadDirectory = downloadStorage.canOpenDirectory,
+                        hasCustomDownloadDirectory = downloadStorage.hasCustomDirectory,
+                        errorBanner = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(errorBanner = err.message ?: "Nepodařilo se vybrat složku pro stahování.")
+                }
+            }
+        }
+    }
+
+    fun resetDownloadDirectory() {
+        downloadStorage.resetDownloadDirectory { defaultPath ->
+            _uiState.update {
+                it.copy(
+                    downloadDirectoryPath = defaultPath,
+                    canOpenDownloadDirectory = downloadStorage.canOpenDirectory,
+                    hasCustomDownloadDirectory = downloadStorage.hasCustomDirectory
+                )
+            }
+        }
+    }
+
     fun playOfflineDownload(entry: OfflineDownloadItem) {
         if (!downloadStorage.fileExists(entry.filePath)) {
             _uiState.update { it.copy(errorBanner = "Stažený soubor už na disku neexistuje.") }
@@ -3107,7 +3153,11 @@ class EmbyAppViewModel(
             type = entry.type,
             seriesName = entry.seriesName
         )
-        val fileUrl = if (entry.filePath.startsWith("file://")) entry.filePath else "file://${entry.filePath.replace('\\', '/')}"
+        val fileUrl = when {
+            entry.filePath.startsWith("content://") -> entry.filePath
+            entry.filePath.startsWith("file://") -> entry.filePath
+            else -> "file://${entry.filePath.replace('\\', '/')}"
+        }
         val resolved = cz.embyplayer.emby.ResolvedPlayback(
             item = offlineItem,
             mediaSource = cz.embyplayer.model.EmbyMediaSource(
