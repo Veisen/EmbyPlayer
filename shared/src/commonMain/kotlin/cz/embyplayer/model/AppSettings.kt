@@ -162,7 +162,8 @@ data class PlaybackSettings(
     val tvLauncherModeEnabled: Boolean = false,
     val tvLauncherShowSideloadedApps: Boolean = true,
     val tvPinnedAppPackages: List<String> = emptyList(),
-    val tvHiddenAppPackages: List<String> = emptyList()
+    val tvHiddenAppPackages: List<String> = emptyList(),
+    val smbShares: List<SmbShareConfig> = emptyList()
 )
 
 enum class OnScreenKeyboardMode(

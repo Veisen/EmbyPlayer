@@ -116,6 +116,7 @@ sealed interface AppRoute {
     data object SystemControls : AppRoute
     data object YouTube : AppRoute
     data object Apps : AppRoute
+    data object FileManager : AppRoute
 }
 
 @Immutable
@@ -350,6 +351,7 @@ class EmbyAppViewModel(
     var playerBackIntercept: (() -> Boolean)? = null
     var customKeyboardBackIntercept: (() -> Boolean)? = null
     var screensaverBackIntercept: (() -> Boolean)? = null
+    var fileManagerBackIntercept: (() -> Boolean)? = null
     var onHomeDataUpdated: ((ServerSession, List<EmbyItem>, List<HomeSection>) -> Unit)? = null
     var onLoggedOut: (() -> Unit)? = null
 
@@ -1791,6 +1793,7 @@ class EmbyAppViewModel(
                 cz.embyplayer.system.TvAppsLauncher.refreshStatus()
                 cz.embyplayer.system.TvAppsLauncher.refreshApps()
             }
+            is AppRoute.FileManager -> Unit
         }
     }
 
@@ -1813,6 +1816,9 @@ class EmbyAppViewModel(
         }
         val state = _uiState.value
         if (state.currentRoute is AppRoute.YouTube && !playerState.value.isActive && youTubeController.handleBack()) {
+            return true
+        }
+        if (state.currentRoute is AppRoute.FileManager && !playerState.value.isActive && fileManagerBackIntercept?.invoke() == true) {
             return true
         }
         if (state.stillWatchingPrompt != null) {
@@ -3183,6 +3189,48 @@ class EmbyAppViewModel(
         )
     }
 
+    fun playLocalOrSmbFile(title: String, streamUrl: String, container: String?) {
+        val session = _uiState.value.session ?: ServerSession(
+            serverUrl = "http://localhost",
+            userId = "local",
+            username = "Local",
+            accessToken = ""
+        )
+        val localSession = session.copy(isUsingRemoteUrl = false, remoteAuthToken = "")
+        val itemType = when (container?.lowercase()) {
+            "mp3", "flac", "aac", "m4a", "ogg", "opus", "wav", "wma", "ac3", "dts", "eac3" -> "Audio"
+            else -> "Movie"
+        }
+        val mediaItem = EmbyItem(
+            id = "fm-${streamUrl.hashCode()}",
+            name = title,
+            type = itemType
+        )
+        val resolved = cz.embyplayer.emby.ResolvedPlayback(
+            item = mediaItem,
+            mediaSource = cz.embyplayer.model.EmbyMediaSource(
+                id = "fm-src-${streamUrl.hashCode()}",
+                name = if (streamUrl.startsWith("http://127.0.0.1")) "SMB síťový soubor" else "Lokální soubor",
+                container = container
+            ),
+            streamUrl = streamUrl,
+            playbackMethod = cz.embyplayer.model.PlaybackMethod.DIRECT_PLAY,
+            playSessionId = null,
+            selectedAudioStreamIndex = null,
+            selectedSubtitleStreamIndex = null,
+            isPassthroughEligible = false,
+            audioCodec = null,
+            videoCodec = null,
+            startPositionMs = 0L
+        )
+        playerController.play(
+            resolved = resolved,
+            session = localSession,
+            audioSettings = _uiState.value.audioSettings,
+            playbackSettings = _uiState.value.playbackSettings
+        )
+    }
+
     fun toggleWatched(item: EmbyItem) {
         val session = _uiState.value.session ?: return
         val newPlayed = !(item.userData?.played ?: false)
@@ -3565,6 +3613,7 @@ class EmbyAppViewModel(
                     is AppRoute.SystemControls -> "System Controls"
                     is AppRoute.YouTube -> "YouTube"
                     is AppRoute.Apps -> "Apps"
+                    is AppRoute.FileManager -> "File Manager"
                 },
                 focusedItemId = currentFocusedItem(currentState)?.id,
                 focusedItemName = currentFocusedItem(currentState)?.name,

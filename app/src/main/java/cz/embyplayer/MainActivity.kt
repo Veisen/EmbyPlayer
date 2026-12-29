@@ -51,6 +51,7 @@ import androidx.media3.ui.SubtitleView
 import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.model.PlatformKind
 import cz.embyplayer.state.EmbyAppViewModel
+import cz.embyplayer.files.FileManagerPlatform
 import cz.embyplayer.system.AppUpdateInstaller
 import cz.embyplayer.system.TvAppsLauncher
 import cz.embyplayer.ui.EmbyApp
@@ -87,6 +88,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppUpdateInstaller.configure(applicationContext) { file ->
+            FileProvider.getUriForFile(applicationContext, "cz.embyplayer.fileprovider", file)
+        }
+        FileManagerPlatform.configure(applicationContext) { file ->
             FileProvider.getUriForFile(applicationContext, "cz.embyplayer.fileprovider", file)
         }
         TvAppsLauncher.configure(applicationContext) { ctx ->

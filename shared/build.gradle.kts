@@ -54,13 +54,24 @@ kotlin {
             implementation(libs.coil.network.ktor3)
         }
 
-        androidMain.dependencies {
-            implementation(libs.ktor.client.okhttp)
-            implementation(libs.zxing.core)
-            implementation(libs.newpipe.extractor)
+        val jvmSharedMain = create("jvmSharedMain") {
+            dependsOn(commonMain.get())
+            dependencies {
+                implementation(libs.smbj)
+            }
+        }
+
+        androidMain {
+            dependsOn(jvmSharedMain)
+            dependencies {
+                implementation(libs.ktor.client.okhttp)
+                implementation(libs.zxing.core)
+                implementation(libs.newpipe.extractor)
+            }
         }
 
         val desktopMain by getting {
+            dependsOn(jvmSharedMain)
             dependencies {
                 implementation(libs.ktor.client.cio)
                 implementation(libs.kotlinx.coroutines.swing)

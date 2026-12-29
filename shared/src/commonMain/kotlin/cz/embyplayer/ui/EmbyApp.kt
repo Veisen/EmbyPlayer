@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -1429,6 +1430,23 @@ fun EmbyApp(
                                             onRegisterRecoverFocus = { screenRecoverFocus = it }
                                         )
                                     }
+
+                                    is AppRoute.FileManager -> {
+                                        FileManagerScreen(
+                                            playbackSettings = uiState.playbackSettings,
+                                            offlineDownloadPath = uiState.downloadDirectoryPath,
+                                            isCompactWidth = isCompactWidth,
+                                            onUpdatePlaybackSettings = viewModel::updatePlaybackSettings,
+                                            onPlayMedia = { title, streamUrl, container ->
+                                                viewModel.playLocalOrSmbFile(title, streamUrl, container)
+                                            },
+                                            onRegisterBackIntercept = { handler ->
+                                                viewModel.fileManagerBackIntercept = handler
+                                            },
+                                            onExitLeftToSidebar = { focusActiveSidebar() },
+                                            onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2340,6 +2358,16 @@ private fun EstuarySidebar(
             )
         }
 
+        val filesReq = remember { FocusRequester() }
+        SidebarItem(
+            label = "Soubory",
+            icon = Icons.Default.FolderOpen,
+            selected = currentRoute is AppRoute.FileManager,
+            focusRequester = filesReq,
+            onFocused = { onSidebarItemFocused(filesReq, SidebarPreviewTarget.Settings) },
+            onClick = { onNavigate(AppRoute.FileManager) }
+        )
+
         Spacer(modifier = Modifier.weight(1f, fill = false))
         HorizontalDivider(
             color = EstuaryColors.BorderSubtle,
@@ -2517,6 +2545,15 @@ private fun EstuaryBottomNavigation(
                 )
             )
         }
+        add(
+            BottomNavTab(
+                id = "files",
+                label = "Soubory",
+                icon = Icons.Default.FolderOpen,
+                selected = currentRoute is AppRoute.FileManager,
+                onClick = { onNavigate(AppRoute.FileManager) }
+            )
+        )
         add(
             BottomNavTab(
                 id = "search",
