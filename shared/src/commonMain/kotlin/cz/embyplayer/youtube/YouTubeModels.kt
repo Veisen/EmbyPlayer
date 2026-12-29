@@ -74,7 +74,8 @@ data class YouTubeStreamInfo(
     val availableQualities: List<YouTubeQualityOption> = emptyList(),
     val subtitles: List<YouTubeSubtitleTrack> = emptyList(),
     val relatedVideos: List<YouTubeVideoItem> = emptyList(),
-    val chapters: List<YouTubeChapter> = emptyList()
+    val chapters: List<YouTubeChapter> = emptyList(),
+    val httpHeaders: Map<String, String> = emptyMap()
 )
 
 @Immutable
@@ -199,4 +200,56 @@ fun formatYouTubeCount(count: Long): String {
         count >= 1_000L -> "${((count / 100L) / 10.0)} tis."
         else -> count.toString()
     }
+}
+
+private val HTML_LINE_BREAK_REGEX = Regex("""(?i)<br\s*/?>|</(?:p|div|li|h[1-6])>""")
+private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
+private val HTML_ENTITY_REGEX = Regex("""&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);""")
+private val EXCESS_NEWLINES_REGEX = Regex("""\n{3,}""")
+
+fun cleanYouTubeHtmlText(raw: String): String {
+    if (raw.isEmpty()) return ""
+    if (!raw.contains('<') && !raw.contains('&')) return raw.trim()
+    val withBreaks = HTML_LINE_BREAK_REGEX.replace(raw, "\n")
+    val withoutTags = HTML_TAG_REGEX.replace(withBreaks, "")
+    val decoded = HTML_ENTITY_REGEX.replace(withoutTags) { match ->
+        val token = match.groupValues[1]
+        when {
+            token.startsWith("#x", ignoreCase = true) -> {
+                val cp = token.substring(2).toIntOrNull(16)
+                if (cp != null) codePointToString(cp) else match.value
+            }
+            token.startsWith("#") -> {
+                val cp = token.substring(1).toIntOrNull(10)
+                if (cp != null) codePointToString(cp) else match.value
+            }
+            else -> when (token) {
+                "amp" -> "&"
+                "lt" -> "<"
+                "gt" -> ">"
+                "quot" -> "\""
+                "apos" -> "'"
+                "nbsp" -> " "
+                "ndash" -> "–"
+                "mdash" -> "—"
+                "hellip" -> "…"
+                "copy" -> "©"
+                "reg" -> "®"
+                "trade" -> "™"
+                else -> match.value
+            }
+        }
+    }
+    return EXCESS_NEWLINES_REGEX.replace(decoded.replace("\r\n", "\n").replace("\r", "\n"), "\n\n").trim()
+}
+
+private fun codePointToString(codePoint: Int): String = when {
+    codePoint in 0..0xFFFF -> codePoint.toChar().toString()
+    codePoint in 0x10000..0x10FFFF -> {
+        val offset = codePoint - 0x10000
+        val high = ((offset ushr 10) + 0xD800).toChar()
+        val low = ((offset and 0x3FF) + 0xDC00).toChar()
+        charArrayOf(high, low).concatToString()
+    }
+    else -> ""
 }

@@ -171,6 +171,9 @@ fun EstuaryPlayerScreen(
     val playPauseFocusRequester = remember { FocusRequester() }
     val seekBarFocusRequester = remember { FocusRequester() }
     val closeButtonFocusRequester = remember { FocusRequester() }
+    val errorRetryFocusRequester = remember { FocusRequester() }
+    val errorSecondaryFocusRequester = remember { FocusRequester() }
+    val hasError = !playerState.errorMessage.isNullOrBlank()
 
     val item = playerState.currentItem
     val chapters = remember(item?.id, item?.chapters) {
@@ -343,7 +346,7 @@ fun EstuaryPlayerScreen(
                     showToolsDialog = false
                     true
                 }
-                controlsVisible && !playerState.isExternalDesktopWindow -> {
+                controlsVisible && !hasError && !playerState.isExternalDesktopWindow -> {
                     controlsVisible = false
                     true
                 }
@@ -361,9 +364,20 @@ fun EstuaryPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, anySubDialogOpen, suppressUpNext) {
+    LaunchedEffect(hasError, anySubDialogOpen, suppressUpNext) {
+        if (hasError && !anySubDialogOpen && !suppressUpNext) {
+            controlsVisible = true
+            delay(40)
+            runCatching { errorRetryFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(controlsVisible, anySubDialogOpen, suppressUpNext, hasError) {
         if (!anySubDialogOpen && !suppressUpNext) {
-            if (controlsVisible) {
+            if (hasError) {
+                delay(40)
+                runCatching { errorRetryFocusRequester.requestFocus() }
+            } else if (controlsVisible) {
                 delay(20)
                 val targetRequester = if (initialOsdFocus == OsdInitialFocus.SEEK_BAR) {
                     seekBarFocusRequester
@@ -400,7 +414,7 @@ fun EstuaryPlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(playerRootFocusRequester)
-            .focusProperties { canFocus = !controlsVisible && !anySubDialogOpen && !suppressUpNext }
+            .focusProperties { canFocus = !controlsVisible && !hasError && !anySubDialogOpen && !suppressUpNext }
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (suppressUpNext) return@onPreviewKeyEvent false
@@ -457,7 +471,7 @@ fun EstuaryPlayerScreen(
                         effectiveStop()
                         true
                     }
-                    else -> if (!controlsVisible) {
+                    else -> if (!controlsVisible && !hasError) {
                         when (event.key) {
                             Key.DirectionLeft -> {
                                 initialOsdFocus = OsdInitialFocus.SEEK_BAR
@@ -507,7 +521,7 @@ fun EstuaryPlayerScreen(
                             else -> false
                         }
                     } else {
-                        if ((event.key == Key.Back || event.key == Key.Escape) && !playerState.isExternalDesktopWindow) {
+                        if ((event.key == Key.Back || event.key == Key.Escape) && !hasError && !playerState.isExternalDesktopWindow) {
                             controlsVisible = false
                             true
                         } else {
@@ -892,7 +906,10 @@ fun EstuaryPlayerScreen(
                                         Key.DirectionDown -> {
                                             if (keyEvent.type == KeyEventType.KeyDown) {
                                                 lastInteractionTick++
-                                                runCatching { playPauseFocusRequester.requestFocus() }
+                                                runCatching {
+                                                    if (hasError) errorRetryFocusRequester.requestFocus()
+                                                    else playPauseFocusRequester.requestFocus()
+                                                }
                                             }
                                             true
                                         }
@@ -1116,6 +1133,7 @@ fun EstuaryPlayerScreen(
                 }
 
                 if (!playerState.errorMessage.isNullOrBlank()) {
+                    val showSecondaryRetry = playerState.playbackMethod != cz.embyplayer.model.PlaybackMethod.TRANSCODE
                     Surface(
                         color = Color(0xEB1A0B0E),
                         border = BorderStroke(1.5.dp, EstuaryColors.Error),
@@ -1139,13 +1157,55 @@ fun EstuaryPlayerScreen(
                                 EstuaryActionButton(
                                     text = strings.common.retry,
                                     isPrimary = true,
-                                    onClick = { onRetry(false) }
+                                    onClick = { onRetry(false) },
+                                    modifier = Modifier
+                                        .focusRequester(errorRetryFocusRequester)
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            when (ev.key) {
+                                                Key.DirectionRight -> {
+                                                    if (showSecondaryRetry) {
+                                                        runCatching { errorSecondaryFocusRequester.requestFocus() }
+                                                        true
+                                                    } else false
+                                                }
+                                                Key.DirectionUp -> {
+                                                    runCatching { seekBarFocusRequester.requestFocus() }
+                                                    true
+                                                }
+                                                Key.DirectionDown -> {
+                                                    runCatching { playPauseFocusRequester.requestFocus() }
+                                                    true
+                                                }
+                                                else -> false
+                                            }
+                                        }
                                 )
-                                if (playerState.playbackMethod != cz.embyplayer.model.PlaybackMethod.TRANSCODE) {
+                                if (showSecondaryRetry) {
                                     EstuaryActionButton(
                                         text = p.transcodeFallbackButton,
                                         isPrimary = false,
-                                        onClick = { onRetry(true) }
+                                        onClick = { onRetry(true) },
+                                        modifier = Modifier
+                                            .focusRequester(errorSecondaryFocusRequester)
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                                when (ev.key) {
+                                                    Key.DirectionLeft -> {
+                                                        runCatching { errorRetryFocusRequester.requestFocus() }
+                                                        true
+                                                    }
+                                                    Key.DirectionUp -> {
+                                                        runCatching { seekBarFocusRequester.requestFocus() }
+                                                        true
+                                                    }
+                                                    Key.DirectionDown -> {
+                                                        runCatching { playPauseFocusRequester.requestFocus() }
+                                                        true
+                                                    }
+                                                    else -> false
+                                                }
+                                            }
                                     )
                                 }
                             }
@@ -1357,6 +1417,13 @@ fun EstuaryPlayerScreen(
 
                     HorizontalDivider(color = Color(0x26FFFFFF))
 
+                    val focusAboveBottomOsd: () -> Boolean = {
+                        runCatching {
+                            if (hasError) errorRetryFocusRequester.requestFocus()
+                            else seekBarFocusRequester.requestFocus()
+                        }
+                        true
+                    }
                     val transportControls: @Composable (Modifier) -> Unit = { mod ->
                         Row(
                             modifier = mod,
@@ -1367,7 +1434,7 @@ fun EstuaryPlayerScreen(
                                 icon = Icons.Default.SkipPrevious,
                                 contentDescription = if (chapters.isNotEmpty()) p.prevChapter else p.toStart,
                                 onClick = jumpPreviousChapterOrRestart,
-                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                                onUp = focusAboveBottomOsd
                             )
                             PlayerOsdIconButton(
                                 icon = Icons.Default.FastRewind,
@@ -1376,7 +1443,7 @@ fun EstuaryPlayerScreen(
                                     lastInteractionTick++
                                     onSeekBy(-10_000L)
                                 },
-                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                                onUp = focusAboveBottomOsd
                             )
                             PlayerOsdIconButton(
                                 icon = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -1387,7 +1454,7 @@ fun EstuaryPlayerScreen(
                                     lastInteractionTick++
                                     onTogglePlayPause()
                                 },
-                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                                onUp = focusAboveBottomOsd
                             )
                             PlayerOsdIconButton(
                                 icon = Icons.Default.Stop,
@@ -1396,7 +1463,7 @@ fun EstuaryPlayerScreen(
                                     lastInteractionTick++
                                     effectiveStop()
                                 },
-                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                                onUp = focusAboveBottomOsd
                             )
                             PlayerOsdIconButton(
                                 icon = Icons.Default.FastForward,
@@ -1405,7 +1472,7 @@ fun EstuaryPlayerScreen(
                                     lastInteractionTick++
                                     onSeekBy(30_000L)
                                 },
-                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                                onUp = focusAboveBottomOsd
                             )
                             PlayerOsdIconButton(
                                 icon = Icons.Default.SkipNext,
@@ -1416,7 +1483,7 @@ fun EstuaryPlayerScreen(
                                 },
                                 enabled = (chapters.isNotEmpty() && currentChapterIdx + 1 < chapters.size) || nextQueueItem != null,
                                 onClick = jumpNextChapterOrItem,
-                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                                onUp = focusAboveBottomOsd
                             )
                         }
                     }
@@ -1430,7 +1497,7 @@ fun EstuaryPlayerScreen(
                                     returnToToolsOnDismiss = false
                                     showChaptersDialog = true
                                 },
-                                onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                                onUp = focusAboveBottomOsd
                             )
                         }
                         PlayerOsdIconButton(
@@ -1440,7 +1507,7 @@ fun EstuaryPlayerScreen(
                                 returnToToolsOnDismiss = false
                                 showAudioDialog = true
                             },
-                            onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            onUp = focusAboveBottomOsd
                         )
                         PlayerOsdIconButton(
                             icon = Icons.Default.Subtitles,
@@ -1449,7 +1516,7 @@ fun EstuaryPlayerScreen(
                                 returnToToolsOnDismiss = false
                                 showSubtitleDialog = true
                             },
-                            onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            onUp = focusAboveBottomOsd
                         )
                         PlayerOsdIconButton(
                             icon = Icons.Default.Settings,
@@ -1458,7 +1525,7 @@ fun EstuaryPlayerScreen(
                                 returnToToolsOnDismiss = false
                                 showToolsDialog = true
                             },
-                            onUp = { runCatching { seekBarFocusRequester.requestFocus() }; true }
+                            onUp = focusAboveBottomOsd
                         )
                     }
 

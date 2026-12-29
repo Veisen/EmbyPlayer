@@ -18,6 +18,7 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -29,6 +30,22 @@ import java.net.URL
 
 actual fun createPlatformYouTubeService(): YouTubeService = DesktopNewPipeYouTubeService()
 
+private const val YT_WEB_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+
+private val YT_LOCALIZATION = Localization("cs", "CZ")
+
+private fun buildYouTubePlaybackHeaders(streamUrl: String): Map<String, String> =
+    if (YoutubeParsingHelper.isVisionOsStreamingUrl(streamUrl)) {
+        mapOf("User-Agent" to YoutubeParsingHelper.getVisionOsUserAgent(YT_LOCALIZATION))
+    } else {
+        mapOf(
+            "User-Agent" to YT_WEB_USER_AGENT,
+            "Origin" to "https://www.youtube.com",
+            "Referer" to "https://www.youtube.com"
+        )
+    }
+
 private object DesktopNewPipeBootstrap {
     @Volatile
     private var initialized = false
@@ -39,7 +56,7 @@ private object DesktopNewPipeBootstrap {
             if (!initialized) {
                 NewPipe.init(
                     DesktopHttpUrlConnDownloader(),
-                    Localization("cs", "CZ"),
+                    YT_LOCALIZATION,
                     ContentCountry("CZ")
                 )
                 initialized = true
@@ -50,8 +67,7 @@ private object DesktopNewPipeBootstrap {
 
 private class DesktopHttpUrlConnDownloader : Downloader() {
     companion object {
-        private const val USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0"
+        private const val USER_AGENT = YT_WEB_USER_AGENT
     }
 
     override fun execute(request: Request): Response {
@@ -213,7 +229,7 @@ private class DesktopNewPipeYouTubeService : YouTubeService {
                 name = info.name.orEmpty(),
                 avatarUrl = info.avatars.bestUrl(),
                 subscriberCount = info.subscriberCount,
-                description = info.description.orEmpty()
+                description = cleanYouTubeHtmlText(info.description.orEmpty())
             )
             val videosTab = info.tabs.firstOrNull { tab ->
                 tab.contentFilters.any { it.equals("videos", ignoreCase = true) }
@@ -252,12 +268,13 @@ private class DesktopNewPipeYouTubeService : YouTubeService {
 
             val bestAudio = pickBestAudio(info.audioStreams)
             val qualityOptions = buildQualityOptions(info.videoStreams, info.videoOnlyStreams, bestAudio)
-            val hlsUrl = info.hlsUrl.orEmpty()
+            val hlsUrl = info.hlsUrl.orEmpty().trimEnd('?')
 
             val selected = qualityOptions.firstOrNull { it.height in 1..maxHeight }
                 ?: qualityOptions.lastOrNull()
 
             val useHls = (videoItem.isLive && hlsUrl.isNotBlank()) || (selected == null && hlsUrl.isNotBlank())
+            val resolvedStreamUrl = if (useHls) hlsUrl else (selected?.videoUrl ?: error("Nebyl nalezen žádný přehratelný stream"))
 
             val subs = info.subtitles.mapNotNull { sub ->
                 val subUrl = sub.content.orEmpty()
@@ -285,9 +302,9 @@ private class DesktopNewPipeYouTubeService : YouTubeService {
 
             YouTubeStreamInfo(
                 video = videoItem,
-                description = info.description?.content.orEmpty(),
+                description = cleanYouTubeHtmlText(info.description?.content.orEmpty()),
                 likeCount = info.likeCount,
-                videoUrl = if (useHls) hlsUrl else (selected?.videoUrl ?: error("Nebyl nalezen žádný přehratelný stream")),
+                videoUrl = resolvedStreamUrl,
                 audioUrl = if (useHls) null else selected?.audioUrl,
                 videoCodec = if (useHls) "HLS" else selected?.videoCodec.orEmpty(),
                 audioCodec = if (useHls) "" else selected?.audioCodec.orEmpty(),
@@ -298,7 +315,8 @@ private class DesktopNewPipeYouTubeService : YouTubeService {
                 availableQualities = qualityOptions,
                 subtitles = subs,
                 relatedVideos = related,
-                chapters = chapters
+                chapters = chapters,
+                httpHeaders = buildYouTubePlaybackHeaders(resolvedStreamUrl)
             )
         }
     }
@@ -317,7 +335,7 @@ private class DesktopNewPipeYouTubeService : YouTubeService {
                         id = c.commentId.orEmpty().ifBlank { "${c.uploaderName}_${c.textualUploadDate}_${c.hashCode()}" },
                         authorName = c.uploaderName.orEmpty().ifBlank { "Anonym" },
                         authorAvatarUrl = c.uploaderAvatars.bestUrl(),
-                        text = c.commentText?.content.orEmpty(),
+                        text = cleanYouTubeHtmlText(c.commentText?.content.orEmpty()),
                         publishedText = c.textualUploadDate.orEmpty(),
                         likeCount = c.likeCount.coerceAtLeast(0),
                         isPinned = c.isPinned,
@@ -329,7 +347,7 @@ private class DesktopNewPipeYouTubeService : YouTubeService {
 
     private fun pickBestAudio(audioStreams: List<AudioStream>): AudioStream? {
         return audioStreams
-            .filter { it.content.isNotBlank() }
+            .filter { it.isUrl && it.content.isNotBlank() }
             .sortedWith(
                 compareByDescending<AudioStream> {
                     val mime = it.format?.mimeType.orEmpty().lowercase()
@@ -348,7 +366,7 @@ private class DesktopNewPipeYouTubeService : YouTubeService {
 
         val sortedVideoOnly = if (bestAudio != null) {
             videoOnly
-                .filter { it.content.isNotBlank() && it.height > 0 }
+                .filter { it.isUrl && it.content.isNotBlank() && it.height > 0 }
                 .sortedWith(
                     compareByDescending<VideoStream> { it.height }
                         .thenByDescending { it.format?.mimeType.orEmpty().contains("mp4", ignoreCase = true) }
@@ -373,7 +391,7 @@ private class DesktopNewPipeYouTubeService : YouTubeService {
         }
 
         val sortedMuxed = muxed
-            .filter { it.content.isNotBlank() && it.height > 0 }
+            .filter { it.isUrl && it.content.isNotBlank() && it.height > 0 }
             .sortedWith(
                 compareByDescending<VideoStream> { it.height }
                     .thenByDescending { it.format?.mimeType.orEmpty().contains("mp4", ignoreCase = true) }

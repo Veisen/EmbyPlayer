@@ -72,6 +72,7 @@ class YouTubeController(
 
     private var hasInitialized = false
     private var activeVideoId: String? = null
+    private var activeVideoUrl: String? = null
     private var activeSponsorSegments: List<YouTubeSponsorSegment> = emptyList()
     private val skippedSegmentUuids = mutableSetOf<String>()
     private var authPollJob: Job? = null
@@ -569,6 +570,46 @@ class YouTubeController(
         }
     }
 
+    fun retryPlayback(
+        videoId: String,
+        startPositionMs: Long = 0L,
+        lowerQuality: Boolean = false
+    ) {
+        val url = activeVideoUrl?.takeIf { activeVideoId == videoId && it.isNotBlank() }
+            ?: "https://www.youtube.com/watch?v=$videoId"
+        val maxH = if (lowerQuality) 480 else _state.value.localState.maxQualityHeight
+        _state.update { it.copy(isResolvingVideo = true, errorMessage = null) }
+        scope.launch {
+            val result = service.resolveVideo(url, maxHeight = maxH)
+            result.fold(
+                onSuccess = { info ->
+                    _state.update { it.copy(isResolvingVideo = false) }
+                    val selectedQuality = if (lowerQuality) {
+                        info.availableQualities.firstOrNull { !it.isVideoOnly && it.height in 1..480 }
+                            ?: info.availableQualities.firstOrNull { !it.isVideoOnly }
+                            ?: info.availableQualities.firstOrNull { it.height in 1..480 }
+                            ?: info.availableQualities.lastOrNull()
+                    } else {
+                        null
+                    }
+                    playStreamInfo(
+                        info = info,
+                        quality = selectedQuality,
+                        startSeconds = (startPositionMs / 1000L).toInt().coerceAtLeast(0)
+                    )
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            isResolvingVideo = false,
+                            errorMessage = "Nepodařilo se obnovit video: ${err.message ?: err}"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     fun playStreamInfo(
         info: YouTubeStreamInfo,
         quality: YouTubeQualityOption? = null,
@@ -584,6 +625,7 @@ class YouTubeController(
 
         val videoId = info.video.id
         activeVideoId = videoId
+        activeVideoUrl = info.video.url.ifBlank { "https://www.youtube.com/watch?v=$videoId" }
         skippedSegmentUuids.clear()
         val cachedSegments = if (_state.value.selectedVideoDetail?.video?.id == videoId) {
             _state.value.detailSponsorSegments
@@ -617,7 +659,7 @@ class YouTubeController(
             name = info.video.title,
             type = "Video",
             seriesName = info.video.uploaderName,
-            overview = info.description.take(400),
+            overview = cleanYouTubeHtmlText(info.description).take(400),
             runTimeTicks = info.video.durationSeconds.coerceAtLeast(0L) * 10_000_000L
         )
 
@@ -639,9 +681,7 @@ class YouTubeController(
             externalSubtitles = externalSubs,
             startPositionMs = startSeconds.coerceAtLeast(0) * 1000L,
             separateAudioUrl = audioUrl,
-            extraHttpHeaders = mapOf(
-                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0"
-            )
+            extraHttpHeaders = info.httpHeaders
         )
         clearDetailState()
         onPlayResolved(resolved)

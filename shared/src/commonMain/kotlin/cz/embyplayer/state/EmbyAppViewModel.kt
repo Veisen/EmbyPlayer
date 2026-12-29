@@ -4420,9 +4420,17 @@ class EmbyAppViewModel(
     }
 
     fun retryCurrentPlayback(forceTranscode: Boolean = false) {
-        val session = _uiState.value.session ?: return
         val current = playerState.value.resolvedPlayback ?: return
         val posMs = playerState.value.positionMs.coerceAtLeast(0L)
+        if (current.item.id.startsWith("yt:")) {
+            youTubeController.retryPlayback(
+                videoId = current.item.id.removePrefix("yt:"),
+                startPositionMs = posMs,
+                lowerQuality = forceTranscode
+            )
+            return
+        }
+        val session = _uiState.value.session ?: return
         val state = _uiState.value
         val effectiveSettings = if (forceTranscode) {
             state.playbackSettings.copy(

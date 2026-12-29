@@ -885,11 +885,11 @@ fun EstuaryActionButton(
     var hasFocus by remember { mutableStateOf(false) }
     val shape = EstuaryShapes.Button
     val bgBrush = when {
-        isPrimary -> Brush.horizontalGradient(
+        hasFocus -> Brush.horizontalGradient(
             listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
         )
-        hasFocus -> Brush.verticalGradient(
-            listOf(Color(0xFF174066), Color(0xFF0E2C49))
+        isPrimary -> Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart.copy(alpha = 0.72f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.72f))
         )
         else -> Brush.verticalGradient(
             listOf(EstuaryColors.SurfaceElevated, Color(0xFF0A2035))
@@ -899,10 +899,10 @@ fun EstuaryActionButton(
         modifier = modifier
             .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
             .graphicsLayer {
-                val s = if (hasFocus) 1.025f else 1f
+                val s = if (hasFocus) 1.05f else 1f
                 scaleX = s
                 scaleY = s
-                shadowElevation = if (hasFocus) 10.dp.toPx() else 3.dp.toPx()
+                shadowElevation = if (hasFocus) 12.dp.toPx() else 3.dp.toPx()
                 this.shape = shape
                 clip = true
             }
