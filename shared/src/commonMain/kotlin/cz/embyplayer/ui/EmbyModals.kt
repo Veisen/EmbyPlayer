@@ -126,6 +126,8 @@ fun KodiStreamSelectionDialog(
     onDismiss: () -> Unit
 ) {
     val firstFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
+    var closeFocused by remember { mutableStateOf(false) }
     LaunchedEffect(item.id) {
         runCatching { firstFocus.requestFocus() }
     }
@@ -188,7 +190,19 @@ fun KodiStreamSelectionDialog(
                     }
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.estuaryFocusBorder()
+                        modifier = Modifier
+                            .focusRequester(closeFocus)
+                            .focusProperties { down = firstFocus }
+                            .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                    runCatching { firstFocus.requestFocus() }.getOrDefault(false)
+                                } else {
+                                    false
+                                }
+                            }
+                            .background(if (closeFocused) EstuaryColors.Accent else Color.Transparent, CircleShape)
+                            .estuaryFocusBorder(shape = CircleShape)
                     ) {
                         Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = Color.White)
                     }
@@ -225,7 +239,22 @@ fun KodiStreamSelectionDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                                .then(
+                                    if (idx == 0) {
+                                        Modifier
+                                            .focusRequester(firstFocus)
+                                            .focusProperties { up = closeFocus }
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                                    runCatching { closeFocus.requestFocus() }.getOrDefault(false)
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .onFocusChanged { focused = it.isFocused || it.hasFocus }
                                 .background(if (focused) EstuaryColors.Accent else Color.Transparent)
                                 .clickable { onSelectSource(src) }

@@ -73,6 +73,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,6 +106,7 @@ import cz.embyplayer.model.EmbyMediaStream
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.player.PlayerUiState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
@@ -1685,7 +1687,9 @@ private fun ChaptersOverlay(
     onDismiss: () -> Unit
 ) {
     val firstFocusRequester = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
+    var closeFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (currentChapterIndex > 0) {
@@ -1731,9 +1735,25 @@ private fun ChaptersOverlay(
                     )
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
+                        modifier = Modifier
+                            .focusRequester(closeFocus)
+                            .focusProperties { down = firstFocusRequester }
+                            .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                    runCatching { firstFocusRequester.requestFocus() }.getOrDefault(false)
+                                } else {
+                                    false
+                                }
+                            }
+                            .background(if (closeFocused) EstuaryColors.Accent else Color.Transparent, CircleShape)
+                            .estuaryFocusBorder(shape = CircleShape)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = EstuaryColors.TextSecondary)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = LocalAppStrings.current.common.close,
+                            tint = if (closeFocused) Color.White else EstuaryColors.TextSecondary
+                        )
                     }
                 }
 
@@ -1748,11 +1768,24 @@ private fun ChaptersOverlay(
                     itemsIndexed(chapters) { idx, chap ->
                         val isCurrent = idx == currentChapterIndex
                         val shape = RoundedCornerShape(8.dp)
-                        val focusMod = if (idx == currentChapterIndex.coerceAtLeast(0)) {
-                            Modifier.focusRequester(firstFocusRequester)
-                        } else {
-                            Modifier
-                        }
+                        val focusMod = Modifier
+                            .let { m ->
+                                if (idx == currentChapterIndex.coerceAtLeast(0)) m.focusRequester(firstFocusRequester) else m
+                            }
+                            .let { m ->
+                                if (idx == 0) {
+                                    m.focusProperties { up = closeFocus }
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                                runCatching { closeFocus.requestFocus() }.getOrDefault(false)
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                } else {
+                                    m
+                                }
+                            }
                         val imgUrl = if (session != null && apiClient != null && itemId.isNotBlank()) {
                             apiClient.chapterImageUrl(session, itemId, idx, chap.imageTag, maxWidth = 320)
                         } else {
@@ -1827,8 +1860,12 @@ private fun PlayerToolsOverlay(
     onDismiss: () -> Unit
 ) {
     val firstFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
     val toolsScrollState = rememberScrollState()
+    val toolsScope = rememberCoroutineScope()
+    var closeFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        toolsScrollState.scrollTo(0)
         runCatching { firstFocus.requestFocus() }
     }
 
@@ -1869,9 +1906,25 @@ private fun PlayerToolsOverlay(
                     )
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
+                        modifier = Modifier
+                            .focusRequester(closeFocus)
+                            .focusProperties { down = firstFocus }
+                            .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                    runCatching { firstFocus.requestFocus() }.getOrDefault(false)
+                                } else {
+                                    false
+                                }
+                            }
+                            .background(if (closeFocused) EstuaryColors.Accent else Color.Transparent, CircleShape)
+                            .estuaryFocusBorder(shape = CircleShape)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = EstuaryColors.TextSecondary)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = LocalAppStrings.current.common.close,
+                            tint = if (closeFocused) Color.White else EstuaryColors.TextSecondary
+                        )
                     }
                 }
 
@@ -1916,12 +1969,23 @@ private fun PlayerToolsOverlay(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                    listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEachIndexed { idx, speed ->
                         val label = if (speed == 1.0f) "1×" else "${speed}×"
                         EstuaryFilterChip(
                             selected = kotlin.math.abs(playerState.playbackSpeed - speed) < 0.01f,
                             onClick = { onSetPlaybackSpeed(speed) },
-                            label = label
+                            label = label,
+                            modifier = Modifier
+                                .let { m -> if (idx == 0) m.focusRequester(firstFocus) else m }
+                                .focusProperties { up = closeFocus }
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                        toolsScope.launch { toolsScrollState.scrollTo(0) }
+                                        runCatching { closeFocus.requestFocus() }.getOrDefault(false)
+                                    } else {
+                                        false
+                                    }
+                                }
                         )
                     }
                 }
@@ -1962,7 +2026,7 @@ private fun PlayerToolsOverlay(
                     text = p.avSyncButton,
                     isPrimary = false,
                     onClick = onOpenSync,
-                    modifier = Modifier.fillMaxWidth().focusRequester(firstFocus),
+                    modifier = Modifier.fillMaxWidth(),
                     leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
                 if (hasChapters) {
@@ -2021,8 +2085,11 @@ private fun SyncOffsetOverlay(
     onDismiss: () -> Unit
 ) {
     val firstFocusRequester = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
     val syncScrollState = rememberScrollState()
+    var closeFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        syncScrollState.scrollTo(0)
         runCatching { firstFocusRequester.requestFocus() }
     }
 
@@ -2056,9 +2123,25 @@ private fun SyncOffsetOverlay(
                     Text(LocalAppStrings.current.player.avSyncTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = EstuaryColors.TextPrimary)
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
+                        modifier = Modifier
+                            .focusRequester(closeFocus)
+                            .focusProperties { down = firstFocusRequester }
+                            .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                    runCatching { firstFocusRequester.requestFocus() }.getOrDefault(false)
+                                } else {
+                                    false
+                                }
+                            }
+                            .background(if (closeFocused) EstuaryColors.Accent else Color.Transparent, CircleShape)
+                            .estuaryFocusBorder(shape = CircleShape)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = EstuaryColors.TextSecondary)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = LocalAppStrings.current.common.close,
+                            tint = if (closeFocused) Color.White else EstuaryColors.TextSecondary
+                        )
                     }
                 }
                 Column(
@@ -2071,8 +2154,17 @@ private fun SyncOffsetOverlay(
                 ) {
                     Text(LocalAppStrings.current.player.audioDelayMs(audioDelayMs), color = EstuaryColors.TextPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        EstuaryActionButton("-100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(-100L) }, modifier = Modifier.weight(1f).focusRequester(firstFocusRequester))
-                        EstuaryActionButton("+100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(100L) }, modifier = Modifier.weight(1f))
+                        val upToClose = Modifier
+                            .focusProperties { up = closeFocus }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                    runCatching { closeFocus.requestFocus() }.getOrDefault(false)
+                                } else {
+                                    false
+                                }
+                            }
+                        EstuaryActionButton("-100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(-100L) }, modifier = Modifier.weight(1f).focusRequester(firstFocusRequester).then(upToClose))
+                        EstuaryActionButton("+100 ms", isPrimary = false, onClick = { onAdjustAudioDelay(100L) }, modifier = Modifier.weight(1f).then(upToClose))
                     }
                     Text(LocalAppStrings.current.player.subtitleDelayMs(subtitleDelayMs), color = EstuaryColors.TextPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2095,6 +2187,8 @@ private fun TrackSelectorOverlay(
     onDismiss: () -> Unit
 ) {
     val firstFocusRequester = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
+    var closeFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         runCatching { firstFocusRequester.requestFocus() }
     }
@@ -2134,13 +2228,38 @@ private fun TrackSelectorOverlay(
                     )
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.estuaryFocusBorder(shape = CircleShape)
+                        modifier = Modifier
+                            .focusRequester(closeFocus)
+                            .focusProperties { down = firstFocusRequester }
+                            .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                    runCatching { firstFocusRequester.requestFocus() }.getOrDefault(false)
+                                } else {
+                                    false
+                                }
+                            }
+                            .background(if (closeFocused) EstuaryColors.Accent else Color.Transparent, CircleShape)
+                            .estuaryFocusBorder(shape = CircleShape)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = LocalAppStrings.current.common.close, tint = EstuaryColors.TextSecondary)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = LocalAppStrings.current.common.close,
+                            tint = if (closeFocused) Color.White else EstuaryColors.TextSecondary
+                        )
                     }
                 }
 
                 val trackListState = rememberLazyListState()
+                val upToCloseMod = Modifier
+                    .focusProperties { up = closeFocus }
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                            runCatching { closeFocus.requestFocus() }.getOrDefault(false)
+                        } else {
+                            false
+                        }
+                    }
                 LazyColumn(
                     state = trackListState,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -2155,13 +2274,13 @@ private fun TrackSelectorOverlay(
                                 label = LocalAppStrings.current.player.off,
                                 isSelected = selectedIndex == null,
                                 onClick = { onSelect(null) },
-                                modifier = Modifier.focusRequester(firstFocusRequester)
+                                modifier = Modifier.focusRequester(firstFocusRequester).then(upToCloseMod)
                             )
                         }
                     }
                     itemsIndexed(streams, key = { _, stream -> stream.index }) { idx, stream ->
                         val rowMod = if (!allowDisable && idx == 0) {
-                            Modifier.focusRequester(firstFocusRequester)
+                            Modifier.focusRequester(firstFocusRequester).then(upToCloseMod)
                         } else {
                             Modifier
                         }
