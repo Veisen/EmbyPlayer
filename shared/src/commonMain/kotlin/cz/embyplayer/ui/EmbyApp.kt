@@ -178,6 +178,7 @@ fun EmbyApp(
     var screenRecoverFocus by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var fileManagerTopBarActions by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     var lastSidebarItemFocus by remember { mutableStateOf(homeNavFocusRequester) }
+    var previousRoute by remember { mutableStateOf<AppRoute?>(null) }
     var pendingSidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
     var sidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
 
@@ -408,6 +409,8 @@ fun EmbyApp(
     }
 
     LaunchedEffect(uiState.currentRoute) {
+        val prevRoute = previousRoute
+        previousRoute = uiState.currentRoute
         if (uiState.currentRoute is AppRoute.Home) {
             val kept = when (pendingSidebarPreviewTarget) {
                 is SidebarPreviewTarget.Library,
@@ -417,6 +420,16 @@ fun EmbyApp(
             }
             pendingSidebarPreviewTarget = kept
             sidebarPreviewTarget = kept
+            if (prevRoute != null && prevRoute !is AppRoute.Home && kept == SidebarPreviewTarget.Home) {
+                lastSidebarItemFocus = homeNavFocusRequester
+                withFrameNanos { }
+                if (isSidebarFocused || !anyChildHasFocus) {
+                    runCatching { homeNavFocusRequester.requestFocus() }
+                }
+                // Guard against a stray focus-restore frame leaving preview out of sync with Home
+                pendingSidebarPreviewTarget = SidebarPreviewTarget.Home
+                sidebarPreviewTarget = SidebarPreviewTarget.Home
+            }
         }
     }
 
@@ -1540,6 +1553,7 @@ fun EmbyApp(
                                     if (targetRoute is AppRoute.Home) {
                                         pendingSidebarPreviewTarget = SidebarPreviewTarget.Home
                                         sidebarPreviewTarget = SidebarPreviewTarget.Home
+                                        lastSidebarItemFocus = homeNavFocusRequester
                                     } else if (targetRoute is AppRoute.Settings) {
                                         pendingSettingsCategory = SettingsCategory.PLAYBACK
                                     }
