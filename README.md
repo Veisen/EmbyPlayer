@@ -36,6 +36,8 @@ A fast, modern multiplatform client for **Emby Server**. Shared UI and business 
 - [Languages & On-Screen Keyboard](#languages--on-screen-keyboard)
 - [Platforms & Playback Engines](#platforms--playback-engines)
 - [Built-in YouTube Player](#built-in-youtube-player)
+- [Dual-Pane File Manager](#dual-pane-file-manager)
+- [Android TV Default Launcher (Replacing Stock Google TV Launcher)](#android-tv-default-launcher-replacing-stock-google-tv-launcher)
 - [In-App Self-Updater](#in-app-self-updater)
 - [Raspberry Pi / Linux Kiosk Mode](#raspberry-pi--linux-kiosk-mode)
 - [Cloudflare WAF Guide (Remote Access with Custom Token)](#cloudflare-waf-guide-remote-access-with-custom-token)
@@ -71,9 +73,10 @@ A fast, modern multiplatform client for **Emby Server**. Shared UI and business 
 - **Direct Play, Direct Stream & Transcoding** — configurable bitrate limit and max Direct Play resolution (4K / 1080p / 720p / 480p), preferred HEVC transcoding, and automatic TV display resolution / refresh-rate matching.
 - **Audio Passthrough** — AC-3, E-AC-3, TrueHD, DTS, and DTS-HD bitstream with optional multi-channel PCM fallback plus audio and subtitle delay adjustment.
 - **Binge-watching & "Still Watching?" protection** — automatic next-episode playback **across seasons** (`S01E10 → S02E01`) and an optional **"Still Watching?"** check after a configurable number of auto-played episodes (default 3; `Off` / `2`–`6`) with a 60 s countdown showing `SxxEyy • Title`.
-- **Offline downloads with notifications** — download movies and episodes from detail screens or context menus. Progress is shown both in-app (floating card + `%` badge on *Settings*) and at the OS level (Android progress notifications / Desktop system tray).
+- **Offline downloads with notifications** — download movies and episodes from detail screens or context menus to the default folder or a **custom folder** (Android SAF / Desktop picker). Progress is shown both in-app (floating card + `%` badge on *Settings*) and at the OS level (Android progress notifications / Desktop system tray).
 - **Cloudflare WAF + LAN failover** — probes your local LAN URL first (2 s timeout) and automatically switches to the remote Cloudflare URL with a custom HTTP header (`X-EmbyPlayer-Token`) when away from home.
 - **Voice search & AI assistant** — Android system speech recognition on mobile/TV, offline **Vosk** on Desktop (`cs` small model with `en` fallback). Optional AI assistant supports **Gemini**, **Groq**, **OpenAI**, **OpenRouter**, **Ollama (local)**, and custom OpenAI-compatible APIs.
+- **Polished TV navigation & overlays** — unified translucent `EstuaryBackButton` reachable via D-Pad across all sub-screens, full D-Pad focus and navigation inside the player error banner (*Retry* / *Low-bitrate / Transcode*), and **full-screen `Dialog`-hosted screensaver & display sleep overlays** that always appear above open context menus and modals without losing state on dismiss.
 - **Extras** — live timeline scrub preview, Sleep Timer, local & remote trailers, Home playlists, subtitle downloads & styling, parental PIN lock, disk library cache, and borderless fullscreen on Windows with saved window state.
 
 ---
@@ -121,9 +124,58 @@ EmbyPlayer includes **9 built-in UI languages** plus automatic OS detection (`AU
 
 EmbyPlayer ships an integrated YouTube experience powered by **NewPipeExtractor**:
 
-- Browse **Trending**, **Search**, **Channels**, **Playlists**, **Subscriptions**, and **Watch History**.
+- Browse **Trending**, **Search**, **Channels**, **Playlists**, **Subscriptions**, and **Watch History** in a unified **Estuary 3-column tile grid** matching Home & Apps.
+- **Instant play & context menu:** click / `OK` starts playback immediately; **long-press `OK` / `Menu` / right-click** opens the unified translucent Estuary context/detail dialog (consistent `40.dp` buttons, auto-focused **Play**, clean HTML-decoded descriptions & comments, quality picker, chapters, comments, and related videos).
+- **Per-URL `VISIONOS` / `WEB` stream headers** via `YoutubeParsingHelper` to prevent HTTP `403` rejections in ExoPlayer/mpv, plus direct YouTube retry and lower-quality muxed fallback (`≤480p`) from the player error banner.
 - **SponsorBlock** automatic segment skipping and optional **Hide Shorts** filter.
 - **Google OAuth 2.0 Device Flow / QR login** for syncing subscriptions and account data without typing passwords on a TV.
+
+---
+
+## Dual-Pane File Manager
+
+EmbyPlayer includes a Kodi-inspired **dual-pane File Manager** styled in the translucent Estuary glass theme with full D-Pad, touch, and mouse support:
+
+- Browse **local storage** and **SMB/CIFS network shares** (`smbj`) side by side, switch panels seamlessly, and perform **copy, move, rename, delete, and folder creation** directly from the TV remote.
+- **Built-in QR code transfer** for uploading/downloading files between a phone/PC and the TV box over the local network.
+- Dedicated **File Manager preview pane** when highlighted in the sidebar and a compact top-bar action toolbar aligned next to the audio status badge.
+
+---
+
+## Android TV Default Launcher (Replacing Stock Google TV Launcher)
+
+EmbyPlayer exposes an Android TV `HOME` launcher alias (`cz.embyplayer/.HomeLauncherAlias`). On Android TV boxes where the stock Google TV launcher (`com.google.android.tvlauncher`) takes priority (`priority=2`), you can disable it per user over ADB — **without uninstalling it or needing root**:
+
+> **Safety check:** Always verify that `cz.embyplayer/.HomeLauncherAlias` is enabled **before** disabling the stock launcher so the device always has an active `HOME` screen.
+
+```bash
+# 1. Connect over network ADB (replace with your TV box IP)
+adb connect <TV_BOX_IP>:5555
+
+# 2. Verify EmbyPlayer HOME alias is registered and enabled
+adb -s <TV_BOX_IP>:5555 shell cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.HOME
+adb -s <TV_BOX_IP>:5555 shell dumpsys package cz.embyplayer | grep -A3 enabledComponents
+
+# 3. Disable the stock Google TV launcher for user 0 (reversible)
+adb -s <TV_BOX_IP>:5555 shell pm disable-user --user 0 com.google.android.tvlauncher
+
+# 4. Confirm EmbyPlayer is now the default HOME activity
+adb -s <TV_BOX_IP>:5555 shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+Expected output of step 4:
+
+```text
+cz.embyplayer/.HomeLauncherAlias
+```
+
+To restore the original Google TV launcher at any time:
+
+```bash
+adb -s <TV_BOX_IP>:5555 shell pm enable com.google.android.tvlauncher
+```
+
+> **Note:** On many Android TV boxes, network ADB (`5555`) turns itself off after a reboot or Wi-Fi drop unless persisted by the firmware; re-enable it in **Developer Options** when needed.
 
 ---
 
@@ -425,7 +477,7 @@ EmbyPlayer/
 │   ├── player/    # Shared PlayerController interface & PlayerUiState
 │   ├── state/     # EmbyAppViewModel (queue, auto-play, StillWatching, download toast)
 │   ├── storage/   # Preferences, library cache, and offline download interfaces
-│   ├── ui/        # Home, Library, Detail, Search, Login, Settings, YouTube, ServerAdmin, SystemControls, OSK, PlayerOverlay, Modals, QrCode
+│   ├── ui/        # Home, Library, Detail, Search, Login, Settings, YouTube, FileManager, AppsDrawer, ServerAdmin, SystemControls, OSK, PlayerOverlay, ScreensaverOverlay, Modals, QrCode
 │   └── voice/     # VoiceCommandProcessor, AiAssistantClient, WebMovieSearchClient
 ├── app/src/main/java/cz/embyplayer/
 │   ├── MainActivity.kt, AndroidExoPlayerController.kt, AndroidAudioCapabilityDetector.kt
@@ -451,7 +503,7 @@ EmbyPlayer/
 - **Ktor** `3.6.2` (OkHttp on Android, CIO on Desktop), **Coil 3** `3.3.0`
 - **kotlinx.coroutines** `1.11.0`, **kotlinx.serialization** `1.13.0`, **kotlinx.datetime** `0.8.0`
 - **AndroidX Media3** `1.11.1` + **nextlib-media3ext** `1.11.1-0.19.0`, **Car App** `1.7.0`, **TV Material** `1.1.0`, **DataStore** `1.3.0`
-- **MediaMP (`libmpv`)** `0.6.0`, **vlcj** `4.12.1` (fallback), **Vosk** `0.3.45`, **ZXing core** `3.6.0`, **NewPipeExtractor** `0.27.2`
+- **MediaMP (`libmpv`)** `0.6.0`, **vlcj** `4.12.1` (fallback), **Vosk** `0.3.45`, **ZXing core** `3.6.0`, **NewPipeExtractor** `0.27.2`, **smbj** `0.15.0`
 
 ---
 

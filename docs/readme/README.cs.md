@@ -36,6 +36,8 @@ Rychlý, moderní multiplatformní klient pro **Emby Server**. Sdílené UI a lo
 - [Jazyky a obrazovková klávesnice](#jazyky-a-obrazovková-klávesnice)
 - [Platformy a přehrávací enginy](#platformy-a-přehrávací-enginy)
 - [Vestavěný YouTube přehrávač](#vestavěný-youtube-přehrávač)
+- [Dvoupanelový správce souborů](#dvoupanelový-správce-souborů)
+- [Výchozí launcher na Android TV (vypnutí originálního Google TV launcheru)](#výchozí-launcher-na-android-tv-vypnutí-originálního-google-tv-launcheru)
 - [Samoaktualizace v aplikaci](#samoaktualizace-v-aplikaci)
 - [Raspberry Pi / Linux kiosk režim](#raspberry-pi--linux-kiosk-režim)
 - [Cloudflare WAF návod (vzdálený přístup s vlastním tokenem)](#cloudflare-waf-návod-vzdálený-přístup-s-vlastním-tokenem)
@@ -71,9 +73,10 @@ Rychlý, moderní multiplatformní klient pro **Emby Server**. Sdílené UI a lo
 - **Direct Play, Direct Stream i transkódování** — limit bitratu a maximální rozlišení Direct Play (4K / 1080p / 720p / 480p), preferovaný HEVC při transkódování a automatické přepínání rozlišení / obnovovací frekvence TV.
 - **Audio Passthrough** — AC-3, E-AC-3, TrueHD, DTS a DTS-HD bitstream s volitelným vícekanálovým PCM fallbackem a doladěním posunu zvuku i titulků.
 - **Plynulé sledování seriálů + ochrana před usnutím** — automatické přehrávání dalšího dílu **i přes konec série** (`S01E10 → S02E01`) a volitelná kontrola **„Stále sleduješ?“** po nastaveném počtu automaticky spuštěných epizod (výchozí 3., nastavitelné `Vypnuto` / `2.`–`6. díl`) se 60s odpočtem a zobrazením `SxxEyy • Název`.
-- **Offline stahování s notifikacemi** — filmy a epizody lze stáhnout z detailu i z kontextového menu. Notifikace se zobrazují v aplikaci (plovoucí karta + `%` odznak u *Nastavení*) i v OS (Android notifikace s průběhem / Desktop system tray).
+- **Offline stahování s notifikacemi** — filmy a epizody lze stáhnout z detailu i z kontextového menu do výchozí nebo **vlastní složky** (Android SAF / Desktop výběr složky). Notifikace se zobrazují v aplikaci (plovoucí karta + `%` odznak u *Nastavení*) i v OS (Android notifikace s průběhem / Desktop system tray).
 - **Cloudflare WAF + LAN failover** — aplikace nejdříve otestuje domácí LAN adresu (2 s) a mimo domov se automaticky přepne na vzdálenou URL s vlastní HTTP hlavičkou (`X-EmbyPlayer-Token`).
 - **Hlasové vyhledávání a AI asistent** — na Androidu systémové rozpoznávání řeči, na Desktopu offline **Vosk** (malý CS model, fallback EN). Volitelný AI asistent podporuje **Gemini**, **Groq**, **OpenAI**, **OpenRouter**, **Ollama (lokální)** i vlastní OpenAI-kompatibilní API.
+- **Vyladěná TV navigace a překryvné vrstvy** — sjednocené průsvitné tlačítko `EstuaryBackButton` dosažitelné D-Padem na všech podobrazovkách, plný D-Pad fokus v chybovém banneru přehrávače (*Zkusit znovu* / *Úsporný stream*) a **spořič obrazovky i režim uspání v celoobrazovkovém `Dialog`u**, takže se vždy zobrazí *nad* otevřenými kontextovými menu a modály.
 - **Doplňkové funkce** — náhled na časové ose (live scrub preview), Sleep Timer, lokální i vzdálené trailery, playlisty na domovské obrazovce, stahování a stylování titulků, rodičovský zámek (PIN), disková cache knihovny a na Windows bezrámečkový Fullscreen s uložením stavu okna.
 
 ---
@@ -121,9 +124,58 @@ EmbyPlayer obsahuje **9 vestavěných jazyků** a automatickou detekci systému 
 
 Integrovaný YouTube přehrávač postavený na **NewPipeExtractor**:
 
-- **Trendy**, **Vyhledávání**, **Kanály**, **Playlisty**, **Odběry** a **Historie sledování**.
+- **Trendy**, **Vyhledávání**, **Kanály**, **Playlisty**, **Odběry** a **Historie sledování** ve sjednocené **3sloupcové mřížce karet Estuary** stejně jako Domů a Aplikace.
+- **Okamžité přehrání i kontextové menu:** klik / `OK` spustí video rovnou; **podržení `OK` / `Menu` / pravé tlačítko** otevře sjednocený průsvitný kontextový dialog (jednotná `40.dp` tlačítka, automatický fokus na **Přehrát**, čistý text popisků a komentářů bez syrového HTML, volba kvality, kapitoly, komentáře a související videa).
+- **Hlavičky podle klienta streamu (`VISIONOS` / `WEB`)** přes `YoutubeParsingHelper` proti chybám HTTP `403` v ExoPlayeru/mpv + přímé obnovení streamu a úsporný fallback (`≤480p`) z chybového banneru přehrávače.
 - **SponsorBlock** pro automatické přeskakování sponzorovaných úseků a volitelné skrytí **Shorts**.
 - **Google OAuth 2.0 Device Flow / QR přihlášení** pro synchronizaci odběrů bez opisování hesla na TV.
+
+---
+
+## Dvoupanelový správce souborů
+
+Vestavěný **dvoupanelový správce souborů** inspirovaný Kodi v průsvitném Estuary glass stylu s plným ovládáním D-Padem, dotykem i myší:
+
+- Procházení **lokálního úložiště** i **síťových sdílení SMB/CIFS** (`smbj`) vedle sebe, snadné přepínání panelů a operace **kopírovat, přesunout, přejmenovat, smazat a vytvořit složku** přímo ovladačem.
+- **Vestavěný přenos přes QR kód** pro nahrávání a stahování souborů mezi telefonem/PC a TV boxem v lokální síti.
+- Vlastní **náhledový panel** při najetí na položku *Soubory* v menu a kompaktní horní lišta tlačítek vedle odznaku audia.
+
+---
+
+## Výchozí launcher na Android TV (vypnutí originálního Google TV launcheru)
+
+EmbyPlayer obsahuje vlastní `HOME` alias (`cz.embyplayer/.HomeLauncherAlias`). Na Android TV boxech, kde má originální Google TV launcher (`com.google.android.tvlauncher`) vyšší prioritu (`priority=2`), ho lze bez rootu a bez odinstalace vypnout přes ADB pro uživatele `0`:
+
+> **Bezpečnostní kontrola:** Vždy se nejdřív ujisti, že je `cz.embyplayer/.HomeLauncherAlias` povolený, než vypneš originální launcher — ať box nezůstane bez `HOME` obrazovky.
+
+```bash
+# 1. Připojení k TV boxu po síti (nahraď IP adresou boxu)
+adb connect <IP_BOXU>:5555
+
+# 2. Ověř, že je HOME alias EmbyPlayeru aktivní
+adb -s <IP_BOXU>:5555 shell cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.HOME
+adb -s <IP_BOXU>:5555 shell dumpsys package cz.embyplayer | findstr /C:"enabledComponents" /C:"HomeLauncherAlias"
+
+# 3. Vypni originální Google TV launcher pro uživatele 0 (vratný krok)
+adb -s <IP_BOXU>:5555 shell pm disable-user --user 0 com.google.android.tvlauncher
+
+# 4. Ověř, že výchozí HOME je teď EmbyPlayer
+adb -s <IP_BOXU>:5555 shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+Očekávaný výstup kroku 4:
+
+```text
+cz.embyplayer/.HomeLauncherAlias
+```
+
+Kdykoli můžeš originální Google TV launcher zase zapnout:
+
+```bash
+adb -s <IP_BOXU>:5555 shell pm enable com.google.android.tvlauncher
+```
+
+> **Poznámka:** Na mnoha Android TV boxech se síťové ADB (port `5555`) po restartu nebo odpojení Wi-Fi samo vypne — v případě potřeby ho znovu zapni ve *Vývojářských možnostech*.
 
 ---
 
@@ -330,7 +382,7 @@ flowchart TD
 - **Kotlin** `2.5.0`, **AGP** `9.5.3`, **Compose Multiplatform** `1.13.0`
 - **Ktor** `3.6.2`, **Coil 3** `3.3.0`, **kotlinx.coroutines** `1.11.0`, **kotlinx.serialization** `1.13.0`, **kotlinx.datetime** `0.8.0`
 - **AndroidX Media3** `1.11.1` + **nextlib-media3ext** `1.11.1-0.19.0`, **Car App** `1.7.0`, **TV Material** `1.1.0`, **DataStore** `1.3.0`
-- **MediaMP (`libmpv`)** `0.6.0`, **vlcj** `4.12.1` (fallback), **Vosk** `0.3.45`, **ZXing core** `3.6.0`, **NewPipeExtractor** `0.27.2`
+- **MediaMP (`libmpv`)** `0.6.0`, **vlcj** `4.12.1` (fallback), **Vosk** `0.3.45`, **ZXing core** `3.6.0`, **NewPipeExtractor** `0.27.2`, **smbj** `0.15.0`
 
 ---
 
