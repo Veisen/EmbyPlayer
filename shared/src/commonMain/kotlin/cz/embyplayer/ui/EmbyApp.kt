@@ -1311,6 +1311,7 @@ fun EmbyApp(
                                                     pendingSettingsCategory = category
                                                     viewModel.navigateTo(AppRoute.Settings)
                                                 },
+                                                onOpenFileManager = { viewModel.navigateTo(AppRoute.FileManager) },
                                                 onItemClick = { item -> viewModel.openMediaItem(item) },
                                                 onItemContextMenu = viewModel::openContextMenu,
                                                 onItemFocus = viewModel::onItemFocused,
@@ -2364,7 +2365,7 @@ private fun EstuarySidebar(
             icon = Icons.Default.FolderOpen,
             selected = currentRoute is AppRoute.FileManager,
             focusRequester = filesReq,
-            onFocused = { onSidebarItemFocused(filesReq, SidebarPreviewTarget.Settings) },
+            onFocused = { onSidebarItemFocused(filesReq, SidebarPreviewTarget.FileManager) },
             onClick = { onNavigate(AppRoute.FileManager) }
         )
 

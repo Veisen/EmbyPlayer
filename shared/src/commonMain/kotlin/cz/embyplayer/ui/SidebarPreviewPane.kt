@@ -24,8 +24,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
@@ -79,6 +82,7 @@ sealed interface SidebarPreviewTarget {
     data object SwitchUser : SidebarPreviewTarget
     data object Settings : SidebarPreviewTarget
     data object Apps : SidebarPreviewTarget
+    data object FileManager : SidebarPreviewTarget
 }
 
 data class HomePreviewCardData(
@@ -114,6 +118,7 @@ fun SidebarCategoryPreviewPane(
     onSwitchSession: (ServerSession) -> Unit,
     onLogout: () -> Unit,
     onOpenSettings: (SettingsCategory) -> Unit,
+    onOpenFileManager: () -> Unit = {},
     onItemClick: (EmbyItem) -> Unit,
     onItemContextMenu: (EmbyItem) -> Unit,
     onItemFocus: (EmbyItem) -> Unit,
@@ -403,6 +408,40 @@ fun SidebarCategoryPreviewPane(
                     )
                 }
             }
+
+            SidebarPreviewTarget.FileManager -> "Správce souborů" to listOf(
+                HomePreviewCardData(
+                    id = "fm-open",
+                    title = "Otevřít Správce souborů",
+                    subtitle = "Dvoupanelový průzkumník • Local, USB, SD, Offline Emby",
+                    badge = "DUAL-PANE",
+                    icon = Icons.Default.FolderOpen,
+                    accent = EstuaryColors.AccentBright,
+                    onClick = onOpenFileManager
+                ),
+                HomePreviewCardData(
+                    id = "fm-qr",
+                    title = "QR přenos z mobilu",
+                    subtitle = "Odeslat nebo stáhnout soubory přes lokální Wi-Fi",
+                    badge = "WI-FI",
+                    icon = Icons.Default.QrCode2,
+                    accent = Color(0xFF81C784),
+                    onClick = onOpenFileManager
+                ),
+                HomePreviewCardData(
+                    id = "fm-smb",
+                    title = "SMB / NAS sdílení",
+                    subtitle = if (playbackSettings.smbShares.isEmpty()) {
+                        "Žádné sdílení nepřidáno"
+                    } else {
+                        "Uloženo sdílení: ${playbackSettings.smbShares.size}"
+                    },
+                    badge = "SMB",
+                    icon = Icons.Default.Lan,
+                    accent = Color(0xFFFFB74D),
+                    onClick = onOpenFileManager
+                )
+            )
 
             else -> "" to emptyList()
         }
