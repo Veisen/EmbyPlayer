@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -100,6 +101,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyItem
@@ -928,6 +930,70 @@ fun EstuaryActionButton(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+@Composable
+fun EstuaryBackButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 34.dp,
+    iconSize: Dp = 18.dp,
+    onFocused: (() -> Unit)? = null,
+    onExitLeft: (() -> Unit)? = null
+) {
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = EstuaryShapes.Badge
+    val bgBrush = if (hasFocus) {
+        Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color(0xC00A243D), Color(0xCC061727))
+        )
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .onFocusChanged {
+                val focusedNow = it.isFocused || it.hasFocus
+                hasFocus = focusedNow
+                if (focusedNow) onFocused?.invoke()
+            }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && onExitLeft != null) {
+                    onExitLeft()
+                    true
+                } else {
+                    false
+                }
+            }
+            .zIndex(if (hasFocus) 2f else 0f)
+            .graphicsLayer {
+                val s = if (hasFocus) 1.08f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (hasFocus) 10.dp.toPx() else 2.dp.toPx()
+                this.shape = shape
+                clip = true
+            }
+            .background(bgBrush, shape)
+            .border(
+                width = if (hasFocus) 1.5.dp else 1.dp,
+                color = if (hasFocus) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder,
+                shape = shape
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = contentDescription,
+            tint = if (hasFocus) Color.White else EstuaryColors.AccentBright,
+            modifier = Modifier.size(iconSize)
+        )
     }
 }
 

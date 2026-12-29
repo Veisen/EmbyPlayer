@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
@@ -1907,19 +1906,11 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (onBack != null) {
-                            IconButton(
+                            EstuaryBackButton(
                                 onClick = onBack,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .estuaryFocusBorder(shape = EstuaryShapes.Button)
-                                    .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Button)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = LocalAppStrings.current.common.back,
-                                    tint = EstuaryColors.TextPrimary
-                                )
-                            }
+                                contentDescription = LocalAppStrings.current.common.back,
+                                size = 36.dp
+                            )
                         }
                         Text(
                             text = LocalAppStrings.current.settings.title,
@@ -2037,19 +2028,11 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (onBack != null) {
-                        IconButton(
+                        EstuaryBackButton(
                             onClick = onBack,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .estuaryFocusBorder(shape = EstuaryShapes.Button)
-                                .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Button)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = LocalAppStrings.current.common.back,
-                                tint = EstuaryColors.TextPrimary
-                            )
-                        }
+                            contentDescription = LocalAppStrings.current.common.back,
+                            size = 36.dp
+                        )
                     }
                     Text(
                         text = LocalAppStrings.current.settings.title,

@@ -497,7 +497,8 @@ fun FileManagerScreen(
                         icon = Icons.Default.ContentCopy,
                         compact = true,
                         modifier = Modifier.focusRequester(toolbarFirstFocus),
-                        onLeft = onExitLeftToSidebar,
+                        // Top-bar Back button sits directly left of Kopír. — let D-Pad Left step onto it.
+                        onLeft = null,
                         onDown = { focusActivePanelContent() },
                         onHintChange = { toolbarHint = it },
                         onClick = { startCopyOrMove(targetEntriesForAction(activePanel.focusedEntry), move = false) }

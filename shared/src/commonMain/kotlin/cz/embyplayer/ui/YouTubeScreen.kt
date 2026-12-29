@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.ContentCopy
@@ -163,40 +162,14 @@ fun YouTubeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    var backFocused by remember { mutableStateOf(false) }
-                    val backShape = RoundedCornerShape(8.dp)
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .onFocusChanged { backFocused = it.isFocused || it.hasFocus }
-                            .zIndex(if (backFocused) 2f else 0f)
-                            .graphicsLayer {
-                                val s = if (backFocused) 1.05f else 1f
-                                scaleX = s
-                                scaleY = s
-                            }
-                            .background(
-                                if (backFocused) EstuaryColors.Accent.copy(alpha = 0.25f) else EstuaryColors.SurfaceElevated.copy(alpha = 0.8f),
-                                backShape
-                            )
-                            .border(
-                                width = if (backFocused) 2.5.dp else 1.dp,
-                                color = if (backFocused) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle,
-                                shape = backShape
-                            )
-                            .clickable {
-                                if (state.selectedPlaylist != null) controller.closePlaylist()
-                                else controller.closeChannel()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = if (state.selectedPlaylist != null) yt.backFromPlaylist else yt.backFromChannel,
-                            tint = if (backFocused) Color.White else EstuaryColors.TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    EstuaryBackButton(
+                        onClick = {
+                            if (state.selectedPlaylist != null) controller.closePlaylist()
+                            else controller.closeChannel()
+                        },
+                        contentDescription = if (state.selectedPlaylist != null) yt.backFromPlaylist else yt.backFromChannel,
+                        onExitLeft = onExitLeftToSidebar
+                    )
                     Text(
                         text = state.selectedChannel?.name ?: state.selectedPlaylist?.title.orEmpty(),
                         style = MaterialTheme.typography.titleLarge,

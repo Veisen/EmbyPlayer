@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.FolderOpen
@@ -1031,6 +1030,7 @@ fun EmbyApp(
                     // Home / Search / Settings / Detail layout with classic Kodi Left Sidebar (Photos 5 & 6)
                     val navContent: @Composable (Modifier) -> Unit = { contentModifier ->
                         Column(modifier = contentModifier) {
+                            val showTopBarBack = uiState.backStack.isNotEmpty() || route !is AppRoute.Home
                             // Top Kodi Bar: Back button (when needed) on left, large Clock on right
                             Row(
                                 modifier = Modifier
@@ -1044,21 +1044,16 @@ fun EmbyApp(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    if (uiState.backStack.isNotEmpty() || route !is AppRoute.Home) {
-                                        IconButton(
+                                    if (showTopBarBack) {
+                                        EstuaryBackButton(
                                             onClick = { viewModel.navigateBack() },
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .estuaryFocusBorder(shape = EstuaryShapes.Button)
-                                                .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Button)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                                contentDescription = appStrings.common.back,
-                                                tint = EstuaryColors.TextPrimary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                                            contentDescription = appStrings.common.back,
+                                            onExitLeft = if (!useBottomNav) {
+                                                { focusActiveSidebar() }
+                                            } else {
+                                                null
+                                            }
+                                        )
                                     }
                                     if (!isCompactWidth && route is AppRoute.FileManager) {
                                         fileManagerTopBarActions?.invoke()
@@ -1085,7 +1080,11 @@ fun EmbyApp(
                                         TvLauncherTopBarActions(
                                             launcherState = topBarLauncherState,
                                             compact = false,
-                                            onExitLeft = { focusActiveSidebar() }
+                                            // On AppRoute.Apps the Back button sits to the left of Obnovit,
+                                            // so let D-Pad Left step onto Back first instead of jumping to sidebar.
+                                            onExitLeft = if (showTopBarBack) null else {
+                                                { focusActiveSidebar() }
+                                            }
                                         )
                                     }
                                     val tempHigh = (systemState.health.cpuTempCelsius ?: 0f) >= 80f

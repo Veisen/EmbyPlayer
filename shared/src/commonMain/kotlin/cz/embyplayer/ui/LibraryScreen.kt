@@ -846,40 +846,33 @@ fun KodiMediaListScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    IconButton(
+                    EstuaryBackButton(
                         onClick = { if (!handleTreeBack()) onBack() },
+                        contentDescription = lib.backLabel,
+                        size = if (isCompactUi) 34.dp else 38.dp,
+                        onFocused = { isCursorInList = false },
+                        onExitLeft = {
+                            isCursorInList = false
+                            optionsOpen = true
+                        },
                         modifier = Modifier
-                            .size(if (isCompactUi) 34.dp else 38.dp)
                             .focusRequester(backButtonFocusRequester)
-                            .onFocusChanged { if (it.isFocused || it.hasFocus) isCursorInList = false }
                             .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown) {
-                                    when (ev.key) {
-                                        Key.DirectionLeft -> {
-                                            isCursorInList = false
-                                            optionsOpen = true
-                                            true
-                                        }
-                                        Key.DirectionDown, Key.DirectionRight -> {
-                                            if (activeRowCount > 0 || hasFilterEntryRow) {
-                                                val fallbackIdx = if (pendingRowIdx >= minRowIdx) pendingRowIdx else 0
-                                                moveListRowFocus(if (ev.key == Key.DirectionRight) minRowIdx else fallbackIdx)
-                                            } else {
-                                                runCatching { emptyOptionsFocusRequester.requestFocus() }
-                                            }
-                                            true
-                                        }
-                                        else -> false
+                                if (ev.type == KeyEventType.KeyDown &&
+                                    (ev.key == Key.DirectionDown || ev.key == Key.DirectionRight)
+                                ) {
+                                    if (activeRowCount > 0 || hasFilterEntryRow) {
+                                        val fallbackIdx = if (pendingRowIdx >= minRowIdx) pendingRowIdx else 0
+                                        moveListRowFocus(if (ev.key == Key.DirectionRight) minRowIdx else fallbackIdx)
+                                    } else {
+                                        runCatching { emptyOptionsFocusRequester.requestFocus() }
                                     }
+                                    true
                                 } else {
                                     false
                                 }
                             }
-                            .estuaryFocusBorder(shape = EstuaryShapes.Button)
-                            .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Button)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = lib.backLabel, tint = Color.White)
-                    }
+                    )
                     Column {
                         val displayHeader = when (filterTreeView) {
                             FilterTreeView.ITEMS -> if (hasActiveFilters) "$headerPath • $activeFilterSummary" else headerPath
