@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -2173,14 +2174,36 @@ fun EmbyApp(
             }
 
             if (isDisplayAsleep && !playerState.isActive && session != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black)
-                        .pointerInput(Unit) {
-                            detectTapGestures { wakeFromDisplaySleep() }
-                        }
-                )
+                androidx.compose.ui.window.Dialog(
+                    onDismissRequest = wakeFromDisplaySleep,
+                    properties = androidx.compose.ui.window.DialogProperties(
+                        usePlatformDefaultWidth = false,
+                        dismissOnBackPress = true,
+                        dismissOnClickOutside = false
+                    )
+                ) {
+                    val sleepFocusRequester = remember { FocusRequester() }
+                    LaunchedEffect(Unit) {
+                        delay(20)
+                        runCatching { sleepFocusRequester.requestFocus() }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .focusRequester(sleepFocusRequester)
+                            .focusable()
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                    wakeFromDisplaySleep()
+                                }
+                                true
+                            }
+                            .pointerInput(Unit) {
+                                detectTapGestures { wakeFromDisplaySleep() }
+                            }
+                    )
+                }
             }
         }
         }
