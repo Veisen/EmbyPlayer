@@ -91,6 +91,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -586,9 +587,7 @@ fun FileManagerScreen(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(EstuaryColors.Background.copy(alpha = 0.92f))
+        modifier = modifier.fillMaxSize()
     ) {
         Column(
             modifier = Modifier
@@ -700,9 +699,9 @@ fun FileManagerScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(EstuaryColors.Accent.copy(alpha = 0.22f))
-                        .border(1.dp, EstuaryColors.AccentBright.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .clip(EstuaryShapes.RowItem)
+                        .background(EstuaryColors.Accent.copy(alpha = 0.16f))
+                        .border(1.dp, EstuaryColors.AccentBright.copy(alpha = 0.42f), EstuaryShapes.RowItem)
                         .clickable { statusMessage = null }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1142,16 +1141,20 @@ private fun FilePanelView(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
-    val borderColor = if (isActive) EstuaryColors.AccentBright else EstuaryColors.BorderSubtle
-    val shape = RoundedCornerShape(12.dp)
+    val borderColor = if (isActive) EstuaryColors.AccentBright.copy(alpha = 0.85f) else EstuaryColors.SoftWhiteBorder
+    val shape = EstuaryShapes.Panel
     val locLabel = state.location?.let { FileManagerPlatform.formatLocationLabel(it, smbShares) } ?: "—"
     val canGoUp = state.location?.let { FileManagerPlatform.parentOf(it) } != null
 
     Column(
         modifier = modifier
             .clip(shape)
-            .background(EstuaryColors.SurfaceSolid.copy(alpha = 0.88f))
-            .border(BorderStroke(if (isActive) 2.dp else 1.dp, borderColor), shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0x9A06192C), Color(0xB804111E))
+                )
+            )
+            .border(BorderStroke(if (isActive) 1.5.dp else 1.dp, borderColor), shape)
             // Use pointerInput (NOT clickable!) so D-Pad focus enters bookmarks & files instead of getting trapped on the outer panel box
             .pointerInput(Unit) { detectTapGestures { onActivate() } }
             .padding(8.dp),
@@ -1187,13 +1190,26 @@ private fun FilePanelView(
                     StorageBookmarkKind.DRIVE -> Icons.Default.Storage
                     StorageBookmarkKind.SMB -> Icons.Default.Lan
                 }
+                var bmFocused by remember { mutableStateOf(false) }
+                val bmShape = EstuaryShapes.Badge
+                val bmBg = when {
+                    bmFocused -> Brush.horizontalGradient(
+                        listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+                    )
+                    isCurrentRoot -> Brush.horizontalGradient(
+                        listOf(EstuaryColors.Accent.copy(alpha = 0.45f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.36f))
+                    )
+                    else -> Brush.verticalGradient(
+                        listOf(Color(0xA60A243D), Color(0xB3061727))
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .let { m -> if (bmIdx == 0) m.focusRequester(firstBookmarkFocus) else m }
-                        .clip(EstuaryShapes.Chip)
-                        .background(if (isCurrentRoot) EstuaryColors.Accent.copy(alpha = 0.55f) else EstuaryColors.SurfaceElevated)
-                        .estuaryFocusBorder(shape = EstuaryShapes.Chip, scaleOnFocus = 1.03f)
-                        .onFocusChanged { if (it.isFocused) onActivate() }
+                        .onFocusChanged {
+                            bmFocused = it.isFocused || it.hasFocus
+                            if (it.isFocused) onActivate()
+                        }
                         .onPreviewKeyEvent { ev ->
                             if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when {
@@ -1208,6 +1224,24 @@ private fun FilePanelView(
                                 else -> false
                             }
                         }
+                        .graphicsLayer {
+                            val s = if (bmFocused) 1.05f else 1f
+                            scaleX = s
+                            scaleY = s
+                            shadowElevation = if (bmFocused) 8.dp.toPx() else 0f
+                            this.shape = bmShape
+                            clip = true
+                        }
+                        .background(bmBg, bmShape)
+                        .border(
+                            width = if (bmFocused) 1.5.dp else 1.dp,
+                            color = when {
+                                bmFocused -> EstuaryColors.AccentBright
+                                isCurrentRoot -> EstuaryColors.AccentBright.copy(alpha = 0.72f)
+                                else -> EstuaryColors.SoftWhiteBorder
+                            },
+                            shape = bmShape
+                        )
                         .combinedClickable(
                             onClick = { onSelectBookmark(bm) },
                             onLongClick = {
@@ -1217,15 +1251,21 @@ private fun FilePanelView(
                                 }
                             }
                         )
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = if (bmFocused || isCurrentRoot) Color.White else EstuaryColors.AccentBright,
+                        modifier = Modifier.size(13.dp)
+                    )
                     Text(
                         text = bm.label,
-                        color = Color.White,
+                        color = if (bmFocused || isCurrentRoot) Color.White else EstuaryColors.TextPrimary,
                         fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1234,24 +1274,46 @@ private fun FilePanelView(
         }
 
         // Current Path Bar + Parent Up button
+        var upFocused by remember { mutableStateOf(false) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(EstuaryColors.Background.copy(alpha = 0.65f))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .clip(EstuaryShapes.RowItem)
+                .background(Color(0x5A041321))
+                .border(1.dp, EstuaryColors.SoftWhiteBorder, EstuaryShapes.RowItem)
+                .padding(horizontal = 6.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(if (canGoUp) EstuaryColors.SurfaceElevated else Color.Transparent)
+                    .size(26.dp)
                     .let { m ->
                         if (canGoUp) {
-                            m.estuaryFocusBorder(shape = CircleShape, scaleOnFocus = 1.06f)
-                                .onFocusChanged { if (it.isFocused) onActivate() }
+                            m.onFocusChanged {
+                                upFocused = it.isFocused || it.hasFocus
+                                if (it.isFocused) onActivate()
+                            }
+                                .graphicsLayer {
+                                    val s = if (upFocused) 1.06f else 1f
+                                    scaleX = s
+                                    scaleY = s
+                                    this.shape = EstuaryShapes.Badge
+                                    clip = true
+                                }
+                                .background(
+                                    if (upFocused) Brush.horizontalGradient(
+                                        listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+                                    ) else Brush.verticalGradient(
+                                        listOf(Color(0xB30A243D), Color(0xBF061727))
+                                    ),
+                                    EstuaryShapes.Badge
+                                )
+                                .border(
+                                    width = if (upFocused) 1.5.dp else 1.dp,
+                                    color = if (upFocused) EstuaryColors.AccentBright else EstuaryColors.SoftWhiteBorder,
+                                    shape = EstuaryShapes.Badge
+                                )
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
                                         onExitLeft()
@@ -1266,8 +1328,12 @@ private fun FilePanelView(
                 Icon(
                     Icons.Default.ArrowUpward,
                     contentDescription = "O úroveň výš",
-                    tint = if (canGoUp) Color.White else EstuaryColors.TextSecondary.copy(alpha = 0.35f),
-                    modifier = Modifier.size(15.dp)
+                    tint = when {
+                        !canGoUp -> EstuaryColors.TextSecondary.copy(alpha = 0.35f)
+                        upFocused -> Color.White
+                        else -> EstuaryColors.AccentBright
+                    },
+                    modifier = Modifier.size(14.dp)
                 )
             }
             Text(
@@ -1387,7 +1453,6 @@ private fun FileEntryRow(
     onLongClick: () -> Unit,
     onToggleSelect: () -> Unit
 ) {
-    val shape = RoundedCornerShape(8.dp)
     val iconAndTint: Pair<ImageVector, Color> = when (entry.kind) {
         FileEntryKind.DIRECTORY -> Icons.Default.Folder to Color(0xFFFFD54F)
         FileEntryKind.VIDEO -> Icons.Default.Movie to EstuaryColors.AccentBright
@@ -1398,15 +1463,41 @@ private fun FileEntryRow(
         FileEntryKind.DOCUMENT -> Icons.Default.Description to Color(0xFF90CAF9)
         FileEntryKind.OTHER -> Icons.AutoMirrored.Filled.InsertDriveFile to EstuaryColors.TextSecondary
     }
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = EstuaryShapes.RowItem
+    val bgBrush = when {
+        hasFocus -> Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+        isSelected -> Brush.horizontalGradient(
+            listOf(EstuaryColors.Accent.copy(alpha = 0.34f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.22f))
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color(0x330E2942), Color(0x28061626))
+        )
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(
-                if (isSelected) EstuaryColors.Accent.copy(alpha = 0.35f)
-                else EstuaryColors.SurfaceElevated.copy(alpha = 0.65f)
+            .onFocusChanged { hasFocus = it.isFocused || it.hasFocus }
+            .graphicsLayer {
+                val s = if (hasFocus) 1.014f else 1f
+                scaleX = s
+                scaleY = s
+                shadowElevation = if (hasFocus) 8.dp.toPx() else 0f
+                this.shape = shape
+                clip = true
+            }
+            .background(bgBrush, shape)
+            .border(
+                width = if (hasFocus) 1.5.dp else 0.75.dp,
+                color = when {
+                    hasFocus -> EstuaryColors.AccentBright
+                    isSelected -> EstuaryColors.AccentBright.copy(alpha = 0.65f)
+                    else -> Color(0x1EFFFFFF)
+                },
+                shape = shape
             )
-            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.008f)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -1418,7 +1509,11 @@ private fun FileEntryRow(
         Icon(
             imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
             contentDescription = "Vybrat",
-            tint = if (isSelected) EstuaryColors.AccentBright else EstuaryColors.TextSecondary.copy(alpha = 0.6f),
+            tint = when {
+                hasFocus -> Color.White
+                isSelected -> EstuaryColors.AccentBright
+                else -> EstuaryColors.TextSecondary.copy(alpha = 0.55f)
+            },
             modifier = Modifier
                 .size(18.dp)
                 .pointerInput(entry.location.displayKey) { detectTapGestures { onToggleSelect() } }
@@ -1426,15 +1521,15 @@ private fun FileEntryRow(
         Icon(
             imageVector = iconAndTint.first,
             contentDescription = null,
-            tint = iconAndTint.second,
+            tint = if (hasFocus) Color.White else iconAndTint.second,
             modifier = Modifier.size(19.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = entry.name,
-                color = Color.White,
+                color = if (hasFocus) Color.White else EstuaryColors.TextPrimary,
                 fontSize = 12.sp,
-                fontWeight = if (entry.isDirectory) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (entry.isDirectory || hasFocus) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1444,7 +1539,7 @@ private fun FileEntryRow(
             }.joinToString(" • ")
             Text(
                 text = meta,
-                color = EstuaryColors.TextSecondary,
+                color = if (hasFocus) Color.White.copy(alpha = 0.88f) else EstuaryColors.TextSecondary,
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1466,15 +1561,25 @@ private fun FmToolbarChip(
     onHintChange: ((String?) -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val shape = EstuaryShapes.Button
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = EstuaryShapes.Badge
+    val bgBrush = when {
+        hasFocus -> Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+        highlight -> Brush.horizontalGradient(
+            listOf(EstuaryColors.Accent.copy(alpha = 0.45f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.38f))
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color(0xC00A243D), Color(0xCC061727))
+        )
+    }
     Row(
         modifier = modifier
-            .clip(shape)
-            .background(if (highlight) EstuaryColors.Accent else EstuaryColors.SurfaceElevated)
-            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.03f)
             .onFocusChanged { st ->
-                if (onHintChange != null && hint != null) {
-                    if (st.isFocused) onHintChange(hint)
+                hasFocus = st.isFocused || st.hasFocus
+                if (onHintChange != null && hint != null && st.isFocused) {
+                    onHintChange(hint)
                 }
             }
             .onPreviewKeyEvent { ev ->
@@ -1488,20 +1593,43 @@ private fun FmToolbarChip(
                     else -> false
                 }
             }
+            .graphicsLayer {
+                val scale = if (hasFocus) 1.05f else 1f
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = if (hasFocus) 10.dp.toPx() else 2.dp.toPx()
+                this.shape = shape
+                clip = true
+            }
+            .background(bgBrush, shape)
+            .border(
+                width = if (hasFocus) 1.5.dp else 1.dp,
+                color = when {
+                    hasFocus -> EstuaryColors.AccentBright
+                    highlight -> EstuaryColors.AccentBright.copy(alpha = 0.72f)
+                    else -> EstuaryColors.SoftWhiteBorder
+                },
+                shape = shape
+            )
             .clickable(onClick = onClick)
             .padding(
-                horizontal = if (compact) 5.dp else 9.dp,
-                vertical = if (compact) 4.dp else 6.dp
+                horizontal = if (compact) 6.dp else 8.dp,
+                vertical = if (compact) 3.dp else 4.dp
             ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(if (compact) 13.dp else 15.dp))
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (hasFocus || highlight) Color.White else EstuaryColors.AccentBright,
+            modifier = Modifier.size(if (compact) 12.dp else 13.dp)
+        )
         Text(
             text = label,
-            color = Color.White,
+            color = if (hasFocus || highlight) Color.White else EstuaryColors.TextPrimary,
             fontSize = if (compact) 10.sp else 11.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
     }
@@ -1516,14 +1644,24 @@ private fun FmToolbarIconChip(
     onHintChange: ((String?) -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val shape = EstuaryShapes.Button
+    var hasFocus by remember { mutableStateOf(false) }
+    val shape = EstuaryShapes.Badge
+    val bgBrush = when {
+        hasFocus -> Brush.horizontalGradient(
+            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
+        )
+        highlight -> Brush.horizontalGradient(
+            listOf(EstuaryColors.Accent.copy(alpha = 0.45f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.38f))
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color(0xC00A243D), Color(0xCC061727))
+        )
+    }
     Box(
         modifier = Modifier
-            .size(25.dp)
-            .clip(shape)
-            .background(if (highlight) EstuaryColors.Accent else EstuaryColors.SurfaceElevated)
-            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.05f)
+            .size(23.dp)
             .onFocusChanged { st ->
+                hasFocus = st.isFocused || st.hasFocus
                 if (onHintChange != null && st.isFocused) onHintChange(hint)
             }
             .onPreviewKeyEvent { ev ->
@@ -1531,10 +1669,33 @@ private fun FmToolbarIconChip(
                     onDown()
                 } else false
             }
+            .graphicsLayer {
+                val scale = if (hasFocus) 1.05f else 1f
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = if (hasFocus) 10.dp.toPx() else 2.dp.toPx()
+                this.shape = shape
+                clip = true
+            }
+            .background(bgBrush, shape)
+            .border(
+                width = if (hasFocus) 1.5.dp else 1.dp,
+                color = when {
+                    hasFocus -> EstuaryColors.AccentBright
+                    highlight -> EstuaryColors.AccentBright.copy(alpha = 0.72f)
+                    else -> EstuaryColors.SoftWhiteBorder
+                },
+                shape = shape
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = hint, tint = Color.White, modifier = Modifier.size(14.dp))
+        Icon(
+            icon,
+            contentDescription = hint,
+            tint = if (hasFocus || highlight) Color.White else EstuaryColors.AccentBright,
+            modifier = Modifier.size(13.dp)
+        )
     }
 }
 
