@@ -7,31 +7,41 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.CodecSpecificDataUtil
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ForwardingRenderer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.session.MediaSession
 import cz.embyplayer.emby.ResolvedPlayback
 import cz.embyplayer.i18n.AppStringsRegistry
@@ -43,6 +53,7 @@ import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.player.PlayerController
 import cz.embyplayer.player.PlayerUiState
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegVideoRenderer
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +140,34 @@ class AndroidExoPlayerController(
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
+            }
+
+            override fun buildVideoRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                eventHandler: Handler,
+                eventListener: VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long,
+                out: ArrayList<Renderer>
+            ) {
+                super.buildVideoRenderers(
+                    context,
+                    extensionRendererMode,
+                    mediaCodecSelector,
+                    enableDecoderFallback,
+                    eventHandler,
+                    eventListener,
+                    allowedVideoJoiningTimeMs,
+                    out
+                )
+                for (i in out.indices) {
+                    val renderer = out[i]
+                    if (renderer is FfmpegVideoRenderer) {
+                        out[i] = deferFfmpegToHardwareDecoder(renderer)
+                    }
+                }
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
@@ -723,5 +762,54 @@ class AndroidExoPlayerController(
     fun releaseResources() {
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         releasePlayer()
+    }
+
+    /**
+     * Prevents FFmpeg software video decoding from beating a hardware MediaCodec decoder
+     * when a 4K HEVC/AVC/VP9/AV1 stream declares a higher codec level than the hardware
+     * advertises (e.g. `hvc1.2.4.L183.90` / Level 6.1 on Amlogic 4K@60fps decoders).
+     * Software decoding is still kept for codecs/profiles without hardware support (e.g.
+     * MPEG-2, VC-1, H.264 Hi10P).
+     */
+    private fun deferFfmpegToHardwareDecoder(delegate: Renderer): Renderer {
+        val delegateCaps = delegate.capabilities
+        val wrappedCaps = object : RendererCapabilities {
+            override fun getName(): String = delegateCaps.name
+            override fun getTrackType(): Int = delegateCaps.trackType
+            override fun supportsMixedMimeTypeAdaptation(): Int = delegateCaps.supportsMixedMimeTypeAdaptation()
+            override fun setListener(listener: RendererCapabilities.Listener) {
+                delegateCaps.setListener(listener)
+            }
+            override fun clearListener() {
+                delegateCaps.clearListener()
+            }
+            override fun supportsFormat(format: Format): Int {
+                val mime = format.sampleMimeType
+                if (mime != null && MimeTypes.isVideo(mime) && hasHardwareVideoDecoderForProfile(format)) {
+                    Log.i(
+                        "EmbyPlayer",
+                        "Preferring hardware decoder over FfmpegVideoRenderer for ${format.codecs ?: mime} (${format.width}x${format.height}@${format.frameRate})"
+                    )
+                    return RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE)
+                }
+                return delegateCaps.supportsFormat(format)
+            }
+        }
+        return object : ForwardingRenderer(delegate) {
+            override fun getCapabilities(): RendererCapabilities = wrappedCaps
+        }
+    }
+
+    private fun hasHardwareVideoDecoderForProfile(format: Format): Boolean {
+        val mimeType = format.sampleMimeType ?: return false
+        val hwDecoders = runCatching {
+            MediaCodecUtil.getDecoderInfos(mimeType, /* secure = */ false, /* tunneling = */ false)
+        }.getOrDefault(emptyList()).filter { it.hardwareAccelerated }
+        if (hwDecoders.isEmpty()) return false
+        val profileAndLevel = CodecSpecificDataUtil.getCodecProfileAndLevel(format) ?: return true
+        val requiredProfile = profileAndLevel.first
+        return hwDecoders.any { info ->
+            info.profileLevels.any { it.profile == requiredProfile }
+        }
     }
 }
