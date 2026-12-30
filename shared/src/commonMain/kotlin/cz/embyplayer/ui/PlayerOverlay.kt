@@ -1343,7 +1343,11 @@ fun EstuaryPlayerScreen(
                         playerState.videoWidth >= 1260 -> "720p"
                         playerState.videoHeight > 0 -> "${playerState.videoHeight}p"
                         else -> summary?.resolutionLabel ?: "HD"
-                    } + if (playerState.isHdrVideo) " HDR" else ""
+                    }
+                    val hdrFlag = playerState.hdrFormatLabel
+                        .ifBlank { summary?.hdrLabel.orEmpty() }
+                        .ifBlank { if (playerState.isHdrVideo) "HDR" else "" }
+                        .takeIf { it.isNotBlank() }
                     val rawAudio = playerState.audioCodecLabel.ifBlank { summary?.audioCodec ?: "AUDIO" }.uppercase()
                     val aCodec = when (rawAudio) {
                         "EAC3" -> "DD+"
@@ -1371,6 +1375,7 @@ fun EstuaryPlayerScreen(
                         ) {
                             PlayerOsdFlagBox(text = vCodec, compact = true)
                             PlayerOsdFlagBox(text = vRes, compact = true)
+                            hdrFlag?.let { PlayerOsdFlagBox(text = it, compact = true, hdrLabel = it) }
                             PlayerOsdFlagBox(text = aCodec, compact = true)
                             PlayerOsdFlagBox(text = aChannels, compact = true)
                             if (endClockLabel.isNotBlank()) {
@@ -1398,6 +1403,7 @@ fun EstuaryPlayerScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     PlayerOsdFlagBox(text = vCodec)
                                     PlayerOsdFlagBox(text = vRes)
+                                    hdrFlag?.let { PlayerOsdFlagBox(text = it, hdrLabel = it) }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     PlayerOsdFlagBox(text = aCodec)
@@ -1665,22 +1671,33 @@ fun EstuaryPlayerScreen(
 }
 
 @Composable
-private fun PlayerOsdFlagBox(text: String, compact: Boolean = false) {
+private fun PlayerOsdFlagBox(
+    text: String,
+    compact: Boolean = false,
+    hdrLabel: String? = null
+) {
+    val style = hdrLabel?.let { hdrBadgeStyle(it, compactSurface = true) }
+    val minWidth = when {
+        style != null -> if (compact) 40.dp else 52.dp
+        compact -> 48.dp
+        else -> 72.dp
+    }
     Box(
         modifier = Modifier
-            .widthIn(min = if (compact) 48.dp else 82.dp)
+            .widthIn(min = minWidth)
             .clip(EstuaryShapes.Badge)
-            .background(Color(0xB3071C30))
-            .border(BorderStroke(1.dp, Color(0x55A8D8FF)), EstuaryShapes.Badge)
+            .background(style?.containerColor ?: Color(0xB3071C30))
+            .border(BorderStroke(1.dp, style?.borderColor ?: Color(0x55A8D8FF)), EstuaryShapes.Badge)
             .padding(horizontal = if (compact) 7.dp else 10.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = Color.White,
+            color = style?.contentColor ?: Color.White,
             fontSize = if (compact) 11.sp else 12.sp,
             fontWeight = FontWeight.Bold,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

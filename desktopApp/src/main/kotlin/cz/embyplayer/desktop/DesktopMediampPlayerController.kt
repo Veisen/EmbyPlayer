@@ -10,6 +10,7 @@ import cz.embyplayer.model.EmbyMediaStream
 import cz.embyplayer.model.PlaybackMethod
 import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.ServerSession
+import cz.embyplayer.model.formatHdrLabel
 import cz.embyplayer.player.PlayerController
 import cz.embyplayer.player.PlayerUiState
 import kotlinx.coroutines.CoroutineScope
@@ -234,11 +235,23 @@ class DesktopMediampPlayerController : PlayerController {
                     val fps = (handle.getPropertyDoubleOrNull("container-fps") ?: 0.0).toFloat()
                     val gamma = handle.getPropertyString("video-params/gamma").orEmpty().lowercase()
                     val primaries = handle.getPropertyString("video-params/primaries").orEmpty().lowercase()
-                    val isHdr = gamma in setOf("pq", "hlg") || primaries == "bt.2020"
+                    val detectedHdr = when {
+                        gamma == "pq" -> "HDR10"
+                        gamma == "hlg" -> "HLG"
+                        primaries == "bt.2020" -> "HDR"
+                        else -> ""
+                    }
+                    val isHdr = detectedHdr.isNotEmpty()
                     val bufPct = if (durMs > 0L) ((bufferedMs * 100L) / durMs).toInt().coerceIn(0, 100) else 0
 
                     _state.update { prev ->
                         if (!prev.isActive) return@update prev
+                        val nextHdrLabel = when {
+                            detectedHdr.isEmpty() -> prev.hdrFormatLabel
+                            prev.hdrFormatLabel == "DV" || prev.hdrFormatLabel == "HDR10+" -> prev.hdrFormatLabel
+                            prev.hdrFormatLabel.isBlank() || prev.hdrFormatLabel == "HDR" -> detectedHdr
+                            else -> prev.hdrFormatLabel
+                        }
                         prev.copy(
                             durationMs = if (durMs > 0L) durMs else prev.durationMs,
                             positionMs = if (posMs > 0L) posMs else prev.positionMs,
@@ -247,7 +260,8 @@ class DesktopMediampPlayerController : PlayerController {
                             videoWidth = if (w > 0) w else prev.videoWidth,
                             videoHeight = if (h > 0) h else prev.videoHeight,
                             videoFrameRate = if (fps > 0f) fps else prev.videoFrameRate,
-                            isHdrVideo = prev.isHdrVideo || isHdr
+                            isHdrVideo = prev.isHdrVideo || isHdr,
+                            hdrFormatLabel = nextHdrLabel
                         )
                     }
                 }
@@ -314,6 +328,9 @@ class DesktopMediampPlayerController : PlayerController {
 
             val passthroughLabel = "libmpv Direct Play (FFmpeg)"
 
+            val initialVideo = resolved.mediaSource.mediaStreams.firstOrNull { it.type == "Video" }
+            val initialHdrLabel = initialVideo?.let(::formatHdrLabel).orEmpty()
+
             _state.value = PlayerUiState(
                 isActive = true,
                 isPlaying = false,
@@ -325,6 +342,8 @@ class DesktopMediampPlayerController : PlayerController {
                 playbackMethod = resolved.playbackMethod,
                 videoCodecLabel = resolved.videoCodec.orEmpty(),
                 audioCodecLabel = resolved.audioCodec.orEmpty(),
+                isHdrVideo = initialHdrLabel.isNotBlank(),
+                hdrFormatLabel = initialHdrLabel,
                 passthroughActive = false,
                 passthroughInfoLabel = passthroughLabel,
                 isExternalDesktopWindow = false,

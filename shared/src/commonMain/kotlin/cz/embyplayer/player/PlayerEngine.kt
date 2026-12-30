@@ -27,6 +27,7 @@ data class PlayerUiState(
     val videoHeight: Int = 0,
     val videoFrameRate: Float = 0f,
     val isHdrVideo: Boolean = false,
+    val hdrFormatLabel: String = "",
     val displayModeLabel: String = "",
     val passthroughActive: Boolean = false,
     val passthroughInfoLabel: String = "",

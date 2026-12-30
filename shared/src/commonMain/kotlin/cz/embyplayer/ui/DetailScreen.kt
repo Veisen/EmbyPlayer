@@ -213,8 +213,14 @@ fun DetailScreen(
                             EstuaryBadge(it, containerColor = EstuaryColors.Accent.copy(alpha = 0.25f), contentColor = EstuaryColors.AccentBright)
                         }
                         summary?.videoCodec?.let { EstuaryBadge(it) }
-                        summary?.hdrLabel?.let {
-                            EstuaryBadge(it, containerColor = EstuaryColors.Gold.copy(alpha = 0.2f), contentColor = EstuaryColors.Gold)
+                        summary?.hdrLabel?.let { hdr ->
+                            val style = hdrBadgeStyle(hdr)
+                            EstuaryBadge(
+                                text = hdr,
+                                containerColor = style.containerColor,
+                                contentColor = style.contentColor,
+                                borderColor = style.borderColor
+                            )
                         }
                         val audioTag = listOfNotNull(summary?.audioCodec, summary?.audioChannels).joinToString(" ")
                         if (audioTag.isNotBlank()) EstuaryBadge(audioTag)

@@ -1244,18 +1244,48 @@ fun KodiMediaListScreen(
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
-                                        val mini = listOfNotNull(summary?.shortResolutionLabel, summary?.audioCodec, summary?.aspectRatio).joinToString("  ")
-                                        if (mini.isNotBlank()) {
-                                            Text(
-                                                text = mini,
-                                                color = EstuaryColors.AccentBright,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
+                                        val miniItems = buildList {
+                                            summary?.hdrLabel?.let { add(it to true) }
+                                            summary?.shortResolutionLabel?.let { add(it to false) }
+                                            summary?.audioCodec?.let { add(it to false) }
+                                            if (summary?.hdrLabel == null) {
+                                                summary?.aspectRatio?.let { add(it to false) }
+                                            }
+                                        }
+                                        if (miniItems.isNotEmpty()) {
+                                            Row(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)
-                                                    .background(Color(0xB3000000))
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
+                                                    .padding(5.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                miniItems.forEach { (label, isHdr) ->
+                                                    val style = if (isHdr) hdrBadgeStyle(label, compactSurface = true) else null
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .background(
+                                                                style?.containerColor ?: Color(0xCC04121F),
+                                                                RoundedCornerShape(4.dp)
+                                                            )
+                                                            .border(
+                                                                1.dp,
+                                                                style?.borderColor ?: Color(0x40FFFFFF),
+                                                                RoundedCornerShape(4.dp)
+                                                            )
+                                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = label,
+                                                            color = style?.contentColor ?: EstuaryColors.AccentBright,
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 } else {

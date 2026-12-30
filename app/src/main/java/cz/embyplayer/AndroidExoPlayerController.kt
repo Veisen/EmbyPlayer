@@ -51,6 +51,7 @@ import cz.embyplayer.model.EmbyMediaStream
 import cz.embyplayer.model.PlaybackMethod
 import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.ServerSession
+import cz.embyplayer.model.formatHdrLabel
 import cz.embyplayer.player.PlayerController
 import cz.embyplayer.player.PlayerUiState
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegVideoRenderer
@@ -242,7 +243,8 @@ class AndroidExoPlayerController(
                     val w = videoFmt?.width?.takeIf { it > 0 } ?: state.videoWidth
                     val h = videoFmt?.height?.takeIf { it > 0 } ?: state.videoHeight
                     val fps = videoFmt?.frameRate?.takeIf { it > 0f } ?: state.videoFrameRate
-                    val hdr = state.isHdrVideo || ColorInfo.isTransferHdr(videoFmt?.colorInfo)
+                    val hdrLabel = mergeRuntimeHdrLabel(state.hdrFormatLabel, videoFmt)
+                    val hdr = state.isHdrVideo || hdrLabel.isNotBlank()
                     state.copy(
                         isBuffering = playbackState == Player.STATE_BUFFERING,
                         bufferedPositionMs = exo.bufferedPosition.coerceAtLeast(0L),
@@ -251,7 +253,8 @@ class AndroidExoPlayerController(
                         videoWidth = w,
                         videoHeight = h,
                         videoFrameRate = fps,
-                        isHdrVideo = hdr
+                        isHdrVideo = hdr,
+                        hdrFormatLabel = hdrLabel
                     )
                 }
                 if (playbackState == Player.STATE_ENDED) {
@@ -275,12 +278,14 @@ class AndroidExoPlayerController(
                 val videoFmt = exo.videoFormat
                 _state.update { state ->
                     val fps = videoFmt?.frameRate?.takeIf { it > 0f } ?: state.videoFrameRate
-                    val hdr = state.isHdrVideo || ColorInfo.isTransferHdr(videoFmt?.colorInfo)
+                    val hdrLabel = mergeRuntimeHdrLabel(state.hdrFormatLabel, videoFmt)
+                    val hdr = state.isHdrVideo || hdrLabel.isNotBlank()
                     state.copy(
                         videoWidth = videoSize.width,
                         videoHeight = videoSize.height,
                         videoFrameRate = fps,
-                        isHdrVideo = hdr
+                        isHdrVideo = hdr,
+                        hdrFormatLabel = hdrLabel
                     )
                 }
             }
@@ -294,11 +299,13 @@ class AndroidExoPlayerController(
                 val videoFmt = exo.videoFormat
                 if (videoFmt != null) {
                     _state.update { state ->
+                        val hdrLabel = mergeRuntimeHdrLabel(state.hdrFormatLabel, videoFmt)
                         state.copy(
                             videoWidth = videoFmt.width.takeIf { it > 0 } ?: state.videoWidth,
                             videoHeight = videoFmt.height.takeIf { it > 0 } ?: state.videoHeight,
                             videoFrameRate = videoFmt.frameRate.takeIf { it > 0f } ?: state.videoFrameRate,
-                            isHdrVideo = state.isHdrVideo || ColorInfo.isTransferHdr(videoFmt.colorInfo)
+                            isHdrVideo = state.isHdrVideo || hdrLabel.isNotBlank(),
+                            hdrFormatLabel = hdrLabel
                         )
                     }
                 }
@@ -441,8 +448,8 @@ class AndroidExoPlayerController(
         val initialFps = videoStream?.realFrameRate?.takeIf { it > 0f }
             ?: videoStream?.averageFrameRate?.takeIf { it > 0f }
             ?: 0f
-        val initialHdr = videoStream?.videoRange?.equals("HDR", ignoreCase = true) == true ||
-            (videoStream != null && !videoStream.videoRangeType.isNullOrBlank() && !videoStream.videoRangeType.equals("SDR", ignoreCase = true))
+        val initialHdrLabel = videoStream?.let(::formatHdrLabel).orEmpty()
+        val initialHdr = initialHdrLabel.isNotBlank()
 
         _state.value = PlayerUiState(
             isActive = true,
@@ -459,6 +466,7 @@ class AndroidExoPlayerController(
             videoHeight = initialHeight,
             videoFrameRate = initialFps,
             isHdrVideo = initialHdr,
+            hdrFormatLabel = initialHdrLabel,
             displayModeLabel = _state.value.displayModeLabel,
             passthroughActive = resolved.isPassthroughEligible,
             passthroughInfoLabel = passthroughText,
@@ -810,6 +818,26 @@ class AndroidExoPlayerController(
         val requiredProfile = profileAndLevel.first
         return hwDecoders.any { info ->
             info.profileLevels.any { it.profile == requiredProfile }
+        }
+    }
+
+    private fun mergeRuntimeHdrLabel(existing: String, videoFmt: Format?): String {
+        if (videoFmt == null) return existing
+        val codec = videoFmt.codecs?.lowercase().orEmpty()
+        val detected = when {
+            videoFmt.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION ||
+                codec.startsWith("dvhe") || codec.startsWith("dvh1") || codec.startsWith("dovi") -> "DV"
+            videoFmt.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
+            videoFmt.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
+            ColorInfo.isTransferHdr(videoFmt.colorInfo) -> "HDR"
+            else -> ""
+        }
+        if (detected.isBlank()) return existing
+        return when {
+            existing == "DV" || existing == "HDR10+" -> existing
+            detected == "DV" -> "DV"
+            existing.isBlank() || existing == "HDR" -> detected
+            else -> existing
         }
     }
 }

@@ -111,16 +111,40 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+data class HdrBadgeStyle(
+    val containerColor: Color,
+    val contentColor: Color,
+    val borderColor: Color
+)
+
+fun hdrBadgeStyle(label: String, compactSurface: Boolean = false): HdrBadgeStyle {
+    val isDolbyVision = label.contains("DV", ignoreCase = true) || label.contains("DOVI", ignoreCase = true)
+    return if (isDolbyVision) {
+        HdrBadgeStyle(
+            containerColor = if (compactSurface) Color(0xD93A185F) else Color(0x389D4EDD),
+            contentColor = Color(0xFFE3B8FF),
+            borderColor = Color(0x99C77DFF)
+        )
+    } else {
+        HdrBadgeStyle(
+            containerColor = if (compactSurface) Color(0xD9342504) else EstuaryColors.Gold.copy(alpha = 0.2f),
+            contentColor = EstuaryColors.Gold,
+            borderColor = EstuaryColors.Gold.copy(alpha = if (compactSurface) 0.72f else 0.55f)
+        )
+    }
+}
+
 @Composable
 fun EstuaryBadge(
     text: String,
     containerColor: Color = EstuaryColors.SurfaceElevated,
-    contentColor: Color = EstuaryColors.TextPrimary
+    contentColor: Color = EstuaryColors.TextPrimary,
+    borderColor: Color = EstuaryColors.SoftWhiteBorder
 ) {
     Surface(
         color = containerColor,
         shape = EstuaryShapes.Badge,
-        border = BorderStroke(1.dp, EstuaryColors.SoftWhiteBorder)
+        border = BorderStroke(1.dp, borderColor)
     ) {
         Text(
             text = text,
@@ -441,8 +465,13 @@ fun KodiHomeTile(
                 }
             }
 
-            // Bottom-right Kodi mini media flags inside thumbnail (e.g. DV, UHD, 1080)
-            val miniFlags = remember(summary) { listOfNotNull(summary?.hdrLabel, summary?.shortResolutionLabel) }
+            // Bottom-right Kodi mini media flags inside thumbnail (e.g. DV, HDR10, UHD, 1080)
+            val miniFlags = remember(summary) {
+                buildList {
+                    summary?.hdrLabel?.let { add(it to true) }
+                    summary?.shortResolutionLabel?.let { add(it to false) }
+                }
+            }
             if (miniFlags.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -450,18 +479,21 @@ fun KodiHomeTile(
                         .padding(6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    miniFlags.forEach { flag ->
+                    miniFlags.forEach { (flag, isHdr) ->
+                        val style = if (isHdr) hdrBadgeStyle(flag, compactSurface = true) else null
                         Box(
                             modifier = Modifier
-                                .background(Color(0xCC04121F), RoundedCornerShape(5.dp))
-                                .border(1.dp, Color(0x48FFFFFF), RoundedCornerShape(5.dp))
+                                .background(style?.containerColor ?: Color(0xCC04121F), RoundedCornerShape(5.dp))
+                                .border(1.dp, style?.borderColor ?: Color(0x48FFFFFF), RoundedCornerShape(5.dp))
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = flag,
-                                color = Color.White,
+                                color = style?.contentColor ?: Color.White,
                                 fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -564,6 +596,17 @@ fun KodiPosterFrame(
         }
     }
 
+    val bannerHdrLabel = remember(item.id, item.type, summary) {
+        if (item.type.equals("Series", ignoreCase = true) ||
+            item.type.equals("Season", ignoreCase = true) ||
+            item.type.equals("MusicAlbum", ignoreCase = true)
+        ) {
+            null
+        } else {
+            summary?.hdrLabel
+        }
+    }
+
     val posterShape = EstuaryShapes.Poster
     val headerBrush = Brush.horizontalGradient(
         listOf(EstuaryColors.BannerGradientStart, EstuaryColors.BannerGradientEnd)
@@ -589,14 +632,38 @@ fun KodiPosterFrame(
                 .padding(vertical = if (compact) 5.dp else 8.dp, horizontal = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = bannerLabel,
-                color = Color.White,
-                fontSize = if (compact) 13.sp else 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = bannerLabel,
+                    color = Color.White,
+                    fontSize = if (compact) 13.sp else if (bannerHdrLabel != null) 15.sp else 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (bannerHdrLabel != null) {
+                    val style = hdrBadgeStyle(bannerHdrLabel, compactSurface = true)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(style.containerColor)
+                            .border(1.dp, style.borderColor, RoundedCornerShape(4.dp))
+                            .padding(horizontal = if (compact) 4.dp else 6.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = bannerHdrLabel,
+                            color = style.contentColor,
+                            fontSize = if (compact) 9.sp else 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
         }
 
         Box(
@@ -651,12 +718,13 @@ fun KodiMediaFlagsBar(
 
     val flags = remember(summary, durationLabel) {
         buildList {
-            durationLabel?.let { add(it) }
-            summary?.videoCodec?.let { add(it) }
-            summary?.resolutionLabel?.let { add(it) }
-            summary?.aspectRatio?.let { add(it) }
-            summary?.audioCodec?.let { add(it) }
-            summary?.audioChannels?.let { add(it) }
+            durationLabel?.let { add(it to false) }
+            summary?.videoCodec?.let { add(it to false) }
+            summary?.resolutionLabel?.let { add(it to false) }
+            summary?.hdrLabel?.let { add(it to true) }
+            summary?.aspectRatio?.let { add(it to false) }
+            summary?.audioCodec?.let { add(it to false) }
+            summary?.audioChannels?.let { add(it to false) }
         }
     }
 
@@ -686,18 +754,19 @@ fun KodiMediaFlagsBar(
             }
         }
 
-        flags.forEach { flag ->
+        flags.forEach { (flag, isHdr) ->
+            val style = if (isHdr) hdrBadgeStyle(flag, compactSurface = true) else null
             Box(
                 modifier = Modifier
                     .clip(EstuaryShapes.Badge)
-                    .background(Color(0xB3071C30))
-                    .border(BorderStroke(1.dp, Color(0x55A8D8FF)), EstuaryShapes.Badge)
+                    .background(style?.containerColor ?: Color(0xB3071C30))
+                    .border(BorderStroke(1.dp, style?.borderColor ?: Color(0x55A8D8FF)), EstuaryShapes.Badge)
                     .padding(horizontal = 10.dp, vertical = 3.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = flag,
-                    color = Color.White,
+                    color = style?.contentColor ?: Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -780,22 +849,44 @@ fun EstuaryMediaCard(
                 )
             }
 
-            val badgeText = listOfNotNull(summary?.resolutionLabel, summary?.audioCodec).firstOrNull()
-            if (badgeText != null) {
-                Box(
+            val topBadges = remember(summary) {
+                val hdr = summary?.hdrLabel
+                val res = if (hdr != null) summary.shortResolutionLabel else summary?.resolutionLabel
+                buildList {
+                    if (res != null) {
+                        add(res to false)
+                    } else if (summary?.audioCodec != null && hdr == null) {
+                        add(summary.audioCodec to false)
+                    }
+                    hdr?.let { add(it to true) }
+                }
+            }
+            if (topBadges.isNotEmpty()) {
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .background(Color(0xCC04121F), RoundedCornerShape(5.dp))
-                        .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(5.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = badgeText,
-                        color = EstuaryColors.AccentBright,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    topBadges.forEach { (label, isHdr) ->
+                        val style = if (isHdr) hdrBadgeStyle(label, compactSurface = true) else null
+                        Box(
+                            modifier = Modifier
+                                .background(style?.containerColor ?: Color(0xCC04121F), RoundedCornerShape(5.dp))
+                                .border(1.dp, style?.borderColor ?: Color(0x40FFFFFF), RoundedCornerShape(5.dp))
+                                .padding(horizontal = if (isHdr) 5.dp else 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = style?.contentColor ?: EstuaryColors.AccentBright,
+                                fontSize = if (isHdr) 9.sp else 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
 

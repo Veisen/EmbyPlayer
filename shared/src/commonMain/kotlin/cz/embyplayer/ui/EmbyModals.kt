@@ -107,6 +107,7 @@ import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.EmbyMediaSource
 import cz.embyplayer.model.ServerSession
+import cz.embyplayer.model.formatHdrLabel
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import cz.embyplayer.state.AiAssistantUiState
@@ -229,7 +230,7 @@ fun KodiStreamSelectionDialog(
                                     (v.width ?: 0) >= 1260 -> "720p"
                                     else -> v.height?.let { "${it}p" }
                                 }
-                                listOfNotNull(res, v.codec?.uppercase(), v.videoRangeType).joinToString(" ")
+                                listOfNotNull(res, v.codec?.uppercase(), formatHdrLabel(v)).joinToString(" ")
                             }?.takeIf { it.isNotBlank() },
                             bitrateMbps,
                             if (audioList.isNotEmpty()) "${audioList.size}x Audio" else null,
@@ -846,8 +847,14 @@ fun KodiDetailedInfoDialog(
                                 EstuaryBadge(it, containerColor = EstuaryColors.Accent.copy(alpha = 0.28f), contentColor = EstuaryColors.AccentBright)
                             }
                             summary?.videoCodec?.let { EstuaryBadge(it) }
-                            summary?.hdrLabel?.let {
-                                EstuaryBadge(it, containerColor = EstuaryColors.Gold.copy(alpha = 0.25f), contentColor = EstuaryColors.Gold)
+                            summary?.hdrLabel?.let { hdr ->
+                                val style = hdrBadgeStyle(hdr)
+                                EstuaryBadge(
+                                    text = hdr,
+                                    containerColor = style.containerColor,
+                                    contentColor = style.contentColor,
+                                    borderColor = style.borderColor
+                                )
                             }
                             val audioBadge = listOfNotNull(summary?.audioCodec, summary?.audioChannels).joinToString(" ")
                             if (audioBadge.isNotBlank()) EstuaryBadge(audioBadge)

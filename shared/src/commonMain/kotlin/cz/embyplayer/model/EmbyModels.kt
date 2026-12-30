@@ -131,12 +131,7 @@ data class EmbyItem(
                 else -> video?.codec?.uppercase()
             },
             aspectRatio = aspect,
-            hdrLabel = when {
-                video?.videoRangeType?.contains("DOVI", ignoreCase = true) == true -> "DV"
-                video?.videoRangeType?.contains("HDR10Plus", ignoreCase = true) == true -> "HDR10+"
-                video?.videoRange?.equals("HDR", ignoreCase = true) == true -> "HDR"
-                else -> null
-            },
+            hdrLabel = video?.let(::formatHdrLabel),
             audioCodec = audio?.codec?.uppercase(),
             audioChannels = when (audio?.channels) {
                 8 -> "7.1"
@@ -146,6 +141,59 @@ data class EmbyItem(
                 else -> audio?.channels?.let { "${it}ch" }
             }
         )
+    }
+}
+
+fun formatHdrLabel(stream: EmbyMediaStream): String? = formatHdrLabel(
+    videoRange = stream.videoRange,
+    videoRangeType = stream.videoRangeType,
+    extendedVideoType = stream.extendedVideoType,
+    extendedVideoSubType = stream.extendedVideoSubType,
+    videoDoViTitle = stream.videoDoViTitle,
+    colorTransfer = stream.colorTransfer,
+    displayTitle = stream.displayTitle
+)
+
+fun formatHdrLabel(
+    videoRange: String?,
+    videoRangeType: String?,
+    extendedVideoType: String? = null,
+    extendedVideoSubType: String? = null,
+    videoDoViTitle: String? = null,
+    colorTransfer: String? = null,
+    displayTitle: String? = null
+): String? {
+    val type = videoRangeType?.trim()?.uppercase().orEmpty()
+    val range = videoRange?.trim()?.uppercase().orEmpty()
+    val ext = extendedVideoType?.trim()?.uppercase().orEmpty()
+    val extSub = extendedVideoSubType?.trim()?.uppercase().orEmpty()
+    val transfer = colorTransfer?.trim()?.uppercase().orEmpty()
+    val title = displayTitle?.trim()?.uppercase().orEmpty()
+
+    return when {
+        !videoDoViTitle.isNullOrBlank() ||
+            type.contains("DOVI") || type.contains("DOLBY") ||
+            range.contains("DOVI") || range.contains("DOLBY") ||
+            ext.contains("DOVI") || ext.contains("DOLBY") ||
+            extSub.contains("DOVI") || extSub.contains("DOLBY") ||
+            title.contains("DOLBY VISION") || title.contains("DOVI") -> "DV"
+        type.contains("HDR10PLUS") || type.contains("HDR10+") ||
+            range.contains("HDR10PLUS") || range.contains("HDR10+") ||
+            ext.contains("HDR10PLUS") || ext.contains("HDR10+") ||
+            title.contains("HDR10+") || title.contains("HDR10PLUS") -> "HDR10+"
+        type.contains("HLG") || range.contains("HLG") ||
+            ext.contains("HYPERLOGGAMMA") || ext.contains("HLG") ||
+            transfer.contains("ARIB-STD-B67") || transfer.contains("HLG") ||
+            Regex("\\bHLG\\b").containsMatchIn(title) -> "HLG"
+        type.contains("HDR10") || range.contains("HDR10") ||
+            ext.contains("HDR10") ||
+            transfer.contains("SMPTE2084") || transfer.contains("SMPTEST2084") ||
+            Regex("\\bHDR10\\b").containsMatchIn(title) -> "HDR10"
+        range.contains("HDR") ||
+            (ext.isNotEmpty() && ext != "NONE" && ext != "SDR" && ext != "UNKNOWN") ||
+            (type.isNotEmpty() && type != "SDR" && type != "UNKNOWN") ||
+            Regex("\\bHDR\\b").containsMatchIn(title) -> "HDR"
+        else -> null
     }
 }
 
@@ -250,6 +298,12 @@ data class EmbyMediaStream(
     @SerialName("AverageFrameRate") val averageFrameRate: Float? = null,
     @SerialName("VideoRange") val videoRange: String? = null,
     @SerialName("VideoRangeType") val videoRangeType: String? = null,
+    @SerialName("ExtendedVideoType") val extendedVideoType: String? = null,
+    @SerialName("ExtendedVideoSubType") val extendedVideoSubType: String? = null,
+    @SerialName("VideoDoViTitle") val videoDoViTitle: String? = null,
+    @SerialName("ColorTransfer") val colorTransfer: String? = null,
+    @SerialName("ColorPrimaries") val colorPrimaries: String? = null,
+    @SerialName("BitDepth") val bitDepth: Int? = null,
     @SerialName("IsDefault") val isDefault: Boolean = false,
     @SerialName("IsForced") val isForced: Boolean = false,
     @SerialName("IsExternal") val isExternal: Boolean = false,
