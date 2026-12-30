@@ -127,6 +127,15 @@ data class HomeSection(
     val isLandscape: Boolean = false
 )
 
+@Immutable
+data class SavedHomeFocus(
+    val sectionId: String,
+    val itemId: String,
+    val fallbackSecIdx: Int = 0,
+    val fallbackColIdx: Int = 0,
+    val appPackageName: String? = null
+)
+
 data class EmbyAppUiState(
     val isBootstrapping: Boolean = true,
     val session: ServerSession? = null,
@@ -362,6 +371,36 @@ class EmbyAppViewModel(
     )
 
     private var pendingDeepLink: PendingDeepLink? = null
+    private val lastSelectedItemIdByRouteKey = mutableMapOf<String, String>()
+    private val lastHomeFocusByKey = mutableMapOf<String, SavedHomeFocus>()
+    private val lastDetailEpisodeIdBySeriesId = mutableMapOf<String, String>()
+
+    fun rememberSelectedItem(routeKey: String, itemId: String) {
+        if (routeKey.isNotBlank() && itemId.isNotBlank()) {
+            lastSelectedItemIdByRouteKey[routeKey] = itemId
+        }
+    }
+
+    fun getRememberedSelectedItemId(routeKey: String): String? =
+        lastSelectedItemIdByRouteKey[routeKey]
+
+    fun rememberHomeFocus(previewKey: String, focus: SavedHomeFocus) {
+        if (previewKey.isNotBlank()) {
+            lastHomeFocusByKey[previewKey] = focus
+        }
+    }
+
+    fun getRememberedHomeFocus(previewKey: String): SavedHomeFocus? =
+        lastHomeFocusByKey[previewKey]
+
+    fun rememberDetailEpisode(seriesId: String, episodeId: String) {
+        if (seriesId.isNotBlank() && episodeId.isNotBlank()) {
+            lastDetailEpisodeIdBySeriesId[seriesId] = episodeId
+        }
+    }
+
+    fun getRememberedDetailEpisodeId(seriesId: String): String? =
+        lastDetailEpisodeIdBySeriesId[seriesId]
 
     init {
         voiceSearchController.statusMessage?.let { statusFlow ->
@@ -1122,6 +1161,9 @@ class EmbyAppViewModel(
         RemoteAuthHeaderStore.updateForSession(session)
         storage.saveSession(session)
         serverAdmin.reset()
+        lastSelectedItemIdByRouteKey.clear()
+        lastHomeFocusByKey.clear()
+        lastDetailEpisodeIdBySeriesId.clear()
         val updatedSaved = (listOf(session) + _uiState.value.savedSessions.filterNot { it.profileKey() == session.profileKey() })
             .take(6)
         storage.saveSavedSessions(updatedSaved)
@@ -1164,6 +1206,9 @@ class EmbyAppViewModel(
                 RemoteAuthHeaderStore.clear()
                 storage.saveSession(null)
                 pendingDeepLink = null
+                lastSelectedItemIdByRouteKey.clear()
+                lastHomeFocusByKey.clear()
+                lastDetailEpisodeIdBySeriesId.clear()
                 serverAdmin.reset()
                 onLoggedOut?.invoke()
                 _uiState.update {

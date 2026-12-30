@@ -181,6 +181,13 @@ fun EmbyApp(
     var previousRoute by remember { mutableStateOf<AppRoute?>(null) }
     var pendingSidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
     var sidebarPreviewTarget by remember { mutableStateOf<SidebarPreviewTarget>(SidebarPreviewTarget.Home) }
+    var pendingHomeFocusRestoreKey by remember { mutableStateOf<String?>(null) }
+
+    fun homePreviewFocusKey(target: SidebarPreviewTarget): String = when (target) {
+        is SidebarPreviewTarget.Library -> "preview-lib|${target.libraryId}"
+        SidebarPreviewTarget.Favorites -> "preview-fav"
+        else -> "home"
+    }
 
     fun focusActiveSidebar(): Boolean {
         return runCatching { lastSidebarItemFocus.requestFocus() }.getOrDefault(false) ||
@@ -420,7 +427,21 @@ fun EmbyApp(
             }
             pendingSidebarPreviewTarget = kept
             sidebarPreviewTarget = kept
-            if (prevRoute != null && prevRoute !is AppRoute.Home && kept == SidebarPreviewTarget.Home) {
+            val returningFromMediaFlow = prevRoute is AppRoute.Seasons ||
+                prevRoute is AppRoute.Episodes ||
+                prevRoute is AppRoute.Detail ||
+                prevRoute is AppRoute.Library ||
+                prevRoute is AppRoute.Favorites
+            val previewKey = homePreviewFocusKey(kept)
+            val hasSavedHomeFocus = returningFromMediaFlow &&
+                viewModel.getRememberedHomeFocus(previewKey) != null
+            if (hasSavedHomeFocus) {
+                pendingHomeFocusRestoreKey = previewKey
+                if (kept == SidebarPreviewTarget.Home) {
+                    lastSidebarItemFocus = homeNavFocusRequester
+                }
+            } else if (prevRoute != null && prevRoute !is AppRoute.Home && kept == SidebarPreviewTarget.Home) {
+                pendingHomeFocusRestoreKey = null
                 lastSidebarItemFocus = homeNavFocusRequester
                 withFrameNanos { }
                 if (isSidebarFocused || !anyChildHasFocus) {
@@ -429,7 +450,11 @@ fun EmbyApp(
                 // Guard against a stray focus-restore frame leaving preview out of sync with Home
                 pendingSidebarPreviewTarget = SidebarPreviewTarget.Home
                 sidebarPreviewTarget = SidebarPreviewTarget.Home
+            } else {
+                pendingHomeFocusRestoreKey = null
             }
+        } else {
+            pendingHomeFocusRestoreKey = null
         }
     }
 
@@ -780,6 +805,7 @@ fun EmbyApp(
                         when (route) {
                             is AppRoute.Library -> {
                                 val isCurrentLibrary = uiState.activeLibraryId == route.libraryId
+                                val routeKey = "library|${route.libraryId}"
                                 KodiMediaListScreen(
                                     headerPath = "${route.title} / ${session.serverName}",
                                     session = session,
@@ -824,11 +850,25 @@ fun EmbyApp(
                                     onOpenSearch = { viewModel.navigateTo(AppRoute.Search) },
                                     onGoHome = { viewModel.navigateTo(AppRoute.Home, addToBackStack = false) },
                                     onBack = { viewModel.navigateBack() },
-                                    onItemClick = { item -> viewModel.openMediaItem(item) },
-                                    onItemDetail = { item -> viewModel.openDetailedInfo(item) },
-                                    onItemPlay = { item -> viewModel.openMediaItem(item) },
-                                    onItemContextMenu = viewModel::openContextMenu,
+                                    onItemClick = { item ->
+                                        viewModel.rememberSelectedItem(routeKey, item.id)
+                                        viewModel.openMediaItem(item)
+                                    },
+                                    onItemDetail = { item ->
+                                        viewModel.rememberSelectedItem(routeKey, item.id)
+                                        viewModel.openDetailedInfo(item)
+                                    },
+                                    onItemPlay = { item ->
+                                        viewModel.rememberSelectedItem(routeKey, item.id)
+                                        viewModel.openMediaItem(item)
+                                    },
+                                    onItemContextMenu = { item ->
+                                        viewModel.rememberSelectedItem(routeKey, item.id)
+                                        viewModel.openContextMenu(item)
+                                    },
                                     onItemFocus = viewModel::onItemFocused,
+                                    initialSelectedItemId = viewModel.getRememberedSelectedItemId(routeKey),
+                                    onSelectedItemChanged = { id -> viewModel.rememberSelectedItem(routeKey, id) },
                                     onRegisterRecoverFocus = { screenRecoverFocus = it }
                                 )
                             }
@@ -861,11 +901,25 @@ fun EmbyApp(
                                     onOpenSearch = { viewModel.navigateTo(AppRoute.Search) },
                                     onGoHome = { viewModel.navigateTo(AppRoute.Home, addToBackStack = false) },
                                     onBack = { viewModel.navigateBack() },
-                                    onItemClick = { season -> viewModel.openMediaItem(season) },
-                                    onItemDetail = { season -> viewModel.openDetailedInfo(season) },
-                                    onItemPlay = { season -> viewModel.playItem(season, true) },
-                                    onItemContextMenu = viewModel::openContextMenu,
+                                    onItemClick = { season ->
+                                        viewModel.rememberSelectedItem(expectedKey, season.id)
+                                        viewModel.openMediaItem(season)
+                                    },
+                                    onItemDetail = { season ->
+                                        viewModel.rememberSelectedItem(expectedKey, season.id)
+                                        viewModel.openDetailedInfo(season)
+                                    },
+                                    onItemPlay = { season ->
+                                        viewModel.rememberSelectedItem(expectedKey, season.id)
+                                        viewModel.playItem(season, true)
+                                    },
+                                    onItemContextMenu = { season ->
+                                        viewModel.rememberSelectedItem(expectedKey, season.id)
+                                        viewModel.openContextMenu(season)
+                                    },
                                     onItemFocus = viewModel::onItemFocused,
+                                    initialSelectedItemId = viewModel.getRememberedSelectedItemId(expectedKey),
+                                    onSelectedItemChanged = { id -> viewModel.rememberSelectedItem(expectedKey, id) },
                                     onRegisterRecoverFocus = { screenRecoverFocus = it }
                                 )
                             }
@@ -898,16 +952,31 @@ fun EmbyApp(
                                     onOpenSearch = { viewModel.navigateTo(AppRoute.Search) },
                                     onGoHome = { viewModel.navigateTo(AppRoute.Home, addToBackStack = false) },
                                     onBack = { viewModel.navigateBack() },
-                                    onItemClick = { ep -> viewModel.openMediaItem(ep) },
-                                    onItemDetail = { ep -> viewModel.openDetailedInfo(ep) },
-                                    onItemPlay = { ep -> viewModel.openMediaItem(ep) },
-                                    onItemContextMenu = viewModel::openContextMenu,
+                                    onItemClick = { ep ->
+                                        viewModel.rememberSelectedItem(expectedKey, ep.id)
+                                        viewModel.openMediaItem(ep)
+                                    },
+                                    onItemDetail = { ep ->
+                                        viewModel.rememberSelectedItem(expectedKey, ep.id)
+                                        viewModel.openDetailedInfo(ep)
+                                    },
+                                    onItemPlay = { ep ->
+                                        viewModel.rememberSelectedItem(expectedKey, ep.id)
+                                        viewModel.openMediaItem(ep)
+                                    },
+                                    onItemContextMenu = { ep ->
+                                        viewModel.rememberSelectedItem(expectedKey, ep.id)
+                                        viewModel.openContextMenu(ep)
+                                    },
                                     onItemFocus = viewModel::onItemFocused,
+                                    initialSelectedItemId = viewModel.getRememberedSelectedItemId(expectedKey),
+                                    onSelectedItemChanged = { id -> viewModel.rememberSelectedItem(expectedKey, id) },
                                     onRegisterRecoverFocus = { screenRecoverFocus = it }
                                 )
                             }
 
                             is AppRoute.Favorites -> {
+                                val routeKey = "favorites"
                                 KodiMediaListScreen(
                                     headerPath = "${appStrings.nav.favorites} / ${session.serverName}",
                                     session = session,
@@ -947,11 +1016,25 @@ fun EmbyApp(
                                     onOpenSearch = { viewModel.navigateTo(AppRoute.Search) },
                                     onGoHome = { viewModel.navigateTo(AppRoute.Home, addToBackStack = false) },
                                     onBack = { viewModel.navigateBack() },
-                                    onItemClick = { item -> viewModel.openMediaItem(item) },
-                                    onItemDetail = { item -> viewModel.openDetailedInfo(item) },
-                                    onItemPlay = { item -> viewModel.openMediaItem(item) },
-                                    onItemContextMenu = viewModel::openContextMenu,
+                                    onItemClick = { item ->
+                                        viewModel.rememberSelectedItem(routeKey, item.id)
+                                        viewModel.openMediaItem(item)
+                                    },
+                                    onItemDetail = { item ->
+                                        viewModel.rememberSelectedItem(routeKey, item.id)
+                                        viewModel.openDetailedInfo(item)
+                                    },
+                                    onItemPlay = { item ->
+                                        viewModel.rememberSelectedItem(routeKey, item.id)
+                                        viewModel.openMediaItem(item)
+                                    },
+                                    onItemContextMenu = { item ->
+                                        viewModel.rememberSelectedItem(routeKey, item.id)
+                                        viewModel.openContextMenu(item)
+                                    },
                                     onItemFocus = viewModel::onItemFocused,
+                                    initialSelectedItemId = viewModel.getRememberedSelectedItemId(routeKey),
+                                    onSelectedItemChanged = { id -> viewModel.rememberSelectedItem(routeKey, id) },
                                     onRegisterRecoverFocus = { screenRecoverFocus = it }
                                 )
                             }
@@ -1169,6 +1252,12 @@ fun EmbyApp(
                                             onItemContextMenu = viewModel::openContextMenu,
                                             onItemFocus = viewModel::onItemFocused,
                                             onExitLeftToSidebar = { focusActiveSidebar() },
+                                            initialFocus = viewModel.getRememberedHomeFocus("home"),
+                                            shouldAutoRestoreFocus = pendingHomeFocusRestoreKey == "home",
+                                            onAutoRestoreCompleted = {
+                                                if (pendingHomeFocusRestoreKey == "home") pendingHomeFocusRestoreKey = null
+                                            },
+                                            onSaveFocus = { focus -> viewModel.rememberHomeFocus("home", focus) },
                                             onRegisterRecoverFocus = { screenRecoverFocus = it },
                                             onRefresh = viewModel::loadHome
                                         )
@@ -1219,6 +1308,14 @@ fun EmbyApp(
                                                 onItemContextMenu = viewModel::openContextMenu,
                                                 onItemFocus = viewModel::onItemFocused,
                                                 onExitLeftToSidebar = { focusActiveSidebar() },
+                                                initialFocus = viewModel.getRememberedHomeFocus("preview-lib|${preview.libraryId}"),
+                                                shouldAutoRestoreFocus = pendingHomeFocusRestoreKey == "preview-lib|${preview.libraryId}",
+                                                onAutoRestoreCompleted = {
+                                                    if (pendingHomeFocusRestoreKey == "preview-lib|${preview.libraryId}") {
+                                                        pendingHomeFocusRestoreKey = null
+                                                    }
+                                                },
+                                                onSaveFocus = { focus -> viewModel.rememberHomeFocus("preview-lib|${preview.libraryId}", focus) },
                                                 onRegisterRecoverFocus = { screenRecoverFocus = it },
                                                 onRefresh = {
                                                     viewModel.loadLibraryPreview(
@@ -1270,6 +1367,12 @@ fun EmbyApp(
                                                 onItemContextMenu = viewModel::openContextMenu,
                                                 onItemFocus = viewModel::onItemFocused,
                                                 onExitLeftToSidebar = { focusActiveSidebar() },
+                                                initialFocus = viewModel.getRememberedHomeFocus("preview-fav"),
+                                                shouldAutoRestoreFocus = pendingHomeFocusRestoreKey == "preview-fav",
+                                                onAutoRestoreCompleted = {
+                                                    if (pendingHomeFocusRestoreKey == "preview-fav") pendingHomeFocusRestoreKey = null
+                                                },
+                                                onSaveFocus = { focus -> viewModel.rememberHomeFocus("preview-fav", focus) },
                                                 onRegisterRecoverFocus = { screenRecoverFocus = it },
                                                 onRefresh = {
                                                     viewModel.loadFavoritesPreview(forceRefresh = true)
@@ -1377,6 +1480,12 @@ fun EmbyApp(
                                         onToggleWatched = viewModel::toggleWatched,
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onPlay = { item, resume -> viewModel.playItem(item, resume) },
+                                        initialEpisodeId = uiState.detailItem?.id?.let { viewModel.getRememberedDetailEpisodeId(it) },
+                                        onEpisodeSelected = { epId ->
+                                            uiState.detailItem?.id?.let { seriesId ->
+                                                viewModel.rememberDetailEpisode(seriesId, epId)
+                                            }
+                                        },
                                         onRegisterRecoverFocus = { screenRecoverFocus = it }
                                     )
 
@@ -1391,10 +1500,18 @@ fun EmbyApp(
                                         apiClient = viewModel.apiClient,
                                         onQueryChange = viewModel::search,
                                         onStartVoiceSearch = viewModel::startVoiceSearch,
-                                        onItemClick = { item -> viewModel.openMediaItem(item) },
-                                        onItemContextMenu = viewModel::openContextMenu,
+                                        onItemClick = { item ->
+                                            viewModel.rememberSelectedItem("search", item.id)
+                                            viewModel.openMediaItem(item)
+                                        },
+                                        onItemContextMenu = { item ->
+                                            viewModel.rememberSelectedItem("search", item.id)
+                                            viewModel.openContextMenu(item)
+                                        },
                                         onItemFocus = viewModel::onItemFocused,
                                         onExitLeftToSidebar = { focusActiveSidebar() },
+                                        initialSelectedItemId = viewModel.getRememberedSelectedItemId("search"),
+                                        onSelectedItemChanged = { id -> viewModel.rememberSelectedItem("search", id) },
                                         onRegisterRecoverFocus = { screenRecoverFocus = it }
                                     )
 
@@ -1518,8 +1635,11 @@ fun EmbyApp(
                         }
                     } else {
                         LaunchedEffect(session.userId) {
+                            if (pendingHomeFocusRestoreKey != null) return@LaunchedEffect
                             delay(40)
-                            runCatching { homeNavFocusRequester.requestFocus() }
+                            if (pendingHomeFocusRestoreKey == null && !anyChildHasFocus) {
+                                runCatching { homeNavFocusRequester.requestFocus() }
+                            }
                         }
                         Row(
                             modifier = Modifier

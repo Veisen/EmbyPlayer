@@ -28,6 +28,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -65,16 +68,24 @@ fun SearchScreen(
     onItemContextMenu: (EmbyItem) -> Unit = {},
     onItemFocus: (EmbyItem) -> Unit,
     onExitLeftToSidebar: () -> Unit = {},
+    initialSelectedItemId: String? = null,
+    onSelectedItemChanged: (String) -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val s = LocalAppStrings.current.search
     val c = LocalAppStrings.current.common
     val focusManager = LocalFocusManager.current
     val searchFieldFocus = remember { FocusRequester() }
+    val resultRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    var lastSelectedId by remember { mutableStateOf(initialSelectedItemId) }
     var textState by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
 
     DisposableEffect(Unit) {
-        onRegisterRecoverFocus { runCatching { searchFieldFocus.requestFocus() }.isSuccess }
+        onRegisterRecoverFocus {
+            val req = lastSelectedId?.let { resultRequesters[it] }
+            (req != null && runCatching { req.requestFocus() }.isSuccess) ||
+                runCatching { searchFieldFocus.requestFocus() }.isSuccess
+        }
         onDispose { onRegisterRecoverFocus(null) }
     }
 
@@ -164,6 +175,21 @@ fun SearchScreen(
             }
         } else {
             val resultsGridState = rememberLazyGridState()
+            var didRestoreSearchFocus by remember { mutableStateOf(false) }
+            LaunchedEffect(results, initialSelectedItemId) {
+                if (didRestoreSearchFocus || results.isEmpty()) return@LaunchedEffect
+                val targetId = initialSelectedItemId ?: return@LaunchedEffect
+                val idx = results.indexOfFirst { it.id == targetId }
+                if (idx < 0) return@LaunchedEffect
+                didRestoreSearchFocus = true
+                resultsGridState.scrollToItem(idx)
+                repeat(12) {
+                    withFrameNanos { }
+                    val req = resultRequesters[targetId]
+                    if (req != null && runCatching { req.requestFocus() }.isSuccess) return@LaunchedEffect
+                    delay(20.milliseconds)
+                }
+            }
             LazyVerticalGrid(
                 state = resultsGridState,
                 columns = GridCells.Adaptive(minSize = 210.dp),
@@ -173,13 +199,27 @@ fun SearchScreen(
                 modifier = Modifier.fillMaxSize().mouseVerticalScroll(resultsGridState)
             ) {
                 itemsIndexed(results, key = { _, it -> it.id }) { _, item ->
+                    val cardReq = remember(item.id) { FocusRequester() }
+                    DisposableEffect(item.id, cardReq) {
+                        resultRequesters[item.id] = cardReq
+                        onDispose { if (resultRequesters[item.id] === cardReq) resultRequesters.remove(item.id) }
+                    }
                     KodiHomeTile(
                         item = item,
                         imageUrl = apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 520),
                         tileWidth = 220.dp,
-                        onClick = { onItemClick(item) },
-                        onContextMenu = { onItemContextMenu(item) },
-                        onFocus = { onItemFocus(item) }
+                        onClick = {
+                            lastSelectedId = item.id
+                            onSelectedItemChanged(item.id)
+                            onItemClick(item)
+                        },
+                        onContextMenu = {
+                            lastSelectedId = item.id
+                            onSelectedItemChanged(item.id)
+                            onItemContextMenu(item)
+                        },
+                        onFocus = { onItemFocus(item) },
+                        modifier = Modifier.focusRequester(cardReq)
                     )
                 }
             }

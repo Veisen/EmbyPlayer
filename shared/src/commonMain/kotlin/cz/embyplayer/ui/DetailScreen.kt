@@ -106,6 +106,8 @@ fun DetailScreen(
     onToggleWatched: (EmbyItem) -> Unit,
     onToggleFavorite: (EmbyItem) -> Unit,
     onPlay: (EmbyItem, Boolean) -> Unit,
+    initialEpisodeId: String? = null,
+    onEpisodeSelected: (String) -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val d = LocalAppStrings.current.detail
@@ -128,14 +130,23 @@ fun DetailScreen(
     val isPlayed = item.userData?.played == true
     val isFavorite = item.userData?.isFavorite == true
     val primaryActionFocus = remember { FocusRequester() }
+    val episodeRequesters = remember(item.id) { mutableMapOf<String, FocusRequester>() }
+    var lastEpisodeId by remember(item.id) { mutableStateOf(initialEpisodeId) }
 
     DisposableEffect(item.id) {
-        onRegisterRecoverFocus { runCatching { primaryActionFocus.requestFocus() }.isSuccess }
+        onRegisterRecoverFocus {
+            val epReq = lastEpisodeId?.let { episodeRequesters[it] }
+            (epReq != null && runCatching { epReq.requestFocus() }.isSuccess) ||
+                runCatching { primaryActionFocus.requestFocus() }.isSuccess
+        }
         onDispose { onRegisterRecoverFocus(null) }
     }
 
     LaunchedEffect(item.id) {
-        runCatching { primaryActionFocus.requestFocus() }
+        val epReq = initialEpisodeId?.let { episodeRequesters[it] }
+        if (epReq == null || !runCatching { epReq.requestFocus() }.isSuccess) {
+            runCatching { primaryActionFocus.requestFocus() }
+        }
     }
 
     val listState = rememberLazyListState()
@@ -743,13 +754,23 @@ fun DetailScreen(
             }
             items(episodes, key = { it.id }) { episode ->
                 val shape = RoundedCornerShape(8.dp)
+                val epReq = remember(episode.id) { FocusRequester() }
+                DisposableEffect(episode.id, epReq) {
+                    episodeRequesters[episode.id] = epReq
+                    onDispose { if (episodeRequesters[episode.id] === epReq) episodeRequesters.remove(episode.id) }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(epReq)
                         .clip(shape)
                         .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.01f)
                         .background(EstuaryColors.Surface)
-                        .clickable { onPlay(episode, true) }
+                        .clickable {
+                            lastEpisodeId = episode.id
+                            onEpisodeSelected(episode.id)
+                            onPlay(episode, true)
+                        }
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically

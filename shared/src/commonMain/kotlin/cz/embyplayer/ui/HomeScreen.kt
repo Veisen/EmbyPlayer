@@ -61,6 +61,7 @@ import cz.embyplayer.i18n.LocalAppStrings
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.state.HomeSection
+import cz.embyplayer.state.SavedHomeFocus
 import cz.embyplayer.system.InstalledTvApp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -111,6 +112,10 @@ fun HomeScreen(
     onItemContextMenu: (EmbyItem) -> Unit = {},
     onItemFocus: (EmbyItem) -> Unit,
     onExitLeftToSidebar: () -> Unit = {},
+    initialFocus: SavedHomeFocus? = null,
+    shouldAutoRestoreFocus: Boolean = false,
+    onAutoRestoreCompleted: () -> Unit = {},
+    onSaveFocus: (SavedHomeFocus) -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {},
     onRefresh: () -> Unit
 ) {
@@ -202,6 +207,79 @@ fun HomeScreen(
             val matchingIdx = cursor.activeItemId?.let { id -> sec.items.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }
             cursor.activeColIdx = (matchingIdx ?: cursor.activeColIdx).coerceIn(0, sec.items.lastIndex)
         }
+    }
+
+    var hasAutoRestoredFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(shouldAutoRestoreFocus, initialFocus, sections.isNotEmpty(), pinnedApps.isNotEmpty()) {
+        if (!shouldAutoRestoreFocus || hasAutoRestoredFocus) return@LaunchedEffect
+        val target = initialFocus ?: return@LaunchedEffect
+        if (target.appPackageName != null && hasAppsRow) {
+            hasAutoRestoredFocus = true
+            val appIdx = pinnedApps.indexOfFirst { it.packageName == target.appPackageName }
+                .takeIf { it >= 0 }
+                ?: target.fallbackColIdx.coerceIn(0, pinnedApps.lastIndex)
+            lastFocusedAppIdx = appIdx
+            isAppsRowFocused = true
+            isChipRowFocused = false
+            verticalListState.scrollToItem(0, 0)
+            appsRowState.scrollToItem((appIdx - 1).coerceAtLeast(0), 0)
+            repeat(12) {
+                withFrameNanos { }
+                val req = appRequesters[appIdx]
+                if (req != null && runCatching { req.requestFocus() }.isSuccess) {
+                    onAutoRestoreCompleted()
+                    return@LaunchedEffect
+                }
+                delay(20.milliseconds)
+            }
+            onAutoRestoreCompleted()
+            return@LaunchedEffect
+        }
+        if (sections.isEmpty()) return@LaunchedEffect
+        hasAutoRestoredFocus = true
+        val secIdx = sections.indexOfFirst { it.id == target.sectionId }
+            .takeIf { it >= 0 }
+            ?: target.fallbackSecIdx.coerceIn(0, sections.lastIndex)
+        val sec = sections[secIdx]
+        val itemIdx = sec.items.indexOfFirst { it.id == target.itemId }
+            .takeIf { it >= 0 }
+            ?: target.fallbackColIdx.coerceIn(0, sec.items.lastIndex)
+        val listIdx = appRowOffset + secIdx
+        val rowState = rowStateFor(sec.id)
+        val reqMap = reqMapFor(sec.id)
+        isChipRowFocused = false
+        isAppsRowFocused = false
+        cursor.activeSecIdx = secIdx
+        cursor.activeColIdx = itemIdx
+        cursor.activeItemId = sec.items[itemIdx].id
+        lastColBySectionId[sec.id] = itemIdx
+        onItemFocus(sec.items[itemIdx])
+        if (listIdx > 0) {
+            verticalListState.scrollToItem(listIdx, 0)
+        }
+        if (itemIdx > 0) {
+            rowState.scrollToItem((itemIdx - 1).coerceAtLeast(0), 0)
+        }
+        repeat(12) { attempt ->
+            withFrameNanos { }
+            if (itemIdx > 0 && attempt == 1) {
+                val info = rowState.layoutInfo
+                val vis = info.visibleItemsInfo.firstOrNull { it.index == itemIdx }
+                val vStart = info.viewportStartOffset + info.beforeContentPadding
+                val vEnd = info.viewportEndOffset - info.afterContentPadding
+                if (vis == null || vis.offset < vStart || vis.offset + vis.size > vEnd) {
+                    rowState.scrollToItem(itemIdx, 0)
+                    withFrameNanos { }
+                }
+            }
+            val req = reqMap[itemIdx]
+            if (req != null && runCatching { req.requestFocus() }.isSuccess) {
+                onAutoRestoreCompleted()
+                return@LaunchedEffect
+            }
+            delay(20.milliseconds)
+        }
+        onAutoRestoreCompleted()
     }
 
     DisposableEffect(Unit) {
@@ -807,8 +885,30 @@ fun HomeScreen(
                                             isPinned = true,
                                             modifier = appMod,
                                             onExitLeft = null,
-                                            onClick = { onAppClick(app) },
-                                            onLongClick = { onAppContextMenu(app) }
+                                            onClick = {
+                                                onSaveFocus(
+                                                    SavedHomeFocus(
+                                                        sectionId = "__fav_apps__",
+                                                        itemId = app.packageName,
+                                                        fallbackSecIdx = 0,
+                                                        fallbackColIdx = appIndex,
+                                                        appPackageName = app.packageName
+                                                    )
+                                                )
+                                                onAppClick(app)
+                                            },
+                                            onLongClick = {
+                                                onSaveFocus(
+                                                    SavedHomeFocus(
+                                                        sectionId = "__fav_apps__",
+                                                        itemId = app.packageName,
+                                                        fallbackSecIdx = 0,
+                                                        fallbackColIdx = appIndex,
+                                                        appPackageName = app.packageName
+                                                    )
+                                                )
+                                                onAppContextMenu(app)
+                                            }
                                         )
                                     }
                                 }
@@ -870,8 +970,28 @@ fun HomeScreen(
                                     item = item,
                                     imageUrl = imageUrl,
                                     tileWidth = tileWidth,
-                                    onClick = { onItemClick(item) },
-                                    onContextMenu = { onItemContextMenu(item) },
+                                    onClick = {
+                                        onSaveFocus(
+                                            SavedHomeFocus(
+                                                sectionId = section.id,
+                                                itemId = item.id,
+                                                fallbackSecIdx = secIndex,
+                                                fallbackColIdx = itemIndex
+                                            )
+                                        )
+                                        onItemClick(item)
+                                    },
+                                    onContextMenu = {
+                                        onSaveFocus(
+                                            SavedHomeFocus(
+                                                sectionId = section.id,
+                                                itemId = item.id,
+                                                fallbackSecIdx = secIndex,
+                                                fallbackColIdx = itemIndex
+                                            )
+                                        )
+                                        onItemContextMenu(item)
+                                    },
                                     onFocus = {
                                         isChipRowFocused = false
                                         isAppsRowFocused = false

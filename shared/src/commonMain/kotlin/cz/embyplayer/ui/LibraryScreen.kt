@@ -238,6 +238,8 @@ fun KodiMediaListScreen(
     onToggleItemFavorite: ((EmbyItem) -> Unit)? = null,
     onItemContextMenu: (EmbyItem) -> Unit = {},
     onItemFocus: (EmbyItem) -> Unit,
+    initialSelectedItemId: String? = null,
+    onSelectedItemChanged: (String) -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
@@ -267,11 +269,15 @@ fun KodiMediaListScreen(
     val emptyOptionsFocusRequester = remember { FocusRequester() }
     val optionsDrawerFocusRequester = remember { FocusRequester() }
     val jumpStripFocusRequester = remember { FocusRequester() }
-    val listState = rememberLazyListState()
+    val listState = remember(headerPath) { LazyListState() }
 
     // -1 = "..", 0..items.lastIndex = item row
-    var focusedListRowIdx by remember(headerPath) { mutableIntStateOf(0) }
-    var pendingRowIdx by remember(headerPath) { mutableIntStateOf(0) }
+    val initialRowIdx = remember(headerPath) {
+        if (filterTreeView != FilterTreeView.ITEMS) 0
+        else initialSelectedItemId?.let { id -> items.indexOfFirst { it.id == id } }?.takeIf { it >= 0 } ?: 0
+    }
+    var focusedListRowIdx by remember(headerPath) { mutableIntStateOf(initialRowIdx) }
+    var pendingRowIdx by remember(headerPath) { mutableIntStateOf(initialRowIdx) }
     var rowNavJob by remember(headerPath) { mutableStateOf<Job?>(null) }
     val rowRequesters = remember(headerPath) { mutableMapOf<Int, FocusRequester>() }
 
@@ -309,17 +315,43 @@ fun KodiMediaListScreen(
         if (!items.isNotEmpty()) {
             lastInitializedHeader = null
         } else if (lastInitializedHeader != headerPath) {
-            focusedListRowIdx = 0
-            pendingRowIdx = 0
-            repeat(12) {
+            if (filterTreeView != FilterTreeView.ITEMS) {
+                lastInitializedHeader = headerPath
+                return@LaunchedEffect
+            }
+            val targetIdx = initialSelectedItemId
+                ?.let { id -> items.indexOfFirst { it.id == id } }
+                ?.takeIf { it >= 0 }
+                ?: 0
+            focusedListRowIdx = targetIdx
+            pendingRowIdx = targetIdx
+            previewItem = items[targetIdx]
+            onItemFocus(items[targetIdx])
+            val restoredTopRowOffset = if (showSortAndFilterInOptions && !isEpisodeMode) 2 else 1
+            val lazyIdx = targetIdx + restoredTopRowOffset
+            if (targetIdx > 0) {
+                listState.scrollToItem((lazyIdx - 3).coerceAtLeast(0), 0)
+            }
+            repeat(12) { attempt ->
                 withFrameNanos { }
-                val target = rowRequesters[0] ?: firstRowFocusRequester
-                if (runCatching { target.requestFocus() }.isSuccess) {
+                if (targetIdx > 0 && attempt == 1) {
+                    val info = listState.layoutInfo
+                    val vis = info.visibleItemsInfo.firstOrNull { it.index == lazyIdx }
+                    val vStart = info.viewportStartOffset + info.beforeContentPadding
+                    val vEnd = info.viewportEndOffset - info.afterContentPadding
+                    if (vis == null || vis.offset < vStart || vis.offset + vis.size > vEnd) {
+                        listState.scrollToItem(lazyIdx, 0)
+                        withFrameNanos { }
+                    }
+                }
+                val target = rowRequesters[targetIdx] ?: if (targetIdx == 0) firstRowFocusRequester else null
+                if (target != null && runCatching { target.requestFocus() }.isSuccess) {
                     lastInitializedHeader = headerPath
                     return@LaunchedEffect
                 }
                 delay(20.milliseconds)
             }
+            lastInitializedHeader = headerPath
         }
     }
 
@@ -659,7 +691,10 @@ fun KodiMediaListScreen(
         }
     }
 
+    var lastFilterTreeView by remember(headerPath) { mutableStateOf(filterTreeView) }
     LaunchedEffect(filterTreeView) {
+        if (filterTreeView == lastFilterTreeView) return@LaunchedEffect
+        lastFilterTreeView = filterTreeView
         pendingRowIdx = 0
         isCursorInList = true
         listState.scrollToItem(0, 0)
@@ -1135,8 +1170,14 @@ fun KodiMediaListScreen(
                                         item = item,
                                         isEpisodeMode = isEpisodeMode,
                                         isSelected = isCursorInList && pendingRowIdx == idx,
-                                        onClick = { onItemClick(item) },
-                                        onContextMenu = { onItemContextMenu(item) },
+                                        onClick = {
+                                            onSelectedItemChanged(item.id)
+                                            onItemClick(item)
+                                        },
+                                        onContextMenu = {
+                                            onSelectedItemChanged(item.id)
+                                            onItemContextMenu(item)
+                                        },
                                         onFocus = {
                                             isCursorInList = true
                                             focusedListRowIdx = idx
@@ -1563,8 +1604,14 @@ fun KodiMediaListScreen(
                                                 item = item,
                                                 isEpisodeMode = isEpisodeMode,
                                                 isSelected = isCursorInList && pendingRowIdx == idx,
-                                                onClick = { onItemClick(item) },
-                                                onContextMenu = { onItemContextMenu(item) },
+                                                onClick = {
+                                                    onSelectedItemChanged(item.id)
+                                                    onItemClick(item)
+                                                },
+                                                onContextMenu = {
+                                                    onSelectedItemChanged(item.id)
+                                                    onItemContextMenu(item)
+                                                },
                                                 onFocus = {
                                                     isCursorInList = true
                                                     focusedListRowIdx = idx
