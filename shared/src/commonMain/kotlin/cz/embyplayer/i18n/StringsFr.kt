@@ -1326,6 +1326,13 @@ val FrAppStrings = AppStrings(
         topBarShowDateTitle = "Afficher la date",
         topBarShowDateSubtitle = "Affiche la date sous l'horloge",
         topBarShowWeatherTitle = "Afficher la météo",
-        topBarShowWeatherSubtitle = "Icône et température actuelle à côté de l'horloge"
+        topBarShowWeatherSubtitle = "Icône et température actuelle à côté de l'horloge",
+        playerCornerCardTitle = "Lecteur (coin inférieur gauche)",
+        playerShowClockTitle = "Afficher l'heure",
+        playerShowClockSubtitle = "Heure discrète en bas à gauche pendant la lecture",
+        playerShowDateTitle = "Afficher la date",
+        playerShowDateSubtitle = "Affiche la date sous l'heure pendant la lecture",
+        playerShowWeatherTitle = "Afficher la météo",
+        playerShowWeatherSubtitle = "Icône et température discrètes pendant la lecture"
     )
 )

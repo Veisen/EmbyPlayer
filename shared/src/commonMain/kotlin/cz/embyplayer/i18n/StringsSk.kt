@@ -1326,6 +1326,13 @@ val SkAppStrings = AppStrings(
         topBarShowDateTitle = "Zobrazovať dátum",
         topBarShowDateSubtitle = "Zobrazí dátum pod hodinami",
         topBarShowWeatherTitle = "Zobrazovať počasie",
-        topBarShowWeatherSubtitle = "Ikonka a aktuálna teplota vedľa hodín"
+        topBarShowWeatherSubtitle = "Ikonka a aktuálna teplota vedľa hodín",
+        playerCornerCardTitle = "Prehrávač (ľavý dolný roh)",
+        playerShowClockTitle = "Zobrazovať čas (hodiny)",
+        playerShowClockSubtitle = "Nenápadný aktuálny čas v ľavom dolnom rohu pri prehrávaní",
+        playerShowDateTitle = "Zobrazovať dátum",
+        playerShowDateSubtitle = "Zobrazí dátum pod časom pri prehrávaní",
+        playerShowWeatherTitle = "Zobrazovať počasie",
+        playerShowWeatherSubtitle = "Nenápadná ikonka a aktuálna teplota pri prehrávaní"
     )
 )

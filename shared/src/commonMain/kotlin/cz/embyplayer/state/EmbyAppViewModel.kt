@@ -5132,13 +5132,14 @@ class EmbyAppViewModel(
         _uiState.update { it.copy(playbackSettings = newSettings) }
         scope.launch { storage.savePlaybackSettings(newSettings) }
         val needWeatherRefresh =
-            (newSettings.weatherEnabled || newSettings.topBarShowWeather || newSettings.screensaverShowWeather) &&
+            (newSettings.weatherEnabled || newSettings.topBarShowWeather || newSettings.screensaverShowWeather || newSettings.playerShowWeather) &&
                 (prev.weatherCity != newSettings.weatherCity ||
                     prev.weatherLatitude != newSettings.weatherLatitude ||
                     prev.weatherLongitude != newSettings.weatherLongitude ||
                     (!prev.weatherEnabled && newSettings.weatherEnabled) ||
                     (!prev.topBarShowWeather && newSettings.topBarShowWeather) ||
-                    (!prev.screensaverShowWeather && newSettings.screensaverShowWeather))
+                    (!prev.screensaverShowWeather && newSettings.screensaverShowWeather) ||
+                    (!prev.playerShowWeather && newSettings.playerShowWeather))
         if (needWeatherRefresh) {
             refreshWeather(force = true)
         }
@@ -5146,7 +5147,7 @@ class EmbyAppViewModel(
 
     fun refreshWeather(force: Boolean = false) {
         val settings = _uiState.value.playbackSettings
-        if (!settings.weatherEnabled && !settings.topBarShowWeather && !settings.screensaverShowWeather) return
+        if (!settings.weatherEnabled && !settings.topBarShowWeather && !settings.screensaverShowWeather && !settings.playerShowWeather) return
         val existing = _uiState.value.weatherData
         val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
         if (!force && existing != null && (nowMs - existing.updatedAtEpochMs) < WeatherClient.REFRESH_INTERVAL_MS) {

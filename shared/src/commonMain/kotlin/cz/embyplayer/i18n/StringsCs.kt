@@ -1326,6 +1326,13 @@ val CsAppStrings = AppStrings(
         topBarShowDateTitle = "Zobrazovat datum",
         topBarShowDateSubtitle = "Zobrazí datum pod hodinami",
         topBarShowWeatherTitle = "Zobrazovat počasí",
-        topBarShowWeatherSubtitle = "Ikonka a aktuální teplota vedle hodin"
+        topBarShowWeatherSubtitle = "Ikonka a aktuální teplota vedle hodin",
+        playerCornerCardTitle = "Přehrávač (levý dolní roh)",
+        playerShowClockTitle = "Zobrazovat čas (hodiny)",
+        playerShowClockSubtitle = "Nenápadný aktuální čas v levém dolním rohu při přehrávání",
+        playerShowDateTitle = "Zobrazovat datum",
+        playerShowDateSubtitle = "Zobrazí datum pod časem při přehrávání",
+        playerShowWeatherTitle = "Zobrazovat počasí",
+        playerShowWeatherSubtitle = "Nenápadná ikonka a aktuální teplota při přehrávání"
     )
 )

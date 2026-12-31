@@ -1,6 +1,7 @@
 package cz.embyplayer.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -105,6 +106,8 @@ import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.EmbyMediaStream
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.player.PlayerUiState
+import cz.embyplayer.weather.WeatherClient
+import cz.embyplayer.weather.WeatherData
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -129,6 +132,13 @@ fun EstuaryPlayerScreen(
     autoPlayNextEpisode: Boolean = true,
     autoSkipIntro: Boolean = false,
     suppressUpNext: Boolean = false,
+    clockText: String = "",
+    dateText: String = "",
+    weatherData: WeatherData? = null,
+    useFahrenheit: Boolean = false,
+    showPlayerClock: Boolean = false,
+    showPlayerDate: Boolean = false,
+    showPlayerWeather: Boolean = false,
     videoSurface: @Composable (Modifier) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -684,6 +694,94 @@ fun EstuaryPlayerScreen(
                 chapterFeedbackTick++
             }
         }
+        // Subtle bottom-left info overlay (clock / date / weather) controlled by Settings
+        val showCornerClock = showPlayerClock && clockText.isNotBlank()
+        val showCornerDate = showPlayerDate && dateText.isNotBlank()
+        val showCornerWeather = showPlayerWeather && weatherData != null
+        val cornerOverlayBottomPadding by animateDpAsState(
+            targetValue = if (controlsVisible) 186.dp else 28.dp,
+            label = "playerCornerBottomPadding"
+        )
+        AnimatedVisibility(
+            visible = (showCornerClock || showCornerDate || showCornerWeather) &&
+                !anySubDialogOpen &&
+                playerState.errorMessage == null &&
+                !playerState.isExternalDesktopWindow,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .systemBarsPadding()
+                .displayCutoutPadding()
+                .padding(start = 28.dp, bottom = cornerOverlayBottomPadding)
+        ) {
+            val pillShape = RoundedCornerShape(10.dp)
+            Row(
+                modifier = Modifier
+                    .clip(pillShape)
+                    .background(Color(0x73000000), pillShape)
+                    .border(1.dp, Color(0x22FFFFFF), pillShape)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (showCornerWeather && weatherData != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = WeatherClient.iconFor(weatherData.weatherCode, weatherData.isDay),
+                            contentDescription = null,
+                            tint = WeatherClient.iconTintFor(weatherData.weatherCode, weatherData.isDay),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = WeatherClient.formatTemp(weatherData.temperatureC, useFahrenheit),
+                            color = Color.White.copy(alpha = 0.90f),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                if (showCornerWeather && (showCornerClock || showCornerDate)) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(22.dp)
+                            .background(Color(0x38FFFFFF))
+                    )
+                }
+                if (showCornerClock || showCornerDate) {
+                    Column(horizontalAlignment = Alignment.Start) {
+                        if (showCornerClock) {
+                            Text(
+                                text = clockText,
+                                color = Color.White.copy(alpha = 0.92f),
+                                fontSize = if (showCornerDate) 19.sp else 21.sp,
+                                lineHeight = if (showCornerDate) 20.sp else 22.sp,
+                                fontWeight = FontWeight.Light,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        if (showCornerDate) {
+                            Text(
+                                text = dateText,
+                                color = Color(0xFFD0DCE8).copy(alpha = 0.85f),
+                                fontSize = if (showCornerClock) 11.sp else 13.sp,
+                                fontWeight = if (showCornerClock) FontWeight.Normal else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         AnimatedVisibility(
             visible = inIntroWindow && !autoSkipIntro && !anySubDialogOpen && playerState.errorMessage == null && !playerState.isExternalDesktopWindow,
             enter = fadeIn(),

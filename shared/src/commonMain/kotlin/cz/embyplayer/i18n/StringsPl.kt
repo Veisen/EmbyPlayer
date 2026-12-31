@@ -1326,6 +1326,13 @@ val PlAppStrings = AppStrings(
         topBarShowDateTitle = "Pokazuj datę",
         topBarShowDateSubtitle = "Wyświetla datę pod zegarem",
         topBarShowWeatherTitle = "Pokazuj pogodę",
-        topBarShowWeatherSubtitle = "Ikona i aktualna temperatura obok zegara"
+        topBarShowWeatherSubtitle = "Ikona i aktualna temperatura obok zegara",
+        playerCornerCardTitle = "Odtwarzacz (lewy dolny róg)",
+        playerShowClockTitle = "Pokazuj zegar",
+        playerShowClockSubtitle = "Subtelny czas w lewym dolnym rogu podczas odtwarzania",
+        playerShowDateTitle = "Pokazuj datę",
+        playerShowDateSubtitle = "Wyświetla datę pod czasem podczas odtwarzania",
+        playerShowWeatherTitle = "Pokazuj pogodę",
+        playerShowWeatherSubtitle = "Subtelna ikona i temperatura podczas odtwarzania"
     )
 )

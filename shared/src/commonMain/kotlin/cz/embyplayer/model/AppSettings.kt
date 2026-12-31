@@ -172,7 +172,10 @@ data class PlaybackSettings(
     val screensaverShowWeather: Boolean = true,
     val topBarShowClock: Boolean = true,
     val topBarShowDate: Boolean = true,
-    val topBarShowWeather: Boolean = true
+    val topBarShowWeather: Boolean = true,
+    val playerShowClock: Boolean = false,
+    val playerShowDate: Boolean = false,
+    val playerShowWeather: Boolean = false
 )
 
 enum class OnScreenKeyboardMode(

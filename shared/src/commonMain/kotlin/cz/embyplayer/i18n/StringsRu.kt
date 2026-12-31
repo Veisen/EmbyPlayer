@@ -1326,6 +1326,13 @@ val RuAppStrings = AppStrings(
         topBarShowDateTitle = "Показывать дату",
         topBarShowDateSubtitle = "Отображает дату под часами",
         topBarShowWeatherTitle = "Показывать погоду",
-        topBarShowWeatherSubtitle = "Значок и текущая температура рядом с часами"
+        topBarShowWeatherSubtitle = "Значок и текущая температура рядом с часами",
+        playerCornerCardTitle = "Плеер (нижний левый угол)",
+        playerShowClockTitle = "Показывать часы",
+        playerShowClockSubtitle = "Ненавязчивое время в левом нижнем углу при воспроизведении",
+        playerShowDateTitle = "Показывать дату",
+        playerShowDateSubtitle = "Отображает дату под временем при воспроизведении",
+        playerShowWeatherTitle = "Показывать погоду",
+        playerShowWeatherSubtitle = "Ненавязчивый значок и температура при воспроизведении"
     )
 )

@@ -1326,6 +1326,13 @@ val EsAppStrings = AppStrings(
         topBarShowDateTitle = "Mostrar fecha",
         topBarShowDateSubtitle = "Muestra la fecha debajo del reloj",
         topBarShowWeatherTitle = "Mostrar el tiempo",
-        topBarShowWeatherSubtitle = "Icono y temperatura actual junto al reloj"
+        topBarShowWeatherSubtitle = "Icono y temperatura actual junto al reloj",
+        playerCornerCardTitle = "Reproductor (esquina inferior izquierda)",
+        playerShowClockTitle = "Mostrar reloj",
+        playerShowClockSubtitle = "Hora discreta en la esquina inferior izquierda al reproducir",
+        playerShowDateTitle = "Mostrar fecha",
+        playerShowDateSubtitle = "Muestra la fecha debajo de la hora al reproducir",
+        playerShowWeatherTitle = "Mostrar el tiempo",
+        playerShowWeatherSubtitle = "Icono y temperatura discretos al reproducir"
     )
 )

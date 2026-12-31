@@ -1051,6 +1051,55 @@ fun SettingsScreen(
                     }
                 }
 
+                // Přehrávač: nezávislá volba hodin / datumu / počasí v levém dolním rohu
+                SettingsCard(title = ws.playerCornerCardTitle) {
+                    SettingsToggleRow(
+                        title = ws.playerShowClockTitle,
+                        subtitle = ws.playerShowClockSubtitle,
+                        checked = playbackSettings.playerShowClock,
+                        onCheckedChange = {
+                            onUpdatePlaybackSettings(playbackSettings.copy(playerShowClock = it))
+                        }
+                    )
+                    SettingsToggleRow(
+                        title = ws.playerShowDateTitle,
+                        subtitle = ws.playerShowDateSubtitle,
+                        checked = playbackSettings.playerShowDate,
+                        onCheckedChange = {
+                            onUpdatePlaybackSettings(playbackSettings.copy(playerShowDate = it))
+                        }
+                    )
+                    SettingsToggleRow(
+                        title = ws.playerShowWeatherTitle,
+                        subtitle = ws.playerShowWeatherSubtitle,
+                        checked = playbackSettings.playerShowWeather,
+                        onCheckedChange = {
+                            onUpdatePlaybackSettings(playbackSettings.copy(playerShowWeather = it))
+                        }
+                    )
+                    if (playbackSettings.playerShowClock || playbackSettings.playerShowDate || playbackSettings.playerShowWeather) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x99000000))
+                                .border(1.dp, EstuaryColors.BorderSubtle, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            KodiClockText(
+                                clockText = clockText.ifBlank { "12:34" },
+                                dateText = dateText,
+                                weather = weatherData,
+                                useFahrenheit = playbackSettings.weatherUseFahrenheit,
+                                showClock = playbackSettings.playerShowClock,
+                                showDate = playbackSettings.playerShowDate,
+                                showWeather = playbackSettings.playerShowWeather
+                            )
+                        }
+                    }
+                }
+
                 // Počasí (menu na 14 dní, jednotky, poloha)
                 SettingsCard(title = ws.settingsCardTitle) {
                     SettingsToggleRow(

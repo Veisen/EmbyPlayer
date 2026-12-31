@@ -1326,6 +1326,13 @@ val DeAppStrings = AppStrings(
         topBarShowDateTitle = "Datum anzeigen",
         topBarShowDateSubtitle = "Zeigt das Datum unter der Uhr",
         topBarShowWeatherTitle = "Wetter anzeigen",
-        topBarShowWeatherSubtitle = "Symbol und aktuelle Temperatur neben der Uhr"
+        topBarShowWeatherSubtitle = "Symbol und aktuelle Temperatur neben der Uhr",
+        playerCornerCardTitle = "Player (unten links)",
+        playerShowClockTitle = "Uhr anzeigen",
+        playerShowClockSubtitle = "Dezente Uhrzeit unten links während der Wiedergabe",
+        playerShowDateTitle = "Datum anzeigen",
+        playerShowDateSubtitle = "Zeigt das Datum unter der Uhrzeit während der Wiedergabe",
+        playerShowWeatherTitle = "Wetter anzeigen",
+        playerShowWeatherSubtitle = "Dezentes Wettersymbol und Temperatur während der Wiedergabe"
     )
 )

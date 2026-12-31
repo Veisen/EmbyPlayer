@@ -1326,6 +1326,13 @@ val UkAppStrings = AppStrings(
         topBarShowDateTitle = "Показувати дату",
         topBarShowDateSubtitle = "Відображає дату під годинником",
         topBarShowWeatherTitle = "Показувати погоду",
-        topBarShowWeatherSubtitle = "Значок і поточна температура поруч із годинником"
+        topBarShowWeatherSubtitle = "Значок і поточна температура поруч із годинником",
+        playerCornerCardTitle = "Плеєр (нижній лівий кут)",
+        playerShowClockTitle = "Показувати годинник",
+        playerShowClockSubtitle = "Непомітний час у лівому нижньому куті під час відтворення",
+        playerShowDateTitle = "Показувати дату",
+        playerShowDateSubtitle = "Відображає дату під часом під час відтворення",
+        playerShowWeatherTitle = "Показувати погоду",
+        playerShowWeatherSubtitle = "Непомітний значок і температура під час відтворення"
     )
 )

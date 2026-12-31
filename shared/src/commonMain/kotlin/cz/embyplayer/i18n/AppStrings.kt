@@ -1333,7 +1333,14 @@ data class WeatherStrings(
     val topBarShowDateTitle: String = "Show date",
     val topBarShowDateSubtitle: String = "Displays the date under the clock",
     val topBarShowWeatherTitle: String = "Show weather",
-    val topBarShowWeatherSubtitle: String = "Displays weather icon and temperature next to the clock"
+    val topBarShowWeatherSubtitle: String = "Displays weather icon and temperature next to the clock",
+    val playerCornerCardTitle: String = "Player (bottom-left corner)",
+    val playerShowClockTitle: String = "Show clock",
+    val playerShowClockSubtitle: String = "Subtle current time in the bottom-left corner during playback",
+    val playerShowDateTitle: String = "Show date",
+    val playerShowDateSubtitle: String = "Displays the date under the time during playback",
+    val playerShowWeatherTitle: String = "Show weather",
+    val playerShowWeatherSubtitle: String = "Subtle weather icon and temperature during playback"
 )
 
 val DefaultWeatherStrings = WeatherStrings(

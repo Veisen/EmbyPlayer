@@ -240,6 +240,7 @@ fun EmbyApp(
         uiState.playbackSettings.weatherEnabled,
         uiState.playbackSettings.topBarShowWeather,
         uiState.playbackSettings.screensaverShowWeather,
+        uiState.playbackSettings.playerShowWeather,
         uiState.playbackSettings.weatherCity,
         uiState.playbackSettings.weatherLatitude,
         uiState.playbackSettings.weatherLongitude
@@ -247,7 +248,8 @@ fun EmbyApp(
         val anyWeatherActive =
             uiState.playbackSettings.weatherEnabled ||
                 uiState.playbackSettings.topBarShowWeather ||
-                uiState.playbackSettings.screensaverShowWeather
+                uiState.playbackSettings.screensaverShowWeather ||
+                uiState.playbackSettings.playerShowWeather
         if (!anyWeatherActive) return@LaunchedEffect
         while (true) {
             viewModel.refreshWeather(force = false)
@@ -2065,6 +2067,13 @@ fun EmbyApp(
                     autoPlayNextEpisode = uiState.playbackSettings.autoPlayNextEpisode,
                     autoSkipIntro = uiState.playbackSettings.autoSkipIntro,
                     suppressUpNext = uiState.stillWatchingPrompt != null || uiState.activeServerMessage != null,
+                    clockText = clockText,
+                    dateText = dateText,
+                    weatherData = uiState.weatherData,
+                    useFahrenheit = uiState.playbackSettings.weatherUseFahrenheit,
+                    showPlayerClock = uiState.playbackSettings.playerShowClock,
+                    showPlayerDate = uiState.playbackSettings.playerShowDate,
+                    showPlayerWeather = uiState.playbackSettings.playerShowWeather,
                     videoSurface = videoSurface,
                     onTogglePlayPause = viewModel.playerController::togglePlayPause,
                     onSeekTo = viewModel.playerController::seekTo,
