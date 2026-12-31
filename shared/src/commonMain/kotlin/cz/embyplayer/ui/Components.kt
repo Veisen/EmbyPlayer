@@ -285,7 +285,8 @@ internal object ContextMenuGuard {
 @Composable
 fun Modifier.kodiItemInteraction(
     onClick: () -> Unit,
-    onContextMenu: () -> Unit
+    onContextMenu: () -> Unit,
+    onPointerClick: (() -> Unit)? = null
 ): Modifier {
     val isTv = LocalIsTv.current
     val scope = rememberCoroutineScope()
@@ -293,6 +294,7 @@ fun Modifier.kodiItemInteraction(
     var isEnterHeld by remember { mutableStateOf(false) }
     var holdJob by remember { mutableStateOf<Job?>(null) }
     val latestOnClick by rememberUpdatedState(onClick)
+    val latestOnPointerClick by rememberUpdatedState(onPointerClick ?: onClick)
     val latestOnContextMenu by rememberUpdatedState(onContextMenu)
 
     DisposableEffect(Unit) {
@@ -436,7 +438,7 @@ fun Modifier.kodiItemInteraction(
                 if (longPressConsumed) {
                     longPressConsumed = false
                 } else {
-                    latestOnClick()
+                    latestOnPointerClick()
                 }
             },
             onLongClick = if (isTv) {

@@ -318,6 +318,16 @@ fun KodiMediaListScreen(
     }
     val activeItem = previewItem ?: targetPreviewItem
 
+    fun selectListRow(idx: Int, item: EmbyItem, rowReq: FocusRequester) {
+        isCursorInList = true
+        focusedListRowIdx = idx
+        pendingRowIdx = idx
+        previewItem = item
+        onSelectedItemChanged(item.id)
+        onItemFocus(item)
+        runCatching { rowReq.requestFocus() }
+    }
+
     var lastInitializedHeader by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(items.isNotEmpty(), headerPath) {
         if (!items.isNotEmpty()) {
@@ -1191,8 +1201,16 @@ fun KodiMediaListScreen(
                                             onSelectedItemChanged(item.id)
                                             onItemClick(item)
                                         },
+                                        onPointerClick = {
+                                            if (isCursorInList && pendingRowIdx == idx) {
+                                                onSelectedItemChanged(item.id)
+                                                onItemClick(item)
+                                            } else {
+                                                selectListRow(idx, item, rowReq)
+                                            }
+                                        },
                                         onContextMenu = {
-                                            onSelectedItemChanged(item.id)
+                                            selectListRow(idx, item, rowReq)
                                             onItemContextMenu(item)
                                         },
                                         onFocus = {
@@ -1670,8 +1688,16 @@ fun KodiMediaListScreen(
                                                     onSelectedItemChanged(item.id)
                                                     onItemClick(item)
                                                 },
+                                                onPointerClick = {
+                                                    if (isCursorInList && pendingRowIdx == idx) {
+                                                        onSelectedItemChanged(item.id)
+                                                        onItemClick(item)
+                                                    } else {
+                                                        selectListRow(idx, item, rowReq)
+                                                    }
+                                                },
                                                 onContextMenu = {
-                                                    onSelectedItemChanged(item.id)
+                                                    selectListRow(idx, item, rowReq)
                                                     onItemContextMenu(item)
                                                 },
                                                 onFocus = {
@@ -2210,6 +2236,7 @@ private fun KodiListRow(
     isSelected: Boolean = false,
     isCursorInList: Boolean = false,
     onClick: () -> Unit,
+    onPointerClick: (() -> Unit)? = null,
     onContextMenu: () -> Unit,
     onFocus: () -> Unit,
     modifier: Modifier = Modifier
@@ -2260,7 +2287,11 @@ private fun KodiListRow(
                 },
                 EstuaryShapes.RowItem
             )
-            .kodiItemInteraction(onClick = onClick, onContextMenu = onContextMenu)
+            .kodiItemInteraction(
+                onClick = onClick,
+                onContextMenu = onContextMenu,
+                onPointerClick = onPointerClick
+            )
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
