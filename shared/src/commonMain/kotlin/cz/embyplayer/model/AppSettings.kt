@@ -163,7 +163,16 @@ data class PlaybackSettings(
     val tvLauncherShowSideloadedApps: Boolean = true,
     val tvPinnedAppPackages: List<String> = emptyList(),
     val tvHiddenAppPackages: List<String> = emptyList(),
-    val smbShares: List<SmbShareConfig> = emptyList()
+    val smbShares: List<SmbShareConfig> = emptyList(),
+    val weatherEnabled: Boolean = true,
+    val weatherCity: String = "",
+    val weatherLatitude: Double? = null,
+    val weatherLongitude: Double? = null,
+    val weatherUseFahrenheit: Boolean = false,
+    val screensaverShowWeather: Boolean = true,
+    val topBarShowClock: Boolean = true,
+    val topBarShowDate: Boolean = true,
+    val topBarShowWeather: Boolean = true
 )
 
 enum class OnScreenKeyboardMode(

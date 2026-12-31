@@ -14,8 +14,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +53,8 @@ import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.ScreensaverTheme
 import cz.embyplayer.model.ServerSession
+import cz.embyplayer.weather.WeatherClient
+import cz.embyplayer.weather.WeatherData
 import kotlinx.coroutines.delay
 import kotlin.random.Random
 
@@ -74,6 +79,9 @@ fun ScreensaverOverlay(
     theme: ScreensaverTheme,
     showClock: Boolean,
     showDate: Boolean = true,
+    showWeather: Boolean = true,
+    weather: WeatherData? = null,
+    useFahrenheit: Boolean = false,
     clockScale: Float = 1.0f,
     clockText: String,
     dateText: String = "",
@@ -246,7 +254,8 @@ fun ScreensaverOverlay(
             val clockAlign = CLOCK_ALIGNMENTS[alignmentIndex % 4]
             val clockTextAlpha = (0.90f - extraDimAlpha * 0.35f).coerceAtLeast(0.45f)
 
-            if (showClock || titleText.isNotBlank()) {
+            val hasWeather = showWeather && weather != null
+            if (showClock || showDate || hasWeather || titleText.isNotBlank()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -263,22 +272,56 @@ fun ScreensaverOverlay(
                             else -> Alignment.Start
                         }
                         Column(horizontalAlignment = horizAlign) {
-                            if (showClock && clockText.isNotBlank()) {
-                                Text(
-                                    text = clockText,
-                                    color = Color.White.copy(alpha = clockTextAlpha),
-                                    fontSize = (46f * safeClockScale).sp,
-                                    fontWeight = FontWeight.Light
-                                )
-                                if (showDate && dateText.isNotBlank()) {
-                                    Text(
-                                        text = dateText,
-                                        color = Color.White.copy(alpha = (clockTextAlpha * 0.80f).coerceAtLeast(0.36f)),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                            if ((showClock && clockText.isNotBlank()) || hasWeather) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    if (showClock && clockText.isNotBlank()) {
+                                        Text(
+                                            text = clockText,
+                                            color = Color.White.copy(alpha = clockTextAlpha),
+                                            fontSize = (46f * safeClockScale).sp,
+                                            fontWeight = FontWeight.Light
+                                        )
+                                    }
+                                    if (hasWeather && weather != null) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = WeatherClient.iconFor(weather.weatherCode, weather.isDay),
+                                                contentDescription = null,
+                                                tint = WeatherClient.iconTintFor(weather.weatherCode, weather.isDay)
+                                                    .copy(alpha = clockTextAlpha),
+                                                modifier = Modifier.size((34f * safeClockScale).dp)
+                                            )
+                                            Column {
+                                                Text(
+                                                    text = WeatherClient.formatTemp(weather.temperatureC, useFahrenheit),
+                                                    color = Color.White.copy(alpha = clockTextAlpha),
+                                                    fontSize = (26f * safeClockScale).sp,
+                                                    fontWeight = FontWeight.Light
+                                                )
+                                                Text(
+                                                    text = "${WeatherClient.formatTemp(weather.todayMinC, useFahrenheit, false)} / ${WeatherClient.formatTemp(weather.todayMaxC, useFahrenheit, false)}",
+                                                    color = Color.White.copy(alpha = (clockTextAlpha * 0.72f).coerceAtLeast(0.32f)),
+                                                    fontSize = (12f * safeClockScale).sp
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
+                            }
+                            if (showDate && dateText.isNotBlank()) {
+                                Text(
+                                    text = dateText,
+                                    color = Color.White.copy(alpha = (clockTextAlpha * 0.80f).coerceAtLeast(0.36f)),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             if (t.isNotBlank()) {
                                 Text(
@@ -294,7 +337,7 @@ fun ScreensaverOverlay(
                     }
                 }
             }
-        } else if (showClock && clockText.isNotBlank()) {
+        } else if ((showClock && clockText.isNotBlank()) || (showDate && dateText.isNotBlank()) || (showWeather && weather != null)) {
             // Režimy BLACK, DIM, CLOCK_ONLY (i fallback pro FANART_FADE bez načtených obrázků)
             val clockAlign = if (theme == ScreensaverTheme.CLOCK_ONLY) {
                 CLOCK_ALIGNMENTS[alignmentIndex % CLOCK_ALIGNMENTS.size]
@@ -308,6 +351,7 @@ fun ScreensaverOverlay(
                 ScreensaverTheme.FANART_FADE -> 0.65f
             }
             val baseClockSize = if (theme == ScreensaverTheme.CLOCK_ONLY) 86f else 48f
+            val hasWeather = showWeather && weather != null
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -319,14 +363,51 @@ fun ScreensaverOverlay(
                         Alignment.Center -> Alignment.CenterHorizontally
                         Alignment.TopEnd, Alignment.BottomEnd -> Alignment.End
                         else -> Alignment.Start
-                    }
+                    },
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = clockText,
-                        color = Color.White.copy(alpha = clockAlpha),
-                        fontSize = (baseClockSize * safeClockScale).sp,
-                        fontWeight = FontWeight.Light
-                    )
+                    if ((showClock && clockText.isNotBlank()) || hasWeather) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (theme == ScreensaverTheme.CLOCK_ONLY) 24.dp else 14.dp)
+                        ) {
+                            if (showClock && clockText.isNotBlank()) {
+                                Text(
+                                    text = clockText,
+                                    color = Color.White.copy(alpha = clockAlpha),
+                                    fontSize = (baseClockSize * safeClockScale).sp,
+                                    fontWeight = FontWeight.Light
+                                )
+                            }
+                            if (hasWeather && weather != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(if (theme == ScreensaverTheme.CLOCK_ONLY) 10.dp else 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = WeatherClient.iconFor(weather.weatherCode, weather.isDay),
+                                        contentDescription = null,
+                                        tint = WeatherClient.iconTintFor(weather.weatherCode, weather.isDay)
+                                            .copy(alpha = clockAlpha),
+                                        modifier = Modifier.size(((if (theme == ScreensaverTheme.CLOCK_ONLY) 52f else 32f) * safeClockScale).dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = WeatherClient.formatTemp(weather.temperatureC, useFahrenheit),
+                                            color = Color.White.copy(alpha = clockAlpha),
+                                            fontSize = ((if (theme == ScreensaverTheme.CLOCK_ONLY) 38f else 24f) * safeClockScale).sp,
+                                            fontWeight = FontWeight.Light
+                                        )
+                                        Text(
+                                            text = "${WeatherClient.formatTemp(weather.todayMinC, useFahrenheit, false)} / ${WeatherClient.formatTemp(weather.todayMaxC, useFahrenheit, false)}",
+                                            color = Color.White.copy(alpha = (clockAlpha * 0.72f).coerceAtMost(0.75f)),
+                                            fontSize = ((if (theme == ScreensaverTheme.CLOCK_ONLY) 15f else 12f) * safeClockScale).sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (showDate && dateText.isNotBlank()) {
                         Text(
                             text = dateText,
@@ -339,8 +420,13 @@ fun ScreensaverOverlay(
                         )
                     }
                     if (theme == ScreensaverTheme.CLOCK_ONLY) {
+                        val footer = if (hasWeather && weather != null && weather.locationName.isNotBlank()) {
+                            "${session.serverName} • ${weather.locationName}"
+                        } else {
+                            session.serverName
+                        }
                         Text(
-                            text = session.serverName,
+                            text = footer,
                             color = EstuaryColors.TextSecondary.copy(alpha = 0.55f),
                             style = MaterialTheme.typography.bodyMedium
                         )

@@ -218,6 +218,13 @@ fun KodiMediaListScreen(
     isEpisodeMode: Boolean,
     showSortAndFilterInOptions: Boolean,
     clockText: String,
+    dateText: String = "",
+    weatherData: cz.embyplayer.weather.WeatherData? = null,
+    useFahrenheit: Boolean = false,
+    showTopBarClock: Boolean = true,
+    showTopBarDate: Boolean = true,
+    showTopBarWeather: Boolean = true,
+    onWeatherClick: (() -> Unit)? = null,
     voiceSearchSupported: Boolean,
     onChangeSort: (String) -> Unit,
     onToggleFavorites: () -> Unit,
@@ -952,7 +959,17 @@ fun KodiMediaListScreen(
                     }
                 }
 
-                KodiClockText(clockText = clockText, compact = isCompactUi)
+                KodiClockText(
+                    clockText = clockText,
+                    compact = isCompactUi,
+                    dateText = dateText,
+                    weather = weatherData,
+                    useFahrenheit = useFahrenheit,
+                    showClock = showTopBarClock,
+                    showDate = showTopBarDate,
+                    showWeather = showTopBarWeather,
+                    onWeatherClick = onWeatherClick
+                )
             }
 
             Spacer(modifier = Modifier.height(if (isCompactUi) 6.dp else 14.dp))

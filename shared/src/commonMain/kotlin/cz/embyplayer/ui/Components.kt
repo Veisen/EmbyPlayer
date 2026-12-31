@@ -92,6 +92,8 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import cz.embyplayer.weather.WeatherClient
+import cz.embyplayer.weather.WeatherData
 import kotlin.math.abs
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -162,16 +164,95 @@ fun EstuaryBadge(
 fun KodiClockText(
     clockText: String,
     compact: Boolean = false,
+    dateText: String = "",
+    weather: WeatherData? = null,
+    useFahrenheit: Boolean = false,
+    showClock: Boolean = true,
+    showDate: Boolean = true,
+    showWeather: Boolean = true,
+    onWeatherClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    if (clockText.isBlank()) return
-    Text(
-        text = clockText,
-        color = Color.White,
-        fontSize = if (compact) 20.sp else 36.sp,
-        fontWeight = FontWeight.Light,
-        modifier = modifier
-    )
+    val hasClock = showClock && clockText.isNotBlank()
+    val hasDate = showDate && dateText.isNotBlank()
+    val hasWeather = showWeather && weather != null
+    if (!hasClock && !hasDate && !hasWeather) return
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
+    ) {
+        if (hasWeather && weather != null) {
+            val shape = RoundedCornerShape(10.dp)
+            Row(
+                modifier = Modifier
+                    .clip(shape)
+                    .then(
+                        if (onWeatherClick != null) {
+                            Modifier
+                                .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.04f)
+                                .clickable(onClick = onWeatherClick)
+                                .padding(horizontal = if (compact) 4.dp else 8.dp, vertical = 4.dp)
+                        } else {
+                            Modifier.padding(horizontal = if (compact) 2.dp else 4.dp, vertical = 2.dp)
+                        }
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp)
+            ) {
+                Icon(
+                    imageVector = WeatherClient.iconFor(weather.weatherCode, weather.isDay),
+                    contentDescription = null,
+                    tint = WeatherClient.iconTintFor(weather.weatherCode, weather.isDay),
+                    modifier = Modifier.size(if (compact) 16.dp else 24.dp)
+                )
+                Text(
+                    text = WeatherClient.formatTemp(weather.temperatureC, useFahrenheit),
+                    color = Color.White,
+                    fontSize = if (compact) 13.sp else 19.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        if (hasWeather && (hasClock || hasDate)) {
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(if (compact) 18.dp else 30.dp)
+                    .background(Color(0x38FFFFFF))
+            )
+        }
+
+        if (hasClock || hasDate) {
+            Column(horizontalAlignment = Alignment.End) {
+                if (hasClock) {
+                    Text(
+                        text = clockText,
+                        color = Color.White,
+                        fontSize = if (compact) 19.sp else if (hasDate) 29.sp else 36.sp,
+                        lineHeight = if (compact) 20.sp else if (hasDate) 30.sp else 38.sp,
+                        fontWeight = FontWeight.Light,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                if (hasDate && !compact) {
+                    Text(
+                        text = dateText,
+                        color = EstuaryColors.TextSecondary,
+                        fontSize = if (hasClock) 11.sp else 15.sp,
+                        fontWeight = if (hasClock) FontWeight.Normal else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
 }
 
 val LocalIsTv = compositionLocalOf { false }

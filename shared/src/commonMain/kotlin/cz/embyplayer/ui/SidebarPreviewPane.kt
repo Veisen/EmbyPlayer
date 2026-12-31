@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -83,6 +84,7 @@ sealed interface SidebarPreviewTarget {
     data object Settings : SidebarPreviewTarget
     data object Apps : SidebarPreviewTarget
     data object FileManager : SidebarPreviewTarget
+    data object Weather : SidebarPreviewTarget
 }
 
 data class HomePreviewCardData(
@@ -119,6 +121,7 @@ fun SidebarCategoryPreviewPane(
     onLogout: () -> Unit,
     onOpenSettings: (SettingsCategory) -> Unit,
     onOpenFileManager: () -> Unit = {},
+    onOpenWeather: () -> Unit = {},
     onItemClick: (EmbyItem) -> Unit,
     onItemContextMenu: (EmbyItem) -> Unit,
     onItemFocus: (EmbyItem) -> Unit,
@@ -408,6 +411,18 @@ fun SidebarCategoryPreviewPane(
                     )
                 }
             }
+
+            SidebarPreviewTarget.Weather -> strings.weather.title to listOf(
+                HomePreviewCardData(
+                    id = "weather-open",
+                    title = strings.weather.settingsOpenForecast,
+                    subtitle = playbackSettings.weatherCity.ifBlank { strings.weather.autoLocation },
+                    badge = "14D",
+                    icon = Icons.Rounded.WbSunny,
+                    accent = Color(0xFFFFD54F),
+                    onClick = onOpenWeather
+                )
+            )
 
             SidebarPreviewTarget.FileManager -> "Správce souborů" to listOf(
                 HomePreviewCardData(

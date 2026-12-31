@@ -1,9 +1,11 @@
 package cz.embyplayer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -228,6 +230,15 @@ fun SettingsScreen(
     onBack: (() -> Unit)? = null,
     initialCategory: SettingsCategory = SettingsCategory.PLAYBACK,
     clockText: String = "",
+    dateText: String = "",
+    weatherData: cz.embyplayer.weather.WeatherData? = null,
+    weatherCityResults: List<cz.embyplayer.weather.GeocodingCity> = emptyList(),
+    isSearchingWeatherCity: Boolean = false,
+    onSearchWeatherCity: (String) -> Unit = {},
+    onClearWeatherCitySearch: () -> Unit = {},
+    onSelectWeatherCity: (cz.embyplayer.weather.GeocodingCity) -> Unit = {},
+    onResetWeatherToAutoLocation: () -> Unit = {},
+    onOpenWeather: () -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
@@ -945,6 +956,15 @@ fun SettingsScreen(
                                 }
                             )
 
+                            SettingsToggleRow(
+                                title = st.saverShowWeatherTitle,
+                                subtitle = st.saverShowWeatherSubtitle,
+                                checked = playbackSettings.screensaverShowWeather,
+                                onCheckedChange = {
+                                    onUpdatePlaybackSettings(playbackSettings.copy(screensaverShowWeather = it))
+                                }
+                            )
+
                             Text(
                                 text = st.saverClockSizeLabel,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -976,6 +996,131 @@ fun SettingsScreen(
                         text = st.saverPreviewButton,
                         isPrimary = false,
                         onClick = onPreviewScreensaver
+                    )
+                }
+
+                // Horní lišta: nezávislá volba hodin / datumu / počasí
+                val ws = LocalAppStrings.current.weather
+                var weatherCityDialogOpen by remember { mutableStateOf(false) }
+
+                SettingsCard(title = ws.topBarCardTitle) {
+                    SettingsToggleRow(
+                        title = ws.topBarShowClockTitle,
+                        subtitle = ws.topBarShowClockSubtitle,
+                        checked = playbackSettings.topBarShowClock,
+                        onCheckedChange = {
+                            onUpdatePlaybackSettings(playbackSettings.copy(topBarShowClock = it))
+                        }
+                    )
+                    SettingsToggleRow(
+                        title = ws.topBarShowDateTitle,
+                        subtitle = ws.topBarShowDateSubtitle,
+                        checked = playbackSettings.topBarShowDate,
+                        onCheckedChange = {
+                            onUpdatePlaybackSettings(playbackSettings.copy(topBarShowDate = it))
+                        }
+                    )
+                    SettingsToggleRow(
+                        title = ws.topBarShowWeatherTitle,
+                        subtitle = ws.topBarShowWeatherSubtitle,
+                        checked = playbackSettings.topBarShowWeather,
+                        onCheckedChange = {
+                            onUpdatePlaybackSettings(playbackSettings.copy(topBarShowWeather = it))
+                        }
+                    )
+                    if (playbackSettings.topBarShowClock || playbackSettings.topBarShowDate || playbackSettings.topBarShowWeather) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x5504121F))
+                                .border(1.dp, EstuaryColors.BorderSubtle, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            KodiClockText(
+                                clockText = clockText.ifBlank { "12:34" },
+                                dateText = dateText,
+                                weather = weatherData,
+                                useFahrenheit = playbackSettings.weatherUseFahrenheit,
+                                showClock = playbackSettings.topBarShowClock,
+                                showDate = playbackSettings.topBarShowDate,
+                                showWeather = playbackSettings.topBarShowWeather
+                            )
+                        }
+                    }
+                }
+
+                // Počasí (menu na 14 dní, jednotky, poloha)
+                SettingsCard(title = ws.settingsCardTitle) {
+                    SettingsToggleRow(
+                        title = ws.settingsEnableTitle,
+                        subtitle = ws.settingsEnableSubtitle,
+                        checked = playbackSettings.weatherEnabled,
+                        onCheckedChange = {
+                            onUpdatePlaybackSettings(playbackSettings.copy(weatherEnabled = it))
+                        }
+                    )
+                    Text(
+                        text = ws.settingsUnitLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EstuaryColors.TextPrimary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EstuaryFilterChip(
+                            selected = !playbackSettings.weatherUseFahrenheit,
+                            onClick = { onUpdatePlaybackSettings(playbackSettings.copy(weatherUseFahrenheit = false)) },
+                            label = "°C (km/h)"
+                        )
+                        EstuaryFilterChip(
+                            selected = playbackSettings.weatherUseFahrenheit,
+                            onClick = { onUpdatePlaybackSettings(playbackSettings.copy(weatherUseFahrenheit = true)) },
+                            label = "°F (mph)"
+                        )
+                    }
+                    Text(
+                        text = "${ws.settingsCityLabel}: ${playbackSettings.weatherCity.ifBlank { weatherData?.locationName?.let { "$it (${ws.autoLocation})" } ?: ws.autoLocation }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EstuaryColors.TextSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        EstuaryActionButton(
+                            text = ws.changeCity,
+                            isPrimary = false,
+                            onClick = { weatherCityDialogOpen = true }
+                        )
+                        if (playbackSettings.weatherEnabled) {
+                            EstuaryActionButton(
+                                text = ws.settingsOpenForecast,
+                                isPrimary = true,
+                                onClick = onOpenWeather
+                            )
+                        }
+                    }
+                }
+
+                if (weatherCityDialogOpen) {
+                    WeatherCityPickerDialog(
+                        currentCity = playbackSettings.weatherCity,
+                        results = weatherCityResults,
+                        isSearching = isSearchingWeatherCity,
+                        onSearch = onSearchWeatherCity,
+                        onSelectCity = { city ->
+                            onSelectWeatherCity(city)
+                            weatherCityDialogOpen = false
+                        },
+                        onUseAutoLocation = {
+                            onResetWeatherToAutoLocation()
+                            weatherCityDialogOpen = false
+                        },
+                        onDismiss = {
+                            onClearWeatherCitySearch()
+                            weatherCityDialogOpen = false
+                        }
                     )
                 }
 

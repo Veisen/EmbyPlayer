@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -232,6 +233,25 @@ fun EmbyApp(
             val dayName = dayNames.getOrNull(now.dayOfWeek.ordinal).orEmpty()
             dateText = "$dayName ${now.day}. ${now.monthNumber}. ${now.year}"
             delay(15.seconds)
+        }
+    }
+
+    LaunchedEffect(
+        uiState.playbackSettings.weatherEnabled,
+        uiState.playbackSettings.topBarShowWeather,
+        uiState.playbackSettings.screensaverShowWeather,
+        uiState.playbackSettings.weatherCity,
+        uiState.playbackSettings.weatherLatitude,
+        uiState.playbackSettings.weatherLongitude
+    ) {
+        val anyWeatherActive =
+            uiState.playbackSettings.weatherEnabled ||
+                uiState.playbackSettings.topBarShowWeather ||
+                uiState.playbackSettings.screensaverShowWeather
+        if (!anyWeatherActive) return@LaunchedEffect
+        while (true) {
+            viewModel.refreshWeather(force = false)
+            delay(cz.embyplayer.weather.WeatherClient.REFRESH_INTERVAL_MS)
         }
     }
 
@@ -827,6 +847,13 @@ fun EmbyApp(
                                     isEpisodeMode = false,
                                     showSortAndFilterInOptions = true,
                                     clockText = clockText,
+                                    dateText = dateText,
+                                    weatherData = uiState.weatherData,
+                                    useFahrenheit = uiState.playbackSettings.weatherUseFahrenheit,
+                                    showTopBarClock = uiState.playbackSettings.topBarShowClock,
+                                    showTopBarDate = uiState.playbackSettings.topBarShowDate,
+                                    showTopBarWeather = uiState.playbackSettings.topBarShowWeather,
+                                    onWeatherClick = { viewModel.navigateTo(AppRoute.Weather) },
                                     voiceSearchSupported = uiState.voiceSearchSupported,
                                     onChangeSort = { sort -> viewModel.updateLibraryFilters(sortBy = sort) },
                                     onToggleFavorites = {
@@ -891,6 +918,13 @@ fun EmbyApp(
                                     isEpisodeMode = false,
                                     showSortAndFilterInOptions = false,
                                     clockText = clockText,
+                                    dateText = dateText,
+                                    weatherData = uiState.weatherData,
+                                    useFahrenheit = uiState.playbackSettings.weatherUseFahrenheit,
+                                    showTopBarClock = uiState.playbackSettings.topBarShowClock,
+                                    showTopBarDate = uiState.playbackSettings.topBarShowDate,
+                                    showTopBarWeather = uiState.playbackSettings.topBarShowWeather,
+                                    onWeatherClick = { viewModel.navigateTo(AppRoute.Weather) },
                                     voiceSearchSupported = uiState.voiceSearchSupported,
                                     onChangeSort = {},
                                     onToggleFavorites = {},
@@ -942,6 +976,13 @@ fun EmbyApp(
                                     isEpisodeMode = true,
                                     showSortAndFilterInOptions = false,
                                     clockText = clockText,
+                                    dateText = dateText,
+                                    weatherData = uiState.weatherData,
+                                    useFahrenheit = uiState.playbackSettings.weatherUseFahrenheit,
+                                    showTopBarClock = uiState.playbackSettings.topBarShowClock,
+                                    showTopBarDate = uiState.playbackSettings.topBarShowDate,
+                                    showTopBarWeather = uiState.playbackSettings.topBarShowWeather,
+                                    onWeatherClick = { viewModel.navigateTo(AppRoute.Weather) },
                                     voiceSearchSupported = uiState.voiceSearchSupported,
                                     onChangeSort = {},
                                     onToggleFavorites = {},
@@ -997,6 +1038,13 @@ fun EmbyApp(
                                     isEpisodeMode = false,
                                     showSortAndFilterInOptions = true,
                                     clockText = clockText,
+                                    dateText = dateText,
+                                    weatherData = uiState.weatherData,
+                                    useFahrenheit = uiState.playbackSettings.weatherUseFahrenheit,
+                                    showTopBarClock = uiState.playbackSettings.topBarShowClock,
+                                    showTopBarDate = uiState.playbackSettings.topBarShowDate,
+                                    showTopBarWeather = uiState.playbackSettings.topBarShowWeather,
+                                    onWeatherClick = { viewModel.navigateTo(AppRoute.Weather) },
                                     voiceSearchSupported = uiState.voiceSearchSupported,
                                     onChangeSort = { sort -> viewModel.updateLibraryFilters(sortBy = sort) },
                                     onToggleFavorites = {},
@@ -1088,6 +1136,15 @@ fun EmbyApp(
                                 onBack = { viewModel.navigateBack() },
                                 initialCategory = pendingSettingsCategory,
                                 clockText = clockText,
+                                dateText = dateText,
+                                weatherData = uiState.weatherData,
+                                weatherCityResults = uiState.weatherCityResults,
+                                isSearchingWeatherCity = uiState.isSearchingWeatherCity,
+                                onSearchWeatherCity = viewModel::searchWeatherCities,
+                                onClearWeatherCitySearch = viewModel::clearWeatherCityResults,
+                                onSelectWeatherCity = viewModel::selectWeatherCity,
+                                onResetWeatherToAutoLocation = viewModel::resetWeatherToAutoLocation,
+                                onOpenWeather = { viewModel.navigateTo(AppRoute.Weather) },
                                 onRegisterRecoverFocus = { screenRecoverFocus = it }
                             )
                         }
@@ -1216,7 +1273,17 @@ fun EmbyApp(
                                             contentColor = EstuaryColors.AccentBright
                                         )
                                     }
-                                    KodiClockText(clockText = clockText, compact = isCompactWidth)
+                                    KodiClockText(
+                                        clockText = clockText,
+                                        compact = isCompactWidth,
+                                        dateText = dateText,
+                                        weather = uiState.weatherData,
+                                        useFahrenheit = uiState.playbackSettings.weatherUseFahrenheit,
+                                        showClock = uiState.playbackSettings.topBarShowClock,
+                                        showDate = uiState.playbackSettings.topBarShowDate,
+                                        showWeather = uiState.playbackSettings.topBarShowWeather,
+                                        onWeatherClick = { viewModel.navigateTo(AppRoute.Weather) }
+                                    )
                                 }
                             }
 
@@ -1433,6 +1500,7 @@ fun EmbyApp(
                                                     viewModel.navigateTo(AppRoute.Settings)
                                                 },
                                                 onOpenFileManager = { viewModel.navigateTo(AppRoute.FileManager) },
+                                                onOpenWeather = { viewModel.navigateTo(AppRoute.Weather) },
                                                 onItemClick = { item -> viewModel.openMediaItem(item) },
                                                 onItemContextMenu = viewModel::openContextMenu,
                                                 onItemFocus = viewModel::onItemFocused,
@@ -1586,6 +1654,30 @@ fun EmbyApp(
                                             onRegisterRecoverFocus = { screenRecoverFocus = it }
                                         )
                                     }
+
+                                    is AppRoute.Weather -> {
+                                        WeatherScreen(
+                                            weatherData = uiState.weatherData,
+                                            isLoading = uiState.isWeatherLoading,
+                                            errorMessage = uiState.weatherError,
+                                            playbackSettings = uiState.playbackSettings,
+                                            cityResults = uiState.weatherCityResults,
+                                            isSearchingCity = uiState.isSearchingWeatherCity,
+                                            isCompactWidth = isCompactWidth,
+                                            onRefresh = { viewModel.refreshWeather(force = true) },
+                                            onToggleUnit = { fahrenheit ->
+                                                viewModel.updatePlaybackSettings(
+                                                    uiState.playbackSettings.copy(weatherUseFahrenheit = fahrenheit)
+                                                )
+                                            },
+                                            onSearchCity = viewModel::searchWeatherCities,
+                                            onClearCitySearch = viewModel::clearWeatherCityResults,
+                                            onSelectCity = viewModel::selectWeatherCity,
+                                            onUseAutoLocation = viewModel::resetWeatherToAutoLocation,
+                                            onExitLeftToSidebar = { focusActiveSidebar() },
+                                            onRegisterRecoverFocus = { screenRecoverFocus = it }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1622,6 +1714,7 @@ fun EmbyApp(
                                 isVoiceListening = uiState.isVoiceListening,
                                 downloadBadgeText = downloadBadgeText,
                                 showAppsButton = tvLauncherStateForBottom.isSupported && uiState.playbackSettings.showAppsTab,
+                                showWeatherButton = uiState.playbackSettings.weatherEnabled,
                                 onNavigate = { targetRoute ->
                                     if (targetRoute is AppRoute.Settings) {
                                         pendingSettingsCategory = SettingsCategory.PLAYBACK
@@ -1716,7 +1809,8 @@ fun EmbyApp(
                                 onOpenPowerMenu = { showPowerMenuDialog = true },
                                 showYouTubeButton = uiState.playbackSettings.youtubeEnabled,
                                 showAppsButton = cz.embyplayer.system.TvAppsLauncher.state.collectAsState().value.isSupported &&
-                                    uiState.playbackSettings.showAppsTab
+                                    uiState.playbackSettings.showAppsTab,
+                                showWeatherButton = uiState.playbackSettings.weatherEnabled
                             )
                             Box(
                                 modifier = Modifier
@@ -2294,6 +2388,9 @@ fun EmbyApp(
                     theme = ScreensaverTheme.fromId(uiState.playbackSettings.screensaverTheme),
                     showClock = uiState.playbackSettings.screensaverShowClock,
                     showDate = uiState.playbackSettings.screensaverShowDate,
+                    showWeather = uiState.playbackSettings.screensaverShowWeather,
+                    weather = uiState.weatherData,
+                    useFahrenheit = uiState.playbackSettings.weatherUseFahrenheit,
                     clockScale = uiState.playbackSettings.screensaverClockScale,
                     clockText = clockText,
                     dateText = dateText,
@@ -2365,6 +2462,7 @@ private fun EstuarySidebar(
     onOpenPowerMenu: () -> Unit = {},
     showYouTubeButton: Boolean = true,
     showAppsButton: Boolean = false,
+    showWeatherButton: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -2548,6 +2646,18 @@ private fun EstuarySidebar(
             onClick = { onNavigate(AppRoute.FileManager) }
         )
 
+        if (showWeatherButton) {
+            val weatherReq = remember { FocusRequester() }
+            SidebarItem(
+                label = nav.weather,
+                icon = Icons.Rounded.WbSunny,
+                selected = currentRoute is AppRoute.Weather,
+                focusRequester = weatherReq,
+                onFocused = { onSidebarItemFocused(weatherReq, SidebarPreviewTarget.Weather) },
+                onClick = { onNavigate(AppRoute.Weather) }
+            )
+        }
+
         Spacer(modifier = Modifier.weight(1f, fill = false))
         HorizontalDivider(
             color = EstuaryColors.BorderSubtle,
@@ -2678,6 +2788,7 @@ private fun EstuaryBottomNavigation(
     isVoiceListening: Boolean,
     downloadBadgeText: String? = null,
     showAppsButton: Boolean = false,
+    showWeatherButton: Boolean = true,
     onNavigate: (AppRoute) -> Unit,
     onOpenAiAssistant: () -> Unit,
     onVoiceSearch: () -> Unit,
@@ -2734,6 +2845,17 @@ private fun EstuaryBottomNavigation(
                 onClick = { onNavigate(AppRoute.FileManager) }
             )
         )
+        if (showWeatherButton) {
+            add(
+                BottomNavTab(
+                    id = "weather",
+                    label = nav.weather,
+                    icon = Icons.Rounded.WbSunny,
+                    selected = currentRoute is AppRoute.Weather,
+                    onClick = { onNavigate(AppRoute.Weather) }
+                )
+            )
+        }
         add(
             BottomNavTab(
                 id = "search",

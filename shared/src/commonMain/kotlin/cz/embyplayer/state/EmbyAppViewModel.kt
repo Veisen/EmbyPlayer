@@ -43,6 +43,9 @@ import cz.embyplayer.storage.OfflineDownloadStorage
 import cz.embyplayer.storage.PreferencesStorage
 import cz.embyplayer.system.SystemControls
 import cz.embyplayer.system.UnsupportedSystemControls
+import cz.embyplayer.weather.GeocodingCity
+import cz.embyplayer.weather.WeatherClient
+import cz.embyplayer.weather.WeatherData
 import cz.embyplayer.youtube.YouTubeController
 import cz.embyplayer.youtube.createPlatformYouTubeService
 import cz.embyplayer.voice.AiAssistantClient
@@ -120,6 +123,7 @@ sealed interface AppRoute {
     data object YouTube : AppRoute
     data object Apps : AppRoute
     data object FileManager : AppRoute
+    data object Weather : AppRoute
 }
 
 @Immutable
@@ -238,6 +242,11 @@ data class EmbyAppUiState(
     val isServerAdmin: Boolean = false,
     val serverVideoTranscodingAllowed: Boolean = true,
     val activeServerMessage: ServerMessageItem? = null,
+    val weatherData: WeatherData? = null,
+    val isWeatherLoading: Boolean = false,
+    val weatherError: String? = null,
+    val weatherCityResults: List<GeocodingCity> = emptyList(),
+    val isSearchingWeatherCity: Boolean = false,
     val errorBanner: String? = null
 )
 
@@ -305,6 +314,9 @@ class EmbyAppViewModel(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val webSocketClient = EmbyWebSocketClient()
+    val weatherClient = WeatherClient()
+    private var weatherJob: Job? = null
+    private var weatherSearchJob: Job? = null
     private var webSocketJob: Job? = null
     private var lastWebSocketSessionKey: String? = null
     private val serverMessageQueue = ArrayDeque<ServerMessageItem>()
@@ -1919,6 +1931,7 @@ class EmbyAppViewModel(
                 cz.embyplayer.system.TvAppsLauncher.refreshApps()
             }
             is AppRoute.FileManager -> Unit
+            is AppRoute.Weather -> refreshWeather(force = false)
         }
     }
 
@@ -3745,6 +3758,7 @@ class EmbyAppViewModel(
                     is AppRoute.YouTube -> "YouTube"
                     is AppRoute.Apps -> "Apps"
                     is AppRoute.FileManager -> "File Manager"
+                    is AppRoute.Weather -> "Weather"
                 },
                 focusedItemId = currentFocusedItem(currentState)?.id,
                 focusedItemName = currentFocusedItem(currentState)?.name,
@@ -5114,8 +5128,116 @@ class EmbyAppViewModel(
     }
 
     fun updatePlaybackSettings(newSettings: PlaybackSettings) {
+        val prev = _uiState.value.playbackSettings
         _uiState.update { it.copy(playbackSettings = newSettings) }
         scope.launch { storage.savePlaybackSettings(newSettings) }
+        val needWeatherRefresh =
+            (newSettings.weatherEnabled || newSettings.topBarShowWeather || newSettings.screensaverShowWeather) &&
+                (prev.weatherCity != newSettings.weatherCity ||
+                    prev.weatherLatitude != newSettings.weatherLatitude ||
+                    prev.weatherLongitude != newSettings.weatherLongitude ||
+                    (!prev.weatherEnabled && newSettings.weatherEnabled) ||
+                    (!prev.topBarShowWeather && newSettings.topBarShowWeather) ||
+                    (!prev.screensaverShowWeather && newSettings.screensaverShowWeather))
+        if (needWeatherRefresh) {
+            refreshWeather(force = true)
+        }
+    }
+
+    fun refreshWeather(force: Boolean = false) {
+        val settings = _uiState.value.playbackSettings
+        if (!settings.weatherEnabled && !settings.topBarShowWeather && !settings.screensaverShowWeather) return
+        val existing = _uiState.value.weatherData
+        val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        if (!force && existing != null && (nowMs - existing.updatedAtEpochMs) < WeatherClient.REFRESH_INTERVAL_MS) {
+            return
+        }
+        weatherJob?.cancel()
+        weatherJob = scope.launch {
+            _uiState.update { it.copy(isWeatherLoading = true, weatherError = null) }
+            val resolvedLat: Double
+            val resolvedLon: Double
+            val resolvedName: String
+            val savedLat = settings.weatherLatitude
+            val savedLon = settings.weatherLongitude
+            if (savedLat != null && savedLon != null) {
+                resolvedLat = savedLat
+                resolvedLon = savedLon
+                resolvedName = settings.weatherCity.ifBlank { "—" }
+            } else {
+                val geo = weatherClient.detectLocationByIp()
+                if (geo.isFailure) {
+                    _uiState.update {
+                        it.copy(
+                            isWeatherLoading = false,
+                            weatherError = AppStringsRegistry.current.weather.loadError
+                        )
+                    }
+                    return@launch
+                }
+                val city = geo.getOrThrow()
+                resolvedLat = city.latitude
+                resolvedLon = city.longitude
+                resolvedName = city.name
+            }
+            val result = weatherClient.fetchForecast(resolvedLat, resolvedLon, resolvedName)
+            result.onSuccess { data ->
+                _uiState.update {
+                    it.copy(
+                        weatherData = data,
+                        isWeatherLoading = false,
+                        weatherError = null
+                    )
+                }
+            }.onFailure {
+                _uiState.update {
+                    it.copy(
+                        isWeatherLoading = false,
+                        weatherError = AppStringsRegistry.current.weather.loadError
+                    )
+                }
+            }
+        }
+    }
+
+    fun searchWeatherCities(query: String) {
+        weatherSearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
+            _uiState.update { it.copy(weatherCityResults = emptyList(), isSearchingWeatherCity = false) }
+            return
+        }
+        weatherSearchJob = scope.launch {
+            _uiState.update { it.copy(isSearchingWeatherCity = true) }
+            val langCode = AppStringsRegistry.resolvedLanguage.code
+            val results = weatherClient.searchCities(trimmed, langCode).getOrDefault(emptyList())
+            _uiState.update { it.copy(weatherCityResults = results, isSearchingWeatherCity = false) }
+        }
+    }
+
+    fun clearWeatherCityResults() {
+        weatherSearchJob?.cancel()
+        _uiState.update { it.copy(weatherCityResults = emptyList(), isSearchingWeatherCity = false) }
+    }
+
+    fun selectWeatherCity(city: GeocodingCity) {
+        val updated = _uiState.value.playbackSettings.copy(
+            weatherCity = city.name,
+            weatherLatitude = city.latitude,
+            weatherLongitude = city.longitude
+        )
+        _uiState.update { it.copy(weatherCityResults = emptyList(), isSearchingWeatherCity = false) }
+        updatePlaybackSettings(updated)
+    }
+
+    fun resetWeatherToAutoLocation() {
+        val updated = _uiState.value.playbackSettings.copy(
+            weatherCity = "",
+            weatherLatitude = null,
+            weatherLongitude = null
+        )
+        _uiState.update { it.copy(weatherCityResults = emptyList(), isSearchingWeatherCity = false) }
+        updatePlaybackSettings(updated)
     }
 
     fun exportSystemBackup() {
