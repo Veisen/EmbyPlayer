@@ -402,7 +402,11 @@ fun EstuaryPlayerScreen(
                 }
                 runCatching { targetRequester.requestFocus() }
             } else {
-                runCatching { playerRootFocusRequester.requestFocus() }
+                delay(20)
+                if (runCatching { playerRootFocusRequester.requestFocus() }.isFailure) {
+                    delay(50)
+                    runCatching { playerRootFocusRequester.requestFocus() }
+                }
             }
         }
     }

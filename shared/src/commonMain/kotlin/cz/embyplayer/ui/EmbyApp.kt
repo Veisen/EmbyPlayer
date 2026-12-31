@@ -1970,7 +1970,7 @@ fun EmbyApp(
                     voiceSearchSupported = uiState.voiceSearchSupported,
                     autoPlayNextEpisode = uiState.playbackSettings.autoPlayNextEpisode,
                     autoSkipIntro = uiState.playbackSettings.autoSkipIntro,
-                    suppressUpNext = uiState.stillWatchingPrompt != null,
+                    suppressUpNext = uiState.stillWatchingPrompt != null || uiState.activeServerMessage != null,
                     videoSurface = videoSurface,
                     onTogglePlayPause = viewModel.playerController::togglePlayPause,
                     onSeekTo = viewModel.playerController::seekTo,
