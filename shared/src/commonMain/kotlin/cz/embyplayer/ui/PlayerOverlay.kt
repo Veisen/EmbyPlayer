@@ -693,91 +693,6 @@ fun EstuaryPlayerScreen(
                 chapterFeedbackTick++
             }
         }
-        // Bottom-left info overlay (clock / date / weather), visible only with player UI controls
-        val showCornerClock = showPlayerClock && clockText.isNotBlank()
-        val showCornerDate = showPlayerDate && dateText.isNotBlank()
-        val showCornerWeather = showPlayerWeather && weatherData != null
-        AnimatedVisibility(
-            visible = controlsVisible &&
-                (showCornerClock || showCornerDate || showCornerWeather) &&
-                !anySubDialogOpen &&
-                playerState.errorMessage == null &&
-                !playerState.isExternalDesktopWindow,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .systemBarsPadding()
-                .displayCutoutPadding()
-                .padding(start = 28.dp, bottom = 186.dp)
-        ) {
-            val pillShape = RoundedCornerShape(10.dp)
-            Row(
-                modifier = Modifier
-                    .clip(pillShape)
-                    .background(Color(0x73000000), pillShape)
-                    .border(1.dp, Color(0x22FFFFFF), pillShape)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (showCornerWeather && weatherData != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = WeatherClient.iconFor(weatherData.weatherCode, weatherData.isDay),
-                            contentDescription = null,
-                            tint = WeatherClient.iconTintFor(weatherData.weatherCode, weatherData.isDay),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = WeatherClient.formatTemp(weatherData.temperatureC, useFahrenheit),
-                            color = Color.White.copy(alpha = 0.90f),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-                if (showCornerWeather && (showCornerClock || showCornerDate)) {
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(22.dp)
-                            .background(Color(0x38FFFFFF))
-                    )
-                }
-                if (showCornerClock || showCornerDate) {
-                    Column(horizontalAlignment = Alignment.Start) {
-                        if (showCornerClock) {
-                            Text(
-                                text = clockText,
-                                color = Color.White.copy(alpha = 0.92f),
-                                fontSize = if (showCornerDate) 19.sp else 21.sp,
-                                lineHeight = if (showCornerDate) 20.sp else 22.sp,
-                                fontWeight = FontWeight.Light,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        if (showCornerDate) {
-                            Text(
-                                text = dateText,
-                                color = Color(0xFFD0DCE8).copy(alpha = 0.85f),
-                                fontSize = if (showCornerClock) 11.sp else 13.sp,
-                                fontWeight = if (showCornerClock) FontWeight.Normal else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         AnimatedVisibility(
             visible = inIntroWindow && !autoSkipIntro && !anySubDialogOpen && playerState.errorMessage == null && !playerState.isExternalDesktopWindow,
             enter = fadeIn(),
@@ -1649,7 +1564,74 @@ fun EstuaryPlayerScreen(
                         )
                     }
 
-                    // Lower tier: Transport Controls + Quick Actions (stacked cleanly on narrow portrait)
+                    val showCornerClock = showPlayerClock && clockText.isNotBlank()
+                    val showCornerDate = showPlayerDate && dateText.isNotBlank()
+                    val showCornerWeather = showPlayerWeather && weatherData != null
+                    val hasCornerInfo = showCornerClock || showCornerDate || showCornerWeather
+                    val playerCornerInfo: @Composable (Modifier) -> Unit = { mod ->
+                        Row(
+                            modifier = mod,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (showCornerWeather && weatherData != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = WeatherClient.iconFor(weatherData.weatherCode, weatherData.isDay),
+                                        contentDescription = null,
+                                        tint = WeatherClient.iconTintFor(weatherData.weatherCode, weatherData.isDay),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Text(
+                                        text = WeatherClient.formatTemp(weatherData.temperatureC, useFahrenheit),
+                                        color = Color.White.copy(alpha = 0.92f),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                            if (showCornerWeather && (showCornerClock || showCornerDate)) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(22.dp)
+                                        .background(Color(0x38FFFFFF))
+                                )
+                            }
+                            if (showCornerClock || showCornerDate) {
+                                Column(horizontalAlignment = Alignment.Start) {
+                                    if (showCornerClock) {
+                                        Text(
+                                            text = clockText,
+                                            color = Color.White.copy(alpha = 0.94f),
+                                            fontSize = if (showCornerDate) 18.sp else 21.sp,
+                                            lineHeight = if (showCornerDate) 19.sp else 22.sp,
+                                            fontWeight = FontWeight.Light,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    if (showCornerDate) {
+                                        Text(
+                                            text = dateText,
+                                            color = Color(0xFFD0DCE8).copy(alpha = 0.85f),
+                                            fontSize = if (showCornerClock) 11.sp else 13.sp,
+                                            fontWeight = if (showCornerClock) FontWeight.Normal else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Lower tier: Bottom-left info (under thumbnail) | Transport Controls | Quick Actions
                     if (isNarrow) {
                         transportControls(Modifier.align(Alignment.CenterHorizontally))
                         FlowRow(
@@ -1660,8 +1642,14 @@ fun EstuaryPlayerScreen(
                         ) {
                             quickActionsContent()
                         }
+                        if (hasCornerInfo) {
+                            playerCornerInfo(Modifier.align(Alignment.CenterHorizontally))
+                        }
                     } else {
                         Box(modifier = Modifier.fillMaxWidth()) {
+                            if (hasCornerInfo) {
+                                playerCornerInfo(Modifier.align(Alignment.CenterStart))
+                            }
                             transportControls(Modifier.align(Alignment.Center))
                             Row(
                                 modifier = Modifier.align(Alignment.CenterEnd),
