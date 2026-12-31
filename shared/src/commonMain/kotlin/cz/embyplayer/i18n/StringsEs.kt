@@ -1319,6 +1319,13 @@ val EsAppStrings = AppStrings(
         condSnow = "Nieve",
         condShowers = "Chubascos",
         condSnowShowers = "Chubascos de nieve",
-        condThunderstorm = "Tormenta"
+        condThunderstorm = "Tormenta",
+        topBarCardTitle = "Barra superior (reloj, fecha, tiempo)",
+        topBarShowClockTitle = "Mostrar reloj",
+        topBarShowClockSubtitle = "Muestra la hora actual en la esquina superior derecha",
+        topBarShowDateTitle = "Mostrar fecha",
+        topBarShowDateSubtitle = "Muestra la fecha debajo del reloj",
+        topBarShowWeatherTitle = "Mostrar el tiempo",
+        topBarShowWeatherSubtitle = "Icono y temperatura actual junto al reloj"
     )
 )

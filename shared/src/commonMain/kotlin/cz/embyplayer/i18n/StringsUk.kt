@@ -1319,6 +1319,13 @@ val UkAppStrings = AppStrings(
         condSnow = "Сніг",
         condShowers = "Зливи",
         condSnowShowers = "Снігопад",
-        condThunderstorm = "Гроза"
+        condThunderstorm = "Гроза",
+        topBarCardTitle = "Верхня панель (годинник, дата, погода)",
+        topBarShowClockTitle = "Показувати годинник",
+        topBarShowClockSubtitle = "Відображає поточний час у правому верхньому куті",
+        topBarShowDateTitle = "Показувати дату",
+        topBarShowDateSubtitle = "Відображає дату під годинником",
+        topBarShowWeatherTitle = "Показувати погоду",
+        topBarShowWeatherSubtitle = "Значок і поточна температура поруч із годинником"
     )
 )

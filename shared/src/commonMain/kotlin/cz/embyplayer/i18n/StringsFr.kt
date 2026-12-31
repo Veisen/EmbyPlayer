@@ -1319,6 +1319,13 @@ val FrAppStrings = AppStrings(
         condSnow = "Neige",
         condShowers = "Averses",
         condSnowShowers = "Averses de neige",
-        condThunderstorm = "Orage"
+        condThunderstorm = "Orage",
+        topBarCardTitle = "Barre supérieure (heure, date, météo)",
+        topBarShowClockTitle = "Afficher l'heure",
+        topBarShowClockSubtitle = "Affiche l'heure actuelle en haut à droite",
+        topBarShowDateTitle = "Afficher la date",
+        topBarShowDateSubtitle = "Affiche la date sous l'horloge",
+        topBarShowWeatherTitle = "Afficher la météo",
+        topBarShowWeatherSubtitle = "Icône et température actuelle à côté de l'horloge"
     )
 )

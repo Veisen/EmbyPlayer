@@ -1319,6 +1319,13 @@ val DeAppStrings = AppStrings(
         condSnow = "Schnee",
         condShowers = "Schauer",
         condSnowShowers = "Schneeschauer",
-        condThunderstorm = "Gewitter"
+        condThunderstorm = "Gewitter",
+        topBarCardTitle = "Obere Leiste (Uhr, Datum, Wetter)",
+        topBarShowClockTitle = "Uhr anzeigen",
+        topBarShowClockSubtitle = "Zeigt die aktuelle Uhrzeit oben rechts",
+        topBarShowDateTitle = "Datum anzeigen",
+        topBarShowDateSubtitle = "Zeigt das Datum unter der Uhr",
+        topBarShowWeatherTitle = "Wetter anzeigen",
+        topBarShowWeatherSubtitle = "Symbol und aktuelle Temperatur neben der Uhr"
     )
 )

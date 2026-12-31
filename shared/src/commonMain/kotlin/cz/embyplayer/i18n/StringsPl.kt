@@ -1319,6 +1319,13 @@ val PlAppStrings = AppStrings(
         condSnow = "Śnieg",
         condShowers = "Przelotny deszcz",
         condSnowShowers = "Przelotny śnieg",
-        condThunderstorm = "Burza"
+        condThunderstorm = "Burza",
+        topBarCardTitle = "Górny pasek (zegar, data, pogoda)",
+        topBarShowClockTitle = "Pokazuj zegar",
+        topBarShowClockSubtitle = "Wyświetla aktualny czas w prawym górnym rogu",
+        topBarShowDateTitle = "Pokazuj datę",
+        topBarShowDateSubtitle = "Wyświetla datę pod zegarem",
+        topBarShowWeatherTitle = "Pokazuj pogodę",
+        topBarShowWeatherSubtitle = "Ikona i aktualna temperatura obok zegara"
     )
 )

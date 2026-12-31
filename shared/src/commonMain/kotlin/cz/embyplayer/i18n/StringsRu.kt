@@ -1319,6 +1319,13 @@ val RuAppStrings = AppStrings(
         condSnow = "Снег",
         condShowers = "Ливни",
         condSnowShowers = "Снегопад",
-        condThunderstorm = "Гроза"
+        condThunderstorm = "Гроза",
+        topBarCardTitle = "Верхняя панель (часы, дата, погода)",
+        topBarShowClockTitle = "Показывать часы",
+        topBarShowClockSubtitle = "Отображает текущее время в правом верхнем углу",
+        topBarShowDateTitle = "Показывать дату",
+        topBarShowDateSubtitle = "Отображает дату под часами",
+        topBarShowWeatherTitle = "Показывать погоду",
+        topBarShowWeatherSubtitle = "Значок и текущая температура рядом с часами"
     )
 )

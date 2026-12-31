@@ -946,25 +946,25 @@ fun SettingsScreen(
                             }
                         )
 
-                        if (playbackSettings.screensaverShowClock) {
-                            SettingsToggleRow(
-                                title = st.saverShowDateTitle,
-                                subtitle = st.saverShowDateSubtitle,
-                                checked = playbackSettings.screensaverShowDate,
-                                onCheckedChange = {
-                                    onUpdatePlaybackSettings(playbackSettings.copy(screensaverShowDate = it))
-                                }
-                            )
+                        SettingsToggleRow(
+                            title = st.saverShowDateTitle,
+                            subtitle = st.saverShowDateSubtitle,
+                            checked = playbackSettings.screensaverShowDate,
+                            onCheckedChange = {
+                                onUpdatePlaybackSettings(playbackSettings.copy(screensaverShowDate = it))
+                            }
+                        )
 
-                            SettingsToggleRow(
-                                title = st.saverShowWeatherTitle,
-                                subtitle = st.saverShowWeatherSubtitle,
-                                checked = playbackSettings.screensaverShowWeather,
-                                onCheckedChange = {
-                                    onUpdatePlaybackSettings(playbackSettings.copy(screensaverShowWeather = it))
-                                }
-                            )
+                        SettingsToggleRow(
+                            title = st.saverShowWeatherTitle,
+                            subtitle = st.saverShowWeatherSubtitle,
+                            checked = playbackSettings.screensaverShowWeather,
+                            onCheckedChange = {
+                                onUpdatePlaybackSettings(playbackSettings.copy(screensaverShowWeather = it))
+                            }
+                        )
 
+                        if (playbackSettings.screensaverShowClock || playbackSettings.screensaverShowDate || playbackSettings.screensaverShowWeather) {
                             Text(
                                 text = st.saverClockSizeLabel,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -2122,9 +2122,9 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -2139,14 +2139,16 @@ fun SettingsScreen(
                                 color = EstuaryColors.TextSecondary
                             )
                         }
-                        if (clockText.isNotBlank()) {
-                            Text(
-                                text = clockText,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Light,
-                                color = EstuaryColors.TextSecondary
-                            )
-                        }
+                        KodiClockText(
+                            clockText = clockText,
+                            dateText = dateText,
+                            weather = weatherData,
+                            useFahrenheit = playbackSettings.weatherUseFahrenheit,
+                            showClock = playbackSettings.topBarShowClock,
+                            showDate = playbackSettings.topBarShowDate,
+                            showWeather = playbackSettings.topBarShowWeather,
+                            onWeatherClick = onOpenWeather
+                        )
                     }
                     HorizontalDivider(color = EstuaryColors.BorderSubtle)
                     Column(
@@ -2186,13 +2188,17 @@ fun SettingsScreen(
                         color = EstuaryColors.TextPrimary,
                         modifier = Modifier.weight(1f)
                     )
-                    if (clockText.isNotBlank()) {
-                        Text(
-                            text = clockText,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = EstuaryColors.TextSecondary
-                        )
-                    }
+                    KodiClockText(
+                        clockText = clockText,
+                        compact = true,
+                        dateText = dateText,
+                        weather = weatherData,
+                        useFahrenheit = playbackSettings.weatherUseFahrenheit,
+                        showClock = playbackSettings.topBarShowClock,
+                        showDate = playbackSettings.topBarShowDate,
+                        showWeather = playbackSettings.topBarShowWeather,
+                        onWeatherClick = onOpenWeather
+                    )
                 }
 
                 val compactTabScrollState = rememberScrollState()
