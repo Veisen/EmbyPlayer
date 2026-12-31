@@ -734,29 +734,24 @@ fun KodiMediaListScreen(
             val curStart = curInfo.viewportStartOffset + curInfo.beforeContentPadding
             val curEnd = curInfo.viewportEndOffset - curInfo.afterContentPadding
             val curItem = curInfo.visibleItemsInfo.firstOrNull { it.index == lazyIdx }
+            val rowPx = (curInfo.visibleItemsInfo.firstOrNull()?.size ?: 88).coerceAtLeast(1)
+            val viewportHeight = (curEnd - curStart).coerceAtLeast(rowPx)
+            val rowsPerScreen = (viewportHeight / rowPx).coerceAtLeast(1)
 
             if (curItem != null) {
                 if (curItem.offset < curStart) {
-                    listState.scrollBy((curItem.offset - curStart).toFloat())
+                    listState.scrollToItem(lazyIdx, 0)
                 } else if (curItem.offset + curItem.size > curEnd) {
-                    listState.scrollBy((curItem.offset + curItem.size - curEnd).toFloat())
+                    val targetFirst = (lazyIdx - rowsPerScreen + 1).coerceAtLeast(0)
+                    listState.scrollToItem(targetFirst, 0)
                 }
             } else {
                 val firstVis = curInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
                 if (lazyIdx <= firstVis) {
                     listState.scrollToItem(lazyIdx, 0)
                 } else {
-                    val rowPx = (curInfo.visibleItemsInfo.firstOrNull()?.size ?: 88).coerceAtLeast(1)
-                    val viewportHeight = (curEnd - curStart).coerceAtLeast(rowPx)
-                    val rowsPerScreen = (viewportHeight / rowPx).coerceAtLeast(1)
                     val targetFirst = (lazyIdx - rowsPerScreen + 1).coerceAtLeast(0)
                     listState.scrollToItem(targetFirst, 0)
-                    val afterInfo = listState.layoutInfo
-                    val afterEnd = afterInfo.viewportEndOffset - afterInfo.afterContentPadding
-                    val afterItem = afterInfo.visibleItemsInfo.firstOrNull { it.index == lazyIdx }
-                    if (afterItem != null && afterItem.offset + afterItem.size > afterEnd) {
-                        listState.scrollBy((afterItem.offset + afterItem.size - afterEnd).toFloat())
-                    }
                 }
             }
 
@@ -1522,7 +1517,7 @@ fun KodiMediaListScreen(
                             horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 14.dp else 20.dp)
                         ) {
                             // Translucent Kodi List Panel
-                            Box(
+                            BoxWithConstraints(
                                 modifier = Modifier
                                     .weight(if (isEpisodeMode) 1f else 0.56f)
                                     .fillMaxHeight()
@@ -1530,12 +1525,23 @@ fun KodiMediaListScreen(
                                     .background(EstuaryColors.SurfaceGlass, EstuaryShapes.Panel)
                                     .border(1.dp, EstuaryColors.BorderSubtle, EstuaryShapes.Panel)
                             ) {
+                                val density = LocalDensity.current
+                                val rowHeightPx = with(density) { KODI_ROW_HEIGHT.roundToPx() + 1.dp.roundToPx() * 2 }.coerceAtLeast(1)
+                                val verticalMarginPx = with(density) { 8.dp.roundToPx() }
+                                val availableHeightPx = (with(density) { maxHeight.roundToPx() } - verticalMarginPx * 2).coerceAtLeast(0)
+                                val exactViewportHeight = if (availableHeightPx >= rowHeightPx) {
+                                    val rowsPerScreen = availableHeightPx / rowHeightPx
+                                    with(density) { (rowsPerScreen * rowHeightPx).toDp() }
+                                } else {
+                                    with(density) { availableHeightPx.toDp() }
+                                }
                                 CompositionLocalProvider(LocalBringIntoViewSpec provides LibraryNoOpBringIntoViewSpec) {
                                 LazyColumn(
                                     state = listState,
-                                    contentPadding = PaddingValues(vertical = 8.dp),
                                     modifier = Modifier
-                                        .fillMaxSize()
+                                        .align(Alignment.Center)
+                                        .fillMaxWidth()
+                                        .height(exactViewportHeight)
                                         .mouseVerticalScroll(listState)
                                         .padding(end = 16.dp)
                                         .onPreviewKeyEvent { ev ->
