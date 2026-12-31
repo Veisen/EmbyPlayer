@@ -3163,7 +3163,7 @@ fun ServerMessageDialog(
     val okFocus = remember { FocusRequester() }
     val p = LocalAppStrings.current.player
     val common = LocalAppStrings.current.common
-    val effectiveHeader = header.ifBlank { p.serverMessageTitle }
+    val effectiveHeader = localizeEmbyMessageHeader(header, p.serverMessageTitle)
     val messageScrollState = rememberScrollState()
 
     LaunchedEffect(effectiveHeader, text) {
@@ -3262,5 +3262,37 @@ fun ServerMessageDialog(
         }
     }
 }
+
+private fun localizeEmbyMessageHeader(rawHeader: String, fallbackTitle: String): String {
+    val trimmed = rawHeader.trim()
+    if (trimmed.isEmpty()) return fallbackTitle
+    val lower = trimmed.lowercase()
+    if (lower in DEFAULT_EMBY_MESSAGE_HEADERS) return fallbackTitle
+    if (lower.startsWith("message from ")) {
+        val sender = trimmed.substring("message from ".length).trim()
+        return if (sender.isEmpty() || sender.lowercase() in DEFAULT_EMBY_MESSAGE_SENDERS) {
+            fallbackTitle
+        } else {
+            "$fallbackTitle ($sender)"
+        }
+    }
+    return trimmed
+}
+
+private val DEFAULT_EMBY_MESSAGE_HEADERS = setOf(
+    "message from server",
+    "message from emby",
+    "message from emby server",
+    "server message",
+    "display message",
+    "message"
+)
+
+private val DEFAULT_EMBY_MESSAGE_SENDERS = setOf(
+    "server",
+    "emby",
+    "emby server"
+)
+
 
 
