@@ -348,6 +348,8 @@ fun Modifier.kodiItemInteraction(
             }
         }
         .combinedClickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
             onClick = {
                 if (longPressConsumed) {
                     longPressConsumed = false

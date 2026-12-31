@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1105,6 +1106,7 @@ fun KodiMediaListScreen(
                                 }
                                 KodiParentBackRow(
                                     isSelected = isCursorInList && pendingRowIdx == minRowIdx,
+                                    isCursorInList = isCursorInList,
                                     modifier = Modifier.focusRequester(rowReq),
                                     onFocus = {
                                         isCursorInList = true
@@ -1124,6 +1126,7 @@ fun KodiMediaListScreen(
                                     KodiFilterMenuRow(
                                         entry = entry,
                                         isSelected = isCursorInList && pendingRowIdx == idx,
+                                        isCursorInList = isCursorInList,
                                         onFocus = {
                                             isCursorInList = true
                                             pendingRowIdx = idx
@@ -1149,6 +1152,7 @@ fun KodiMediaListScreen(
                                                 onClick = { filterTreeView = FilterTreeView.ROOT }
                                             ),
                                             isSelected = isCursorInList && pendingRowIdx == -1,
+                                            isCursorInList = isCursorInList,
                                             onFocus = {
                                                 isCursorInList = true
                                                 pendingRowIdx = -1
@@ -1170,6 +1174,7 @@ fun KodiMediaListScreen(
                                         item = item,
                                         isEpisodeMode = isEpisodeMode,
                                         isSelected = isCursorInList && pendingRowIdx == idx,
+                                        isCursorInList = isCursorInList,
                                         onClick = {
                                             onSelectedItemChanged(item.id)
                                             onItemClick(item)
@@ -1569,6 +1574,7 @@ fun KodiMediaListScreen(
                                         }
                                         KodiParentBackRow(
                                             isSelected = isCursorInList && pendingRowIdx == minRowIdx,
+                                            isCursorInList = isCursorInList,
                                             modifier = Modifier.focusRequester(rowReq),
                                             onFocus = {
                                                 isCursorInList = true
@@ -1588,6 +1594,7 @@ fun KodiMediaListScreen(
                                             KodiFilterMenuRow(
                                                 entry = entry,
                                                 isSelected = isCursorInList && pendingRowIdx == idx,
+                                                isCursorInList = isCursorInList,
                                                 onFocus = {
                                                     isCursorInList = true
                                                     pendingRowIdx = idx
@@ -1613,6 +1620,7 @@ fun KodiMediaListScreen(
                                                         onClick = { filterTreeView = FilterTreeView.ROOT }
                                                     ),
                                                     isSelected = isCursorInList && pendingRowIdx == -1,
+                                                    isCursorInList = isCursorInList,
                                                     onFocus = {
                                                         isCursorInList = true
                                                         pendingRowIdx = -1
@@ -1634,6 +1642,7 @@ fun KodiMediaListScreen(
                                                 item = item,
                                                 isEpisodeMode = isEpisodeMode,
                                                 isSelected = isCursorInList && pendingRowIdx == idx,
+                                                isCursorInList = isCursorInList,
                                                 onClick = {
                                                     onSelectedItemChanged(item.id)
                                                     onItemClick(item)
@@ -2027,11 +2036,12 @@ private fun KodiListScrollbar(
 private fun KodiParentBackRow(
     modifier: Modifier = Modifier,
     isSelected: Boolean = false,
+    isCursorInList: Boolean = false,
     onFocus: () -> Unit = {},
     onClick: () -> Unit
 ) {
     var hasFocus by remember { mutableStateOf(false) }
-    val highlighted = hasFocus || isSelected
+    val highlighted = if (isCursorInList) isSelected else hasFocus
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -2055,7 +2065,11 @@ private fun KodiParentBackRow(
                 },
                 EstuaryShapes.RowItem
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -2081,11 +2095,12 @@ private fun KodiParentBackRow(
 private fun KodiFilterMenuRow(
     entry: FilterTreeEntry,
     isSelected: Boolean = false,
+    isCursorInList: Boolean = false,
     onFocus: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var hasFocus by remember { mutableStateOf(false) }
-    val highlighted = hasFocus || isSelected
+    val highlighted = if (isCursorInList) isSelected else hasFocus
     val iconTint = when {
         highlighted -> Color.White
         entry.isResetAction -> EstuaryColors.Error
@@ -2117,7 +2132,11 @@ private fun KodiFilterMenuRow(
                 },
                 EstuaryShapes.RowItem
             )
-            .clickable(onClick = entry.onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = entry.onClick
+            )
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -2166,13 +2185,14 @@ private fun KodiListRow(
     item: EmbyItem,
     isEpisodeMode: Boolean,
     isSelected: Boolean = false,
+    isCursorInList: Boolean = false,
     onClick: () -> Unit,
     onContextMenu: () -> Unit,
     onFocus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var hasFocus by remember { mutableStateOf(false) }
-    val highlighted = hasFocus || isSelected
+    val highlighted = if (isCursorInList) isSelected else hasFocus
 
     val rowTitle = remember(item.id, isEpisodeMode, item.parentIndexNumber, item.indexNumber, item.name) {
         if (isEpisodeMode) {
