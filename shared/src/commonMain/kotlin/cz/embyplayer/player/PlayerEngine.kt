@@ -68,4 +68,7 @@ interface PlayerController {
 
     fun applyAudioSettings(settings: AudioPassthroughSettings)
     fun refreshAudioCapabilities()
+
+    fun canHardwareDecode(videoStream: EmbyMediaStream): Boolean = true
+    fun recommendedTranscodeMaxHeight(videoStream: EmbyMediaStream): Int = 0
 }

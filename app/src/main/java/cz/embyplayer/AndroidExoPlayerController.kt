@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaCodecInfo
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -814,9 +815,17 @@ class AndroidExoPlayerController(
             MediaCodecUtil.getDecoderInfos(mimeType, /* secure = */ false, /* tunneling = */ false)
         }.getOrDefault(emptyList()).filter { it.hardwareAccelerated }
         if (hwDecoders.isEmpty()) return false
-        val profileAndLevel = CodecSpecificDataUtil.getCodecProfileAndLevel(format) ?: return true
-        val requiredProfile = profileAndLevel.first
+        val profileAndLevel = CodecSpecificDataUtil.getCodecProfileAndLevel(format)
+        val requiredProfile = profileAndLevel?.first
         return hwDecoders.any { info ->
+            val caps = info.capabilities ?: return@any (requiredProfile == null)
+            val sizeSupported = if (format.width > 0 && format.height > 0) {
+                caps.videoCapabilities?.isSizeSupported(format.width, format.height) != false
+            } else {
+                true
+            }
+            if (!sizeSupported) return@any false
+            if (requiredProfile == null) return@any true
             info.profileLevels.any { it.profile == requiredProfile }
         }
     }
@@ -839,5 +848,68 @@ class AndroidExoPlayerController(
             existing.isBlank() || existing == "HDR" -> detected
             else -> existing
         }
+    }
+
+    override fun canHardwareDecode(videoStream: EmbyMediaStream): Boolean {
+        val mime = embyVideoCodecToMime(videoStream.codec) ?: return true
+        val hwDecoders = runCatching {
+            MediaCodecUtil.getDecoderInfos(mime, /* secure = */ false, /* tunneling = */ false)
+        }.getOrDefault(emptyList()).filter { it.hardwareAccelerated }
+        if (hwDecoders.isEmpty()) {
+            Log.i("EmbyPlayer", "No HW decoder for $mime (${videoStream.width}x${videoStream.height})")
+            return false
+        }
+        val w = videoStream.width ?: 0
+        val h = videoStream.height ?: 0
+        val requiresHevc10Bit = mime == MimeTypes.VIDEO_H265 && (
+            (videoStream.bitDepth ?: 8) >= 10 || formatHdrLabel(videoStream) != null
+            )
+        val supported = hwDecoders.any { info ->
+            val caps = info.capabilities ?: return@any !requiresHevc10Bit
+            val sizeOk = if (w > 0 && h > 0) {
+                caps.videoCapabilities?.isSizeSupported(w, h) != false
+            } else {
+                true
+            }
+            if (!sizeOk) return@any false
+            if (!requiresHevc10Bit) return@any true
+            info.profileLevels.any { pl ->
+                pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
+                    pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 ||
+                    pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus
+            }
+        }
+        if (!supported) {
+            Log.i(
+                "EmbyPlayer",
+                "HW limit reached for $mime ${w}x${h} bitDepth=${videoStream.bitDepth} hdr=${formatHdrLabel(videoStream)}"
+            )
+        }
+        return supported
+    }
+
+    override fun recommendedTranscodeMaxHeight(videoStream: EmbyMediaStream): Int {
+        val avcHwDecoders = runCatching {
+            MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_H264, /* secure = */ false, /* tunneling = */ false)
+        }.getOrDefault(emptyList()).filter { it.hardwareAccelerated }
+        val maxSupportedHeight = avcHwDecoders
+            .mapNotNull { it.capabilities?.videoCapabilities?.supportedHeights?.upper }
+            .maxOrNull() ?: 1080
+        val tierHeight = when {
+            maxSupportedHeight >= 2160 -> 2160
+            maxSupportedHeight >= 1080 -> 1080
+            maxSupportedHeight >= 720 -> 720
+            else -> 480
+        }
+        val streamHeight = videoStream.height?.takeIf { it > 0 } ?: return tierHeight
+        return minOf(tierHeight, streamHeight)
+    }
+
+    private fun embyVideoCodecToMime(codec: String?): String? = when (codec?.trim()?.lowercase()) {
+        "hevc", "h265" -> MimeTypes.VIDEO_H265
+        "h264", "avc" -> MimeTypes.VIDEO_H264
+        "vp9" -> MimeTypes.VIDEO_VP9
+        "av1" -> MimeTypes.VIDEO_AV1
+        else -> null
     }
 }

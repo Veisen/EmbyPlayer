@@ -138,6 +138,11 @@ fun EstuaryPlayerScreen(
     onAdjustAudioDelay: (Long) -> Unit,
     onAdjustSubtitleDelay: (Long) -> Unit,
     onSetPlaybackSpeed: (Float) -> Unit = {},
+    selectedQualityHeight: Int = 0,
+    onSelectQualityHeight: (Int) -> Unit = {},
+    transcodingAvailable: Boolean = true,
+    playbackNotice: String? = null,
+    playbackNoticeTick: Int = 0,
     onPlayNext: () -> Unit,
     onPlayNextAutomatic: () -> Unit = onPlayNext,
     onVoiceSearch: () -> Unit = {},
@@ -264,6 +269,17 @@ fun EstuaryPlayerScreen(
             onSeekTo(chapters[currentChapterIdx + 1].startPositionMs)
         } else if (nextQueueItem != null) {
             onPlayNext()
+        }
+    }
+
+    var playbackNoticeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(playbackNotice, playbackNoticeTick) {
+        if (!playbackNotice.isNullOrBlank()) {
+            playbackNoticeVisible = true
+            delay(6_000L)
+            playbackNoticeVisible = false
+        } else {
+            playbackNoticeVisible = false
         }
     }
 
@@ -1562,6 +1578,49 @@ fun EstuaryPlayerScreen(
             }
         }
 
+        AnimatedVisibility(
+            visible = playbackNoticeVisible && !playbackNotice.isNullOrBlank() && !anySubDialogOpen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .systemBarsPadding()
+                .displayCutoutPadding()
+                .padding(
+                    top = if (controlsVisible) 88.dp else 24.dp,
+                    start = 20.dp,
+                    end = 20.dp
+                )
+        ) {
+            Surface(
+                color = Color(0xF50B1628),
+                shape = RoundedCornerShape(10.dp),
+                shadowElevation = 16.dp,
+                border = BorderStroke(1.5.dp, EstuaryColors.Gold)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = null,
+                        tint = EstuaryColors.Gold,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = playbackNotice.orEmpty(),
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
         if (showChaptersDialog) {
             ChaptersOverlay(
                 itemId = item?.id.orEmpty(),
@@ -1639,6 +1698,14 @@ fun EstuaryPlayerScreen(
                     showSyncDialog = true
                 },
                 onSetPlaybackSpeed = onSetPlaybackSpeed,
+                selectedQualityHeight = selectedQualityHeight,
+                onSelectQualityHeight = { height ->
+                    showToolsDialog = false
+                    returnToToolsOnDismiss = false
+                    onSelectQualityHeight(height)
+                },
+                transcodingAvailable = transcodingAvailable,
+                playbackNotice = playbackNotice,
                 sleepTimerRemainingSec = sleepTimerRemainingSec,
                 onSetSleepTimerSec = { sleepTimerRemainingSec = it },
                 onPlayNext = {
@@ -1966,6 +2033,10 @@ private fun PlayerToolsOverlay(
     onOpenSubtitles: () -> Unit,
     onOpenSync: () -> Unit,
     onSetPlaybackSpeed: (Float) -> Unit,
+    selectedQualityHeight: Int,
+    onSelectQualityHeight: (Int) -> Unit,
+    transcodingAvailable: Boolean,
+    playbackNotice: String?,
     sleepTimerRemainingSec: Int,
     onSetSleepTimerSec: (Int) -> Unit,
     onPlayNext: () -> Unit,
@@ -2067,6 +2138,14 @@ private fun PlayerToolsOverlay(
                         fontSize = 12.sp
                     )
                 }
+                if (!playbackNotice.isNullOrBlank()) {
+                    Text(
+                        text = playbackNotice,
+                        color = EstuaryColors.Gold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
 
                 HorizontalDivider(color = EstuaryColors.BorderSubtle)
 
@@ -2099,6 +2178,45 @@ private fun PlayerToolsOverlay(
                                         false
                                     }
                                 }
+                        )
+                    }
+                }
+
+                if (playerState.currentItem?.id?.startsWith("yt:") != true) {
+                    Text(
+                        text = p.qualityLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EstuaryColors.TextSecondary
+                    )
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val qualityOptions = if (transcodingAvailable) {
+                            listOf(
+                                0 to p.qualityOriginal,
+                                1080 to "1080p",
+                                720 to "720p",
+                                480 to "480p"
+                            )
+                        } else {
+                            listOf(0 to p.qualityOriginal)
+                        }
+                        qualityOptions.forEach { (height, label) ->
+                            EstuaryFilterChip(
+                                selected = if (transcodingAvailable) selectedQualityHeight == height else height == 0,
+                                onClick = { if (transcodingAvailable) onSelectQualityHeight(height) },
+                                label = label
+                            )
+                        }
+                    }
+                    if (!transcodingAvailable) {
+                        Text(
+                            text = p.transcodeDisabledOnServer,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EstuaryColors.TextSecondary.copy(alpha = 0.75f)
                         )
                     }
                 }

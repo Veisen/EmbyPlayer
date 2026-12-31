@@ -20,6 +20,7 @@ import cz.embyplayer.model.PlaybackStartRequest
 import cz.embyplayer.model.PlaybackStopRequest
 import cz.embyplayer.model.PublicSystemInfo
 import cz.embyplayer.model.ServerSession
+import cz.embyplayer.system.AppUpdateChecker
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
@@ -112,7 +113,7 @@ class EmbyApiClient {
     }
 
     private fun authHeader(deviceId: String, token: String? = null): String {
-        val base = "MediaBrowser Client=\"EmbyPlayer\", Device=\"Multiplatform\", DeviceId=\"$deviceId\", Version=\"1.0.0\""
+        val base = "MediaBrowser Client=\"EmbyPlayer\", Device=\"Multiplatform\", DeviceId=\"$deviceId\", Version=\"${AppUpdateChecker.CURRENT_APP_VERSION}\""
         return if (token.isNullOrBlank()) base else "$base, Token=\"$token\""
     }
 
@@ -545,6 +546,14 @@ class EmbyApiClient {
             )
         val allowDirect = !playbackSettings.forceTranscoding && !exceedsMaxResolution
 
+        println(
+            "[EmbyPlayback] item=${item.name} maxH=$maxHeight forceT=${playbackSettings.forceTranscoding} " +
+                "exceedsRes=$exceedsMaxResolution video=${videoStreamEarly?.width}x${videoStreamEarly?.height} " +
+                "maxBps=${profile.maxStreamingBitrate} dp=${source.supportsDirectPlay} " +
+                "ds=${source.supportsDirectStream} hasTranscode=${!source.transcodingUrl.isNullOrBlank()} " +
+                "err=${response.errorCode}"
+        )
+
         val method: PlaybackMethod
         val streamUrl: String
 
@@ -560,7 +569,7 @@ class EmbyApiClient {
             !source.transcodingUrl.isNullOrBlank() -> {
                 method = PlaybackMethod.TRANSCODE
                 var tUrl = absolutizeUrl(session.serverUrl, source.transcodingUrl)
-                if (exceedsMaxResolution) {
+                if (maxHeight > 0) {
                     val sep = if (tUrl.contains('?')) '&' else '?'
                     if (!tUrl.contains("MaxHeight=", ignoreCase = true)) {
                         tUrl += "${sep}MaxHeight=$maxHeight"
@@ -834,6 +843,16 @@ class EmbyApiClient {
     ): String? {
         if (imageTag.isNullOrBlank()) return null
         return "${session.serverUrl}/Items/$itemId/Images/Chapter/$chapterIndex?maxWidth=$maxWidth&tag=$imageTag&quality=90&api_key=${session.accessToken}"
+    }
+
+    suspend fun reportSessionCapabilities(session: ServerSession) {
+        client.post("${session.serverUrl}/Sessions/Capabilities/Full") {
+            applySessionHeaders(session)
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"PlayableMediaTypes":["Audio","Video"],"SupportedCommands":["DisplayMessage"],"SupportsMediaControl":true,"SupportsPersistentIdentifier":true}"""
+            )
+        }
     }
 
     companion object {

@@ -3,10 +3,12 @@ package cz.embyplayer.state
 import androidx.compose.runtime.Immutable
 import cz.embyplayer.emby.DiscoveredEmbyServer
 import cz.embyplayer.emby.EmbyApiClient
+import cz.embyplayer.emby.EmbyWebSocketClient
 import cz.embyplayer.emby.RemoteAuthHeaderStore
 import cz.embyplayer.emby.RemoteSubtitleInfo
 import cz.embyplayer.emby.discoverLocalEmbyServers
 import cz.embyplayer.emby.getUserById
+import cz.embyplayer.i18n.AppStringsRegistry
 import cz.embyplayer.i18n.VoiceAiRuntimeText
 import cz.embyplayer.model.AiAssistantSettings
 import cz.embyplayer.model.AiProviderPreset
@@ -18,6 +20,7 @@ import cz.embyplayer.model.EmbyMediaStream
 import cz.embyplayer.model.EmbyUser
 import cz.embyplayer.model.EmbyUserData
 import cz.embyplayer.model.PlatformKind
+import cz.embyplayer.model.PlaybackMethod
 import cz.embyplayer.model.PlaybackProgressRequest
 import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.PlaybackStartRequest
@@ -215,6 +218,9 @@ data class EmbyAppUiState(
     val cacheStats: CacheStats = CacheStats(),
     val audioSettings: AudioPassthroughSettings = AudioPassthroughSettings(),
     val playbackSettings: PlaybackSettings = PlaybackSettings(),
+    val playbackQualityOverride: Int? = null,
+    val playbackNotice: String? = null,
+    val playbackNoticeTick: Int = 0,
     val aiSettings: AiAssistantSettings = AiAssistantSettings(),
     val aiTestStatus: String? = null,
     val isTestingAi: Boolean = false,
@@ -230,7 +236,17 @@ data class EmbyAppUiState(
     val infoModalTracks: List<EmbyItem> = emptyList(),
     val isInfoModalLoading: Boolean = false,
     val isServerAdmin: Boolean = false,
+    val serverVideoTranscodingAllowed: Boolean = true,
+    val activeServerMessage: ServerMessageItem? = null,
     val errorBanner: String? = null
+)
+
+@Immutable
+data class ServerMessageItem(
+    val id: Long,
+    val header: String,
+    val text: String,
+    val timeoutMs: Long? = null
 )
 
 data class AiChatMessage(
@@ -288,6 +304,11 @@ class EmbyAppViewModel(
     val systemControls: SystemControls = UnsupportedSystemControls
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val webSocketClient = EmbyWebSocketClient()
+    private var webSocketJob: Job? = null
+    private var lastWebSocketSessionKey: String? = null
+    private val serverMessageQueue = ArrayDeque<ServerMessageItem>()
+    private var serverMessageSeq = 0L
 
     private val _uiState = MutableStateFlow(
         EmbyAppUiState(voiceSearchSupported = voiceSearchController.isSupported)
@@ -461,6 +482,56 @@ class EmbyAppViewModel(
             }
         }
         observePlayerForEmbyReporting()
+        observeSessionForWebSocket()
+    }
+
+    private fun observeSessionForWebSocket() {
+        scope.launch {
+            _uiState.collect { st ->
+                val sess = st.session
+                val key = if (sess != null && sess.serverUrl.isNotBlank() && sess.accessToken.isNotBlank()) {
+                    "${sess.serverUrl}|${sess.accessToken}|${sess.deviceId}"
+                } else {
+                    null
+                }
+                if (key == lastWebSocketSessionKey) return@collect
+                lastWebSocketSessionKey = key
+                webSocketJob?.cancel()
+                webSocketJob = null
+                if (sess != null && key != null) {
+                    webSocketJob = scope.launch {
+                        webSocketClient.listen(
+                            session = sess,
+                            onConnected = {
+                                runCatching { apiClient.reportSessionCapabilities(sess) }
+                            },
+                            onMessage = { msg ->
+                                enqueueServerMessage(msg.header, msg.text, msg.timeoutMs)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun enqueueServerMessage(header: String, text: String, timeoutMs: Long?) {
+        val item = ServerMessageItem(
+            id = ++serverMessageSeq,
+            header = header,
+            text = text,
+            timeoutMs = timeoutMs
+        )
+        if (_uiState.value.activeServerMessage == null) {
+            _uiState.update { it.copy(activeServerMessage = item) }
+        } else {
+            serverMessageQueue.addLast(item)
+        }
+    }
+
+    fun dismissServerMessage() {
+        val next = serverMessageQueue.removeFirstOrNull()
+        _uiState.update { it.copy(activeServerMessage = next) }
     }
 
     private fun observePlayerForEmbyReporting() {
@@ -1183,11 +1254,16 @@ class EmbyAppViewModel(
 
     private fun refreshAdminStatus(session: ServerSession) {
         scope.launch {
-            val isAdmin = runCatching {
-                apiClient.getUserById(session, session.userId).policy?.isAdministrator == true
-            }.getOrDefault(false)
-            if (_uiState.value.session?.profileKey() == session.profileKey()) {
-                _uiState.update { it.copy(isServerAdmin = isAdmin) }
+            val policy = runCatching {
+                apiClient.getUserById(session, session.userId).policy
+            }.getOrNull()
+            if (_uiState.value.session?.profileKey() == session.profileKey() && policy != null) {
+                _uiState.update {
+                    it.copy(
+                        isServerAdmin = policy.isAdministrator,
+                        serverVideoTranscodingAllowed = policy.enableVideoPlaybackTranscoding
+                    )
+                }
             }
         }
     }
@@ -1203,6 +1279,10 @@ class EmbyAppViewModel(
         requestParentalPin("Zadej rodičovský PIN pro odhlášení") {
             scope.launch {
                 playerController.stop()
+                webSocketJob?.cancel()
+                webSocketJob = null
+                lastWebSocketSessionKey = null
+                serverMessageQueue.clear()
                 RemoteAuthHeaderStore.clear()
                 storage.saveSession(null)
                 pendingDeepLink = null
@@ -3457,7 +3537,13 @@ class EmbyAppViewModel(
         autoPlayStreakCount = 0
         clearStillWatchingPrompt()
         playbackQueue = emptyList()
-        _uiState.update { it.copy(nextQueueItem = null) }
+        _uiState.update {
+            it.copy(
+                nextQueueItem = null,
+                playbackQualityOverride = null,
+                playbackNotice = null
+            )
+        }
         playerController.stop()
         if (!wasActive && _uiState.value.session != null) {
             previewLoadedAtMs.clear()
@@ -4515,6 +4601,195 @@ class EmbyAppViewModel(
         }
     }
 
+    fun switchPlaybackQuality(maxHeight: Int) {
+        val current = playerState.value.resolvedPlayback ?: return
+        if (current.item.id.startsWith("yt:")) return
+        val session = _uiState.value.session ?: return
+        val posMs = playerState.value.positionMs.coerceAtLeast(0L)
+        val state = _uiState.value
+        val videoStream = current.mediaSource.mediaStreams.firstOrNull { it.type == "Video" }
+        val maxWidth = when (maxHeight) {
+            1080 -> 1920
+            720 -> 1280
+            480 -> 854
+            else -> 0
+        }
+        val needsTranscode = maxHeight > 0 && videoStream != null && (
+            (videoStream.height ?: 0) > maxHeight ||
+                (maxWidth > 0 && (videoStream.width ?: 0) > maxWidth)
+            )
+        if (needsTranscode && !state.serverVideoTranscodingAllowed) {
+            emitPlaybackNotice(AppStringsRegistry.current.player.transcodeUnavailableNotice)
+            return
+        }
+        val effectiveSettings = qualityOverrideSettings(
+            base = state.playbackSettings,
+            maxHeight = maxHeight,
+            needsTranscode = needsTranscode
+        )
+        _uiState.update { it.copy(playbackQualityOverride = maxHeight) }
+        scope.launch {
+            runCatching {
+                apiClient.resolvePlayback(
+                    session = session,
+                    item = current.item,
+                    audioSettings = state.audioSettings,
+                    playbackSettings = effectiveSettings,
+                    capabilities = detectedAudioCapabilities.value,
+                    platformKind = platformKind,
+                    mediaSourceId = current.mediaSource.id,
+                    audioStreamIndex = current.selectedAudioStreamIndex,
+                    subtitleStreamIndex = current.selectedSubtitleStreamIndex,
+                    explicitSubtitleSelection = true,
+                    startPositionTicks = posMs * 10_000L
+                )
+            }.onSuccess { resolved ->
+                when {
+                    maxHeight == 0 -> emitPlaybackNotice(null)
+                    needsTranscode && resolved.playbackMethod != PlaybackMethod.TRANSCODE -> {
+                        _uiState.update { it.copy(playbackQualityOverride = null) }
+                        emitPlaybackNotice(AppStringsRegistry.current.player.transcodeUnavailableNotice)
+                    }
+                    else -> emitPlaybackNotice(null)
+                }
+                playerController.play(
+                    resolved = resolved,
+                    session = session,
+                    audioSettings = state.audioSettings,
+                    playbackSettings = effectiveSettings
+                )
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(errorBanner = "Změna kvality selhala: ${err.message ?: err}")
+                }
+            }
+        }
+    }
+
+    private fun tierBitrateMbps(maxHeight: Int): Int = when (maxHeight) {
+        2160 -> 35
+        1080 -> 15
+        720 -> 8
+        480 -> 3
+        else -> 0
+    }
+
+    private fun qualityOverrideSettings(
+        base: PlaybackSettings,
+        maxHeight: Int,
+        needsTranscode: Boolean
+    ): PlaybackSettings {
+        val tierBps = tierBitrateMbps(maxHeight)
+        return base.copy(
+            forceTranscoding = needsTranscode,
+            maxDirectPlayHeight = maxHeight,
+            maxBitrateMbps = when {
+                maxHeight == 0 -> 0
+                needsTranscode -> if (base.maxBitrateMbps > 0) {
+                    minOf(base.maxBitrateMbps, tierBps)
+                } else {
+                    tierBps
+                }
+                else -> base.maxBitrateMbps
+            }
+        )
+    }
+
+    private fun emitPlaybackNotice(message: String?) {
+        _uiState.update {
+            if (message.isNullOrBlank()) {
+                it.copy(playbackNotice = null)
+            } else {
+                it.copy(
+                    playbackNotice = message,
+                    playbackNoticeTick = it.playbackNoticeTick + 1
+                )
+            }
+        }
+    }
+
+    private suspend fun resolveWithHwFallback(
+        session: ServerSession,
+        item: EmbyItem,
+        state: EmbyAppUiState,
+        mediaSourceId: String? = null,
+        audioStreamIndex: Int? = null,
+        subtitleStreamIndex: Int? = null,
+        explicitSubtitleSelection: Boolean = false,
+        startPositionTicks: Long = 0L
+    ): Triple<cz.embyplayer.emby.ResolvedPlayback, PlaybackSettings, String?> {
+        val initialResolved = apiClient.resolvePlayback(
+            session = session,
+            item = item,
+            audioSettings = state.audioSettings,
+            playbackSettings = state.playbackSettings,
+            capabilities = detectedAudioCapabilities.value,
+            platformKind = platformKind,
+            mediaSourceId = mediaSourceId,
+            audioStreamIndex = audioStreamIndex,
+            subtitleStreamIndex = subtitleStreamIndex,
+            explicitSubtitleSelection = explicitSubtitleSelection,
+            startPositionTicks = startPositionTicks
+        )
+        val allowAutoFallback =
+            state.playbackSettings.maxDirectPlayHeight == 0 &&
+            !state.playbackSettings.forceTranscoding
+        val videoStream = initialResolved.mediaSource.mediaStreams.firstOrNull { it.type == "Video" }
+        if (
+            allowAutoFallback &&
+            videoStream != null &&
+            initialResolved.playbackMethod != PlaybackMethod.TRANSCODE &&
+            !playerController.canHardwareDecode(videoStream)
+        ) {
+            if (!state.serverVideoTranscodingAllowed) {
+                _uiState.update { it.copy(playbackQualityOverride = null) }
+                return Triple(
+                    initialResolved,
+                    state.playbackSettings,
+                    AppStringsRegistry.current.player.hwTranscodeUnavailableNotice
+                )
+            }
+            val recommended = playerController.recommendedTranscodeMaxHeight(videoStream)
+            val targetHeight = if (recommended > 0) recommended else 1080
+            val fallbackSettings = qualityOverrideSettings(
+                base = state.playbackSettings,
+                maxHeight = targetHeight,
+                needsTranscode = true
+            )
+            val fallbackResolved = runCatching {
+                apiClient.resolvePlayback(
+                    session = session,
+                    item = item,
+                    audioSettings = state.audioSettings,
+                    playbackSettings = fallbackSettings,
+                    capabilities = detectedAudioCapabilities.value,
+                    platformKind = platformKind,
+                    mediaSourceId = initialResolved.mediaSource.id,
+                    audioStreamIndex = initialResolved.selectedAudioStreamIndex,
+                    subtitleStreamIndex = initialResolved.selectedSubtitleStreamIndex,
+                    explicitSubtitleSelection = true,
+                    startPositionTicks = startPositionTicks
+                )
+            }.getOrNull()
+            return if (fallbackResolved != null && fallbackResolved.playbackMethod == PlaybackMethod.TRANSCODE) {
+                _uiState.update { it.copy(playbackQualityOverride = targetHeight) }
+                Triple(
+                    fallbackResolved,
+                    fallbackSettings,
+                    AppStringsRegistry.current.player.hwAutoTranscodeNotice(targetHeight)
+                )
+            } else {
+                _uiState.update { it.copy(playbackQualityOverride = null) }
+                Triple(
+                    initialResolved,
+                    state.playbackSettings,
+                    AppStringsRegistry.current.player.hwTranscodeUnavailableNotice
+                )
+            }
+        }
+        return Triple(initialResolved, state.playbackSettings, null)
+    }
+
     private fun retryWithServerTranscode(
         failedResolved: cz.embyplayer.emby.ResolvedPlayback,
         positionMs: Long
@@ -4572,7 +4847,9 @@ class EmbyAppViewModel(
                     contextMenuItem = null,
                     pendingStreamSelectionItem = null,
                     pendingResumeSelection = null,
-                    infoModalItem = null
+                    infoModalItem = null,
+                    playbackQualityOverride = null,
+                    playbackNotice = null
                 )
             }
             runCatching {
@@ -4639,25 +4916,23 @@ class EmbyAppViewModel(
                 } else {
                     itemToPlay
                 }
-                apiClient.resolvePlayback(
+                resolveWithHwFallback(
                     session = session,
                     item = itemWithResume,
-                    audioSettings = state.audioSettings,
-                    playbackSettings = state.playbackSettings,
-                    capabilities = detectedAudioCapabilities.value,
-                    platformKind = platformKind,
+                    state = state,
                     mediaSourceId = explicitMediaSourceId ?: if (isSameAsDetail) state.selectedMediaSourceId else null,
                     audioStreamIndex = if (isSameAsDetail) state.selectedAudioStreamIndex else null,
                     subtitleStreamIndex = if (isSameAsDetail) state.selectedSubtitleStreamIndex else null,
                     explicitSubtitleSelection = isSameAsDetail,
                     startPositionTicks = startTicks
                 )
-            }.onSuccess { resolved ->
+            }.onSuccess { (resolved, effectiveSettings, notice) ->
+                emitPlaybackNotice(notice)
                 playerController.play(
                     resolved = resolved,
                     session = session,
                     audioSettings = state.audioSettings,
-                    playbackSettings = state.playbackSettings
+                    playbackSettings = effectiveSettings
                 )
             }.onFailure { err ->
                 val returnItem = returnToInfoModalItem
@@ -4752,22 +5027,26 @@ class EmbyAppViewModel(
         val idx = playbackQueue.indexOfFirst { it.id == next.id }
         val remaining = if (idx >= 0) playbackQueue.drop(idx + 1) else playbackQueue.drop(1)
         playbackQueue = remaining
-        _uiState.update { it.copy(nextQueueItem = remaining.firstOrNull()) }
+        _uiState.update {
+            it.copy(
+                nextQueueItem = remaining.firstOrNull(),
+                playbackQualityOverride = null,
+                playbackNotice = null
+            )
+        }
         val session = _uiState.value.session ?: return
         val state = _uiState.value
         scope.launch {
             runCatching {
-                apiClient.resolvePlayback(
+                resolveWithHwFallback(
                     session = session,
                     item = next,
-                    audioSettings = state.audioSettings,
-                    playbackSettings = state.playbackSettings,
-                    capabilities = detectedAudioCapabilities.value,
-                    platformKind = platformKind,
+                    state = state,
                     startPositionTicks = 0L
                 )
-            }.onSuccess { resolved ->
-                playerController.play(resolved, session, state.audioSettings, state.playbackSettings)
+            }.onSuccess { (resolved, effectiveSettings, notice) ->
+                emitPlaybackNotice(notice)
+                playerController.play(resolved, session, state.audioSettings, effectiveSettings)
             }
         }
     }
@@ -4776,15 +5055,25 @@ class EmbyAppViewModel(
         val session = _uiState.value.session ?: return
         val current = playerState.value.resolvedPlayback ?: return
         val posMs = playerState.value.positionMs
-        if (current.playbackMethod.name == "TRANSCODE") {
+        if (current.playbackMethod == PlaybackMethod.TRANSCODE) {
             scope.launch {
                 val state = _uiState.value
+                val overrideHeight = state.playbackQualityOverride
+                val effectiveSettings = if (overrideHeight != null && overrideHeight > 0) {
+                    qualityOverrideSettings(
+                        base = state.playbackSettings,
+                        maxHeight = overrideHeight,
+                        needsTranscode = true
+                    )
+                } else {
+                    state.playbackSettings
+                }
                 runCatching {
                     apiClient.resolvePlayback(
                         session = session,
                         item = current.item,
                         audioSettings = state.audioSettings,
-                        playbackSettings = state.playbackSettings,
+                        playbackSettings = effectiveSettings,
                         capabilities = detectedAudioCapabilities.value,
                         platformKind = platformKind,
                         mediaSourceId = current.mediaSource.id,
@@ -4794,7 +5083,7 @@ class EmbyAppViewModel(
                         startPositionTicks = posMs * 10_000L
                     )
                 }.onSuccess { resolved ->
-                    playerController.play(resolved, session, state.audioSettings, state.playbackSettings)
+                    playerController.play(resolved, session, state.audioSettings, effectiveSettings)
                 }
             }
         } else {

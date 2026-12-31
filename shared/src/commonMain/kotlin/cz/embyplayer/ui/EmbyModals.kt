@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -3152,4 +3153,114 @@ fun StillWatchingDialog(
         }
     }
 }
+
+@Composable
+fun ServerMessageDialog(
+    header: String,
+    text: String,
+    onAcknowledge: () -> Unit
+) {
+    val okFocus = remember { FocusRequester() }
+    val p = LocalAppStrings.current.player
+    val common = LocalAppStrings.current.common
+    val effectiveHeader = header.ifBlank { p.serverMessageTitle }
+    val messageScrollState = rememberScrollState()
+
+    LaunchedEffect(effectiveHeader, text) {
+        withFrameNanos { }
+        if (runCatching { okFocus.requestFocus() }.isFailure) {
+            delay(50.milliseconds)
+            runCatching { okFocus.requestFocus() }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xC8020912))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.Enter, Key.DirectionCenter, Key.NumPadEnter,
+                    Key.Escape, Key.Back, Key.Backspace -> {
+                        onAcknowledge()
+                        true
+                    }
+                    Key.DirectionLeft, Key.DirectionRight,
+                    Key.DirectionUp, Key.DirectionDown -> true
+                    else -> false
+                }
+            }
+            .pointerInput(Unit) { detectTapGestures { /* require explicit acknowledgment */ } },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = EstuaryColors.SidebarBackground,
+            shape = EstuaryShapes.Dialog,
+            shadowElevation = 24.dp,
+            border = BorderStroke(2.dp, EstuaryColors.Gold),
+            modifier = Modifier
+                .widthIn(min = 320.dp, max = 560.dp)
+                .fillMaxWidth(0.86f)
+                .heightIn(max = 520.dp)
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = EstuaryColors.Gold,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Text(
+                        text = effectiveHeader,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (text.isNotBlank()) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = EstuaryColors.TextPrimary,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(messageScrollState)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    EstuaryActionButton(
+                        text = common.ok,
+                        isPrimary = true,
+                        onClick = onAcknowledge,
+                        modifier = Modifier
+                            .widthIn(min = 140.dp)
+                            .focusRequester(okFocus)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                                up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                            }
+                    )
+                }
+            }
+        }
+    }
+}
+
 

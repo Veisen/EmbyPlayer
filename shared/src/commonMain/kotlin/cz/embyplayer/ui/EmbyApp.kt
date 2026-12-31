@@ -1980,6 +1980,11 @@ fun EmbyApp(
                     onAdjustAudioDelay = viewModel.playerController::adjustAudioDelay,
                     onAdjustSubtitleDelay = viewModel.playerController::adjustSubtitleDelay,
                     onSetPlaybackSpeed = viewModel.playerController::setPlaybackSpeed,
+                    selectedQualityHeight = uiState.playbackQualityOverride ?: uiState.playbackSettings.maxDirectPlayHeight,
+                    onSelectQualityHeight = viewModel::switchPlaybackQuality,
+                    transcodingAvailable = uiState.serverVideoTranscodingAllowed,
+                    playbackNotice = uiState.playbackNotice,
+                    playbackNoticeTick = uiState.playbackNoticeTick,
                     onPlayNext = { viewModel.playNextInQueue(isAutomatic = false) },
                     onPlayNextAutomatic = { viewModel.playNextInQueue(isAutomatic = true) },
                     onVoiceSearch = viewModel::startVoiceSearch,
@@ -2005,6 +2010,14 @@ fun EmbyApp(
                     remainingSeconds = prompt.remainingSeconds,
                     onContinue = viewModel::confirmStillWatching,
                     onStop = viewModel::stopPlayback
+                )
+            }
+
+            uiState.activeServerMessage?.let { msg ->
+                ServerMessageDialog(
+                    header = msg.header,
+                    text = msg.text,
+                    onAcknowledge = viewModel::dismissServerMessage
                 )
             }
 
