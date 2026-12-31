@@ -13,13 +13,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.LocationOn
@@ -108,18 +112,21 @@ fun WeatherScreen(
     }
 
     val paddingH = if (isCompactWidth) 14.dp else 24.dp
+    val listState = rememberLazyListState()
+    val hourlyListState = rememberLazyListState()
+
+    val exitLeftModifier = Modifier.onPreviewKeyEvent { ev ->
+        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && !cityDialogOpen) {
+            onExitLeftToSidebar()
+            true
+        } else {
+            false
+        }
+    }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && !cityDialogOpen) {
-                    onExitLeftToSidebar()
-                    false
-                } else {
-                    false
-                }
-            },
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = paddingH, vertical = if (isCompactWidth) 10.dp else 14.dp),
         verticalArrangement = Arrangement.spacedBy(if (isCompactWidth) 12.dp else 16.dp)
     ) {
@@ -177,7 +184,9 @@ fun WeatherScreen(
                         text = if (useFahrenheit) "°F" else "°C",
                         isPrimary = false,
                         onClick = { onToggleUnit(!useFahrenheit) },
-                        modifier = Modifier.focusRequester(firstFocusRequester)
+                        modifier = Modifier
+                            .focusRequester(firstFocusRequester)
+                            .then(exitLeftModifier)
                     )
                     EstuaryActionButton(
                         text = if (isCompactWidth) ws.searchCityTitle else ws.changeCity,
@@ -240,7 +249,8 @@ fun WeatherScreen(
                             EstuaryActionButton(
                                 text = strings.common.retry,
                                 isPrimary = true,
-                                onClick = onRefresh
+                                onClick = onRefresh,
+                                modifier = exitLeftModifier
                             )
                         }
                     }
@@ -267,13 +277,18 @@ fun WeatherScreen(
                             color = Color.White
                         )
                         LazyRow(
+                            state = hourlyListState,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(vertical = 2.dp)
+                            contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)
                         ) {
-                            items(weatherData.hourly, key = { it.timeHm + "_" + it.hour }) { hour ->
+                            itemsIndexed(
+                                weatherData.hourly,
+                                key = { _, it -> it.timeHm + "_" + it.hour }
+                            ) { index, hour ->
                                 HourlyForecastTile(
                                     hour = hour,
-                                    useFahrenheit = useFahrenheit
+                                    useFahrenheit = useFahrenheit,
+                                    modifier = if (index == 0) exitLeftModifier else Modifier
                                 )
                             }
                         }
@@ -316,7 +331,8 @@ fun WeatherScreen(
                                 globalMinC = globalMin,
                                 globalMaxC = globalMax,
                                 useFahrenheit = useFahrenheit,
-                                isCompactWidth = isCompactWidth
+                                isCompactWidth = isCompactWidth,
+                                modifier = exitLeftModifier
                             )
                             if (index < weatherData.daily.lastIndex) {
                                 HorizontalDivider(
@@ -512,16 +528,17 @@ private fun WeatherStatTile(
 @Composable
 private fun HourlyForecastTile(
     hour: HourlyForecast,
-    useFahrenheit: Boolean
+    useFahrenheit: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(12.dp)
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(82.dp)
             .clip(shape)
             .background(EstuaryColors.SurfaceGlass, shape)
             .border(1.dp, EstuaryColors.BorderSubtle, shape)
-            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.05f)
+            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.05f, addFocusable = true)
             .padding(vertical = 12.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -560,7 +577,8 @@ private fun DailyForecastRow(
     globalMinC: Double,
     globalMaxC: Double,
     useFahrenheit: Boolean,
-    isCompactWidth: Boolean
+    isCompactWidth: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val ws = LocalAppStrings.current.weather
     val condition = WeatherClient.conditionLabel(day.weatherCode, ws)
@@ -570,11 +588,11 @@ private fun DailyForecastRow(
     val shape = RoundedCornerShape(10.dp)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .clip(shape)
-            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.01f)
+            .estuaryFocusBorder(shape = shape, scaleOnFocus = 1.01f, addFocusable = true)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 8.dp else 14.dp)
@@ -772,7 +790,13 @@ fun WeatherCityPickerDialog(
                         CircularProgressIndicator(color = EstuaryColors.AccentBright, modifier = Modifier.size(24.dp))
                     }
                 } else if (results.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         results.forEach { city ->
                             Row(
                                 modifier = Modifier
