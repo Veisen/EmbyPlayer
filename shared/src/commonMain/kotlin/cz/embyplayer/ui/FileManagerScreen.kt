@@ -486,97 +486,104 @@ fun FileManagerScreen(
     DisposableEffect(isCompactWidth, sortMode, sortAscending, showHidden, qrInfo != null) {
         if (!isCompactWidth) {
             onRegisterTopBarActions {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                val toolbarScrollState = rememberScrollState()
+                HorizontalScrollRowContainer(
+                    state = toolbarScrollState,
+                    arrowSize = 24.dp,
+                    horizontalInset = 2.dp
                 ) {
-                    FmToolbarChip(
-                        label = "Kopír.",
-                        hint = "Kopírovat vybrané / fokusovaný soubor do druhého panelu",
-                        icon = Icons.Default.ContentCopy,
-                        compact = true,
-                        modifier = Modifier.focusRequester(toolbarFirstFocus),
-                        // Top-bar Back button sits directly left of Kopír. — let D-Pad Left step onto it.
-                        onLeft = null,
-                        onDown = { focusActivePanelContent() },
-                        onHintChange = { toolbarHint = it },
-                        onClick = { startCopyOrMove(targetEntriesForAction(activePanel.focusedEntry), move = false) }
-                    )
-                    FmToolbarChip(
-                        label = "Přes.",
-                        hint = "Přesunout vybrané / fokusovaný soubor do druhého panelu",
-                        icon = Icons.AutoMirrored.Filled.DriveFileMove,
-                        compact = true,
-                        onDown = { focusActivePanelContent() },
-                        onHintChange = { toolbarHint = it },
-                        onClick = { startCopyOrMove(targetEntriesForAction(activePanel.focusedEntry), move = true) }
-                    )
-                    FmToolbarChip(
-                        label = "Složka",
-                        hint = "Vytvořit novou složku v aktivním panelu",
-                        icon = Icons.Default.CreateNewFolder,
-                        compact = true,
-                        onDown = { focusActivePanelContent() },
-                        onHintChange = { toolbarHint = it },
-                        onClick = { showNewFolderDialog = true }
-                    )
-                    FmToolbarChip(
-                        label = "Akce",
-                        hint = "Otevřít nabídku akcí (přejmenovat, smazat, označit…)",
-                        icon = Icons.Default.MoreVert,
-                        compact = true,
-                        onDown = { focusActivePanelContent() },
-                        onHintChange = { toolbarHint = it },
-                        onClick = openActionsForFocused
-                    )
-                    FmToolbarChip(
-                        label = "QR",
-                        hint = "Spustit QR přenos souborů z mobilu přes Wi-Fi",
-                        icon = Icons.Default.QrCode2,
-                        compact = true,
-                        highlight = qrInfo != null,
-                        onDown = { focusActivePanelContent() },
-                        onHintChange = { toolbarHint = it },
-                        onClick = startQrTransfer
-                    )
-                    FmToolbarChip(
-                        label = "SMB",
-                        hint = "Přidat nové SMB / NAS sdílení",
-                        icon = Icons.Default.Lan,
-                        compact = true,
-                        onDown = { focusActivePanelContent() },
-                        onHintChange = { toolbarHint = it },
-                        onClick = {
-                            editingSmbShare = null
-                            showSmbDialog = true
-                        }
-                    )
-                    FmToolbarIconChip(
-                        hint = "Řadit: ${sortMode.label}${if (sortAscending) " ↑" else " ↓"}",
-                        icon = Icons.AutoMirrored.Filled.Sort,
-                        onDown = { focusActivePanelContent() },
-                        onHintChange = { toolbarHint = it },
-                        onClick = cycleSort
-                    )
-                    FmToolbarIconChip(
-                        hint = if (showHidden) "Skryté soubory: ANO" else "Skryté soubory: NE",
-                        icon = if (showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        highlight = showHidden,
-                        onDown = { focusActivePanelContent() },
-                        onHintChange = { toolbarHint = it },
-                        onClick = {
-                            showHidden = !showHidden
-                            toolbarHint = if (showHidden) "Skryté soubory: ANO" else "Skryté soubory: NE"
-                        }
-                    )
-                    FmToolbarIconChip(
-                        hint = "Obnovit oba panely",
-                        icon = Icons.Default.Refresh,
-                        onDown = { focusActivePanelContent() },
-                        onHintChange = { toolbarHint = it },
-                        onClick = refreshBothPanels
-                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(toolbarScrollState),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        FmToolbarChip(
+                            label = "Kopír.",
+                            hint = "Kopírovat vybrané / fokusovaný soubor do druhého panelu",
+                            icon = Icons.Default.ContentCopy,
+                            compact = true,
+                            modifier = Modifier.focusRequester(toolbarFirstFocus),
+                            // Top-bar Back button sits directly left of Kopír. — let D-Pad Left step onto it.
+                            onLeft = null,
+                            onDown = { focusActivePanelContent() },
+                            onHintChange = { toolbarHint = it },
+                            onClick = { startCopyOrMove(targetEntriesForAction(activePanel.focusedEntry), move = false) }
+                        )
+                        FmToolbarChip(
+                            label = "Přes.",
+                            hint = "Přesunout vybrané / fokusovaný soubor do druhého panelu",
+                            icon = Icons.AutoMirrored.Filled.DriveFileMove,
+                            compact = true,
+                            onDown = { focusActivePanelContent() },
+                            onHintChange = { toolbarHint = it },
+                            onClick = { startCopyOrMove(targetEntriesForAction(activePanel.focusedEntry), move = true) }
+                        )
+                        FmToolbarChip(
+                            label = "Složka",
+                            hint = "Vytvořit novou složku v aktivním panelu",
+                            icon = Icons.Default.CreateNewFolder,
+                            compact = true,
+                            onDown = { focusActivePanelContent() },
+                            onHintChange = { toolbarHint = it },
+                            onClick = { showNewFolderDialog = true }
+                        )
+                        FmToolbarChip(
+                            label = "Akce",
+                            hint = "Otevřít nabídku akcí (přejmenovat, smazat, označit…)",
+                            icon = Icons.Default.MoreVert,
+                            compact = true,
+                            onDown = { focusActivePanelContent() },
+                            onHintChange = { toolbarHint = it },
+                            onClick = openActionsForFocused
+                        )
+                        FmToolbarChip(
+                            label = "QR",
+                            hint = "Spustit QR přenos souborů z mobilu přes Wi-Fi",
+                            icon = Icons.Default.QrCode2,
+                            compact = true,
+                            highlight = qrInfo != null,
+                            onDown = { focusActivePanelContent() },
+                            onHintChange = { toolbarHint = it },
+                            onClick = startQrTransfer
+                        )
+                        FmToolbarChip(
+                            label = "SMB",
+                            hint = "Přidat nové SMB / NAS sdílení",
+                            icon = Icons.Default.Lan,
+                            compact = true,
+                            onDown = { focusActivePanelContent() },
+                            onHintChange = { toolbarHint = it },
+                            onClick = {
+                                editingSmbShare = null
+                                showSmbDialog = true
+                            }
+                        )
+                        FmToolbarIconChip(
+                            hint = "Řadit: ${sortMode.label}${if (sortAscending) " ↑" else " ↓"}",
+                            icon = Icons.AutoMirrored.Filled.Sort,
+                            onDown = { focusActivePanelContent() },
+                            onHintChange = { toolbarHint = it },
+                            onClick = cycleSort
+                        )
+                        FmToolbarIconChip(
+                            hint = if (showHidden) "Skryté soubory: ANO" else "Skryté soubory: NE",
+                            icon = if (showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                            highlight = showHidden,
+                            onDown = { focusActivePanelContent() },
+                            onHintChange = { toolbarHint = it },
+                            onClick = {
+                                showHidden = !showHidden
+                                toolbarHint = if (showHidden) "Skryté soubory: ANO" else "Skryté soubory: NE"
+                            }
+                        )
+                        FmToolbarIconChip(
+                            hint = "Obnovit oba panely",
+                            icon = Icons.Default.Refresh,
+                            onDown = { focusActivePanelContent() },
+                            onHintChange = { toolbarHint = it },
+                            onClick = refreshBothPanels
+                        )
+                    }
                 }
             }
         } else {
@@ -1162,114 +1169,122 @@ private fun FilePanelView(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Panel Header + Quick Bookmarks
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
+        val bookmarksScrollState = rememberScrollState()
+        HorizontalScrollRowContainer(
+            state = bookmarksScrollState,
+            modifier = Modifier.fillMaxWidth(),
+            arrowSize = 24.dp,
+            horizontalInset = 2.dp
         ) {
-            Text(
-                text = title,
-                color = if (isActive) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
-            bookmarks.forEachIndexed { bmIdx, bm ->
-                val isCurrentRoot = when (val cur = state.location) {
-                    is FileLocation.Local -> (bm.location as? FileLocation.Local)?.path == cur.path
-                    is FileLocation.Smb -> (bm.location as? FileLocation.Smb)?.shareId == cur.shareId
-                    null -> false
-                }
-                val icon = when (bm.kind) {
-                    StorageBookmarkKind.INTERNAL -> Icons.Default.PhoneAndroid
-                    StorageBookmarkKind.DOWNLOADS -> Icons.Default.Download
-                    StorageBookmarkKind.OFFLINE_EMBY -> Icons.Default.Movie
-                    StorageBookmarkKind.USB -> Icons.Default.Usb
-                    StorageBookmarkKind.HOME -> Icons.Default.Home
-                    StorageBookmarkKind.VIDEOS -> Icons.Default.Movie
-                    StorageBookmarkKind.DRIVE -> Icons.Default.Storage
-                    StorageBookmarkKind.SMB -> Icons.Default.Lan
-                }
-                var bmFocused by remember { mutableStateOf(false) }
-                val bmShape = EstuaryShapes.Badge
-                val bmBg = when {
-                    bmFocused -> Brush.horizontalGradient(
-                        listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
-                    )
-                    isCurrentRoot -> Brush.horizontalGradient(
-                        listOf(EstuaryColors.Accent.copy(alpha = 0.45f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.36f))
-                    )
-                    else -> Brush.verticalGradient(
-                        listOf(Color(0xA60A243D), Color(0xB3061727))
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .let { m -> if (bmIdx == 0) m.focusRequester(firstBookmarkFocus) else m }
-                        .onFocusChanged {
-                            bmFocused = it.isFocused || it.hasFocus
-                            if (it.isFocused) onActivate()
-                        }
-                        .onPreviewKeyEvent { ev ->
-                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when {
-                                bmIdx == 0 && ev.key == Key.DirectionLeft -> {
-                                    onExitLeft()
-                                    true
-                                }
-                                ev.key == Key.Tab -> {
-                                    onSwitchPane()
-                                    true
-                                }
-                                else -> false
-                            }
-                        }
-                        .graphicsLayer {
-                            val s = if (bmFocused) 1.05f else 1f
-                            scaleX = s
-                            scaleY = s
-                            shadowElevation = if (bmFocused) 8.dp.toPx() else 0f
-                            this.shape = bmShape
-                            clip = true
-                        }
-                        .background(bmBg, bmShape)
-                        .border(
-                            width = if (bmFocused) 1.5.dp else 1.dp,
-                            color = when {
-                                bmFocused -> EstuaryColors.AccentBright
-                                isCurrentRoot -> EstuaryColors.AccentBright.copy(alpha = 0.72f)
-                                else -> EstuaryColors.SoftWhiteBorder
-                            },
-                            shape = bmShape
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(bookmarksScrollState),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    color = if (isActive) EstuaryColors.AccentBright else EstuaryColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                bookmarks.forEachIndexed { bmIdx, bm ->
+                    val isCurrentRoot = when (val cur = state.location) {
+                        is FileLocation.Local -> (bm.location as? FileLocation.Local)?.path == cur.path
+                        is FileLocation.Smb -> (bm.location as? FileLocation.Smb)?.shareId == cur.shareId
+                        null -> false
+                    }
+                    val icon = when (bm.kind) {
+                        StorageBookmarkKind.INTERNAL -> Icons.Default.PhoneAndroid
+                        StorageBookmarkKind.DOWNLOADS -> Icons.Default.Download
+                        StorageBookmarkKind.OFFLINE_EMBY -> Icons.Default.Movie
+                        StorageBookmarkKind.USB -> Icons.Default.Usb
+                        StorageBookmarkKind.HOME -> Icons.Default.Home
+                        StorageBookmarkKind.VIDEOS -> Icons.Default.Movie
+                        StorageBookmarkKind.DRIVE -> Icons.Default.Storage
+                        StorageBookmarkKind.SMB -> Icons.Default.Lan
+                    }
+                    var bmFocused by remember { mutableStateOf(false) }
+                    val bmShape = EstuaryShapes.Badge
+                    val bmBg = when {
+                        bmFocused -> Brush.horizontalGradient(
+                            listOf(EstuaryColors.AccentGradientStart, EstuaryColors.AccentGradientEnd)
                         )
-                        .combinedClickable(
-                            onClick = { onSelectBookmark(bm) },
-                            onLongClick = {
-                                if (bm.kind == StorageBookmarkKind.SMB) {
-                                    val id = (bm.location as? FileLocation.Smb)?.shareId
-                                    smbShares.firstOrNull { it.id == id }?.let(onEditSmbBookmark)
+                        isCurrentRoot -> Brush.horizontalGradient(
+                            listOf(EstuaryColors.Accent.copy(alpha = 0.45f), EstuaryColors.AccentGradientEnd.copy(alpha = 0.36f))
+                        )
+                        else -> Brush.verticalGradient(
+                            listOf(Color(0xA60A243D), Color(0xB3061727))
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .let { m -> if (bmIdx == 0) m.focusRequester(firstBookmarkFocus) else m }
+                            .onFocusChanged {
+                                bmFocused = it.isFocused || it.hasFocus
+                                if (it.isFocused) onActivate()
+                            }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when {
+                                    bmIdx == 0 && ev.key == Key.DirectionLeft -> {
+                                        onExitLeft()
+                                        true
+                                    }
+                                    ev.key == Key.Tab -> {
+                                        onSwitchPane()
+                                        true
+                                    }
+                                    else -> false
                                 }
                             }
+                            .graphicsLayer {
+                                val s = if (bmFocused) 1.05f else 1f
+                                scaleX = s
+                                scaleY = s
+                                shadowElevation = if (bmFocused) 8.dp.toPx() else 0f
+                                this.shape = bmShape
+                                clip = true
+                            }
+                            .background(bmBg, bmShape)
+                            .border(
+                                width = if (bmFocused) 1.5.dp else 1.dp,
+                                color = when {
+                                    bmFocused -> EstuaryColors.AccentBright
+                                    isCurrentRoot -> EstuaryColors.AccentBright.copy(alpha = 0.72f)
+                                    else -> EstuaryColors.SoftWhiteBorder
+                                },
+                                shape = bmShape
+                            )
+                            .combinedClickable(
+                                onClick = { onSelectBookmark(bm) },
+                                onLongClick = {
+                                    if (bm.kind == StorageBookmarkKind.SMB) {
+                                        val id = (bm.location as? FileLocation.Smb)?.shareId
+                                        smbShares.firstOrNull { it.id == id }?.let(onEditSmbBookmark)
+                                    }
+                                }
+                            )
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = null,
+                            tint = if (bmFocused || isCurrentRoot) Color.White else EstuaryColors.AccentBright,
+                            modifier = Modifier.size(13.dp)
                         )
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        tint = if (bmFocused || isCurrentRoot) Color.White else EstuaryColors.AccentBright,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = bm.label,
-                        color = if (bmFocused || isCurrentRoot) Color.White else EstuaryColors.TextPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                        Text(
+                            text = bm.label,
+                            color = if (bmFocused || isCurrentRoot) Color.White else EstuaryColors.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -1778,10 +1793,12 @@ private fun FmModalShell(
                         Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
+                val contentScrollState = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .mouseVerticalScroll(contentScrollState)
+                        .verticalScroll(contentScrollState)
                         .padding(contentPaddingDp.dp),
                     verticalArrangement = Arrangement.spacedBy(contentSpacingDp.dp)
                 ) {

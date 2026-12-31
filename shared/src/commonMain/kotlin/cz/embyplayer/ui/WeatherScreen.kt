@@ -126,7 +126,9 @@ fun WeatherScreen(
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .mouseVerticalScroll(listState),
         contentPadding = PaddingValues(horizontal = paddingH, vertical = if (isCompactWidth) 10.dp else 14.dp),
         verticalArrangement = Arrangement.spacedBy(if (isCompactWidth) 12.dp else 16.dp)
     ) {
@@ -276,20 +278,22 @@ fun WeatherScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
-                        LazyRow(
-                            state = hourlyListState,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)
-                        ) {
-                            itemsIndexed(
-                                weatherData.hourly,
-                                key = { _, it -> it.timeHm + "_" + it.hour }
-                            ) { index, hour ->
-                                HourlyForecastTile(
-                                    hour = hour,
-                                    useFahrenheit = useFahrenheit,
-                                    modifier = if (index == 0) exitLeftModifier else Modifier
-                                )
+                        HorizontalScrollRowContainer(state = hourlyListState) {
+                            LazyRow(
+                                state = hourlyListState,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)
+                            ) {
+                                itemsIndexed(
+                                    weatherData.hourly,
+                                    key = { _, it -> it.timeHm + "_" + it.hour }
+                                ) { index, hour ->
+                                    HourlyForecastTile(
+                                        hour = hour,
+                                        useFahrenheit = useFahrenheit,
+                                        modifier = if (index == 0) exitLeftModifier else Modifier
+                                    )
+                                }
                             }
                         }
                     }
@@ -790,11 +794,13 @@ fun WeatherCityPickerDialog(
                         CircularProgressIndicator(color = EstuaryColors.AccentBright, modifier = Modifier.size(24.dp))
                     }
                 } else if (results.isNotEmpty()) {
+                    val resultsScrollState = rememberScrollState()
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 260.dp)
-                            .verticalScroll(rememberScrollState()),
+                            .mouseVerticalScroll(resultsScrollState)
+                            .verticalScroll(resultsScrollState),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         results.forEach { city ->

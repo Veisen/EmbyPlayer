@@ -96,6 +96,7 @@ import cz.embyplayer.weather.WeatherClient
 import cz.embyplayer.weather.WeatherData
 import kotlin.math.abs
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1583,6 +1584,70 @@ fun HorizontalScrollRowContainer(
                 isRowHovered = isRowHovered,
                 onClick = {
                     val step = (state.layoutInfo.viewportSize.width * 0.75f).coerceAtLeast(180f)
+                    scope.launch {
+                        state.animateScrollBy(step, tween(260, easing = FastOutSlowInEasing))
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = horizontalInset)
+            )
+        }
+    }
+}
+
+/**
+ * Overload of [HorizontalScrollRowContainer] for a [ScrollState] (e.g. a `Row` using `.horizontalScroll`).
+ * Adds mouse horizontal drag, Shift+wheel scrolling, and edge chevron buttons on desktop/hover.
+ */
+@Composable
+fun HorizontalScrollRowContainer(
+    state: ScrollState,
+    modifier: Modifier = Modifier,
+    arrowSize: Dp = 28.dp,
+    horizontalInset: Dp = 4.dp,
+    showArrowsWhenIdleOnDesktop: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val isTv = LocalIsTv.current
+    val isDesktop = LocalIsDesktop.current
+    val scope = rememberCoroutineScope()
+    val rowInteraction = remember { MutableInteractionSource() }
+    val isRowHovered by rowInteraction.collectIsHoveredAsState()
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    val showArrows = !isTv && ((isDesktop && showArrowsWhenIdleOnDesktop) || isRowHovered)
+
+    Box(
+        modifier = modifier
+            .onSizeChanged { viewportWidthPx = it.width }
+            .hoverable(rowInteraction)
+            .mouseHorizontalScroll(state)
+    ) {
+        content()
+
+        if (showArrows && state.canScrollBackward) {
+            RowScrollArrowButton(
+                isLeft = true,
+                size = arrowSize,
+                isRowHovered = isRowHovered,
+                onClick = {
+                    val step = (viewportWidthPx * 0.75f).coerceAtLeast(160f)
+                    scope.launch {
+                        state.animateScrollBy(-step, tween(260, easing = FastOutSlowInEasing))
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = horizontalInset)
+            )
+        }
+        if (showArrows && state.canScrollForward) {
+            RowScrollArrowButton(
+                isLeft = false,
+                size = arrowSize,
+                isRowHovered = isRowHovered,
+                onClick = {
+                    val step = (viewportWidthPx * 0.75f).coerceAtLeast(160f)
                     scope.launch {
                         state.animateScrollBy(step, tween(260, easing = FastOutSlowInEasing))
                     }
