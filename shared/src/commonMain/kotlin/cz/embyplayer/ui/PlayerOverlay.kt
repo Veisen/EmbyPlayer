@@ -1,7 +1,6 @@
 package cz.embyplayer.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -694,16 +693,13 @@ fun EstuaryPlayerScreen(
                 chapterFeedbackTick++
             }
         }
-        // Subtle bottom-left info overlay (clock / date / weather) controlled by Settings
+        // Bottom-left info overlay (clock / date / weather), visible only with player UI controls
         val showCornerClock = showPlayerClock && clockText.isNotBlank()
         val showCornerDate = showPlayerDate && dateText.isNotBlank()
         val showCornerWeather = showPlayerWeather && weatherData != null
-        val cornerOverlayBottomPadding by animateDpAsState(
-            targetValue = if (controlsVisible) 186.dp else 28.dp,
-            label = "playerCornerBottomPadding"
-        )
         AnimatedVisibility(
-            visible = (showCornerClock || showCornerDate || showCornerWeather) &&
+            visible = controlsVisible &&
+                (showCornerClock || showCornerDate || showCornerWeather) &&
                 !anySubDialogOpen &&
                 playerState.errorMessage == null &&
                 !playerState.isExternalDesktopWindow,
@@ -713,7 +709,7 @@ fun EstuaryPlayerScreen(
                 .align(Alignment.BottomStart)
                 .systemBarsPadding()
                 .displayCutoutPadding()
-                .padding(start = 28.dp, bottom = cornerOverlayBottomPadding)
+                .padding(start = 28.dp, bottom = 186.dp)
         ) {
             val pillShape = RoundedCornerShape(10.dp)
             Row(
