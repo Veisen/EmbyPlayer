@@ -1838,7 +1838,7 @@ private fun FileActionsModal(
     ) { closeFocus ->
         val openLabel = when (entry.kind) {
             FileEntryKind.DIRECTORY -> "Otevřít složku"
-            FileEntryKind.VIDEO, FileEntryKind.AUDIO -> "Přehrát v EmbyPlayeru"
+            FileEntryKind.VIDEO, FileEntryKind.AUDIO -> "Přehrát v SferaPlay"
             FileEntryKind.APK -> "Instalovat APK"
             else -> "Otevřít"
         }

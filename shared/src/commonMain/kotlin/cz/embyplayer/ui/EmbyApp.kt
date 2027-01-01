@@ -1,6 +1,7 @@
 package cz.embyplayer.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -98,6 +99,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import embyplayer.shared.generated.resources.Res
+import embyplayer.shared.generated.resources.app_icon
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.zIndex
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -2511,14 +2515,13 @@ private fun EstuarySidebar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Tv,
-                            contentDescription = null,
-                            tint = EstuaryColors.AccentBright,
-                            modifier = Modifier.size(18.dp)
+                        Image(
+                            painter = painterResource(Res.drawable.app_icon),
+                            contentDescription = "SferaPlay",
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "EMBY PLAYER",
+                            text = "SFERAPLAY",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold

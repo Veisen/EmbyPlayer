@@ -282,6 +282,11 @@ data class AiAssistantSettings(
     }
 }
 
+enum class ServerKind(val displayName: String) {
+    EMBY("Emby"),
+    JELLYFIN("Jellyfin")
+}
+
 @Serializable
 data class ServerSession(
     val serverUrl: String,
@@ -295,8 +300,11 @@ data class ServerSession(
     val remoteServerUrl: String = "",
     val remoteAuthHeaderName: String = DEFAULT_REMOTE_AUTH_HEADER,
     val remoteAuthToken: String = "",
-    val isUsingRemoteUrl: Boolean = false
+    val isUsingRemoteUrl: Boolean = false,
+    val serverKind: ServerKind = ServerKind.EMBY
 ) {
+    val isJellyfin: Boolean get() = serverKind == ServerKind.JELLYFIN
+
     fun effectiveLocalUrl(): String =
         localServerUrl.trim().trimEnd('/').ifBlank {
             if (!isUsingRemoteUrl) serverUrl.trim().trimEnd('/') else ""

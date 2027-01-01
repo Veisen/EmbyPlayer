@@ -177,7 +177,7 @@ EmbyPlayer підтримує **9 вбудованих мов** і автови�
 Потрібні **JDK 17** і **Android SDK `android-37.1`**.
 
 ```bash
-git clone https://github.com/Veisen/EmbyPlayer.git
+git clone https://github.com/Veisen/SferaPlay.git
 cd EmbyPlayer
 
 ./gradlew :app:assembleDebug
@@ -198,7 +198,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 ## CI/CD (GitHub Actions)
 
 - [`.github/workflows/build.yml`](../../.github/workflows/build.yml): Android APK, Windows `.msi`, Linux `.deb` + тести, macOS `.dmg` та GitHub Release для тегів `v*`.
-- [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml): `EmbyPlayer-RPi-arm64.tar.gz` + `.img.xz` на `ubuntu-24.04-arm`.
+- [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml): `SferaPlay-RPi-arm64.tar.gz` + `.img.xz` на `ubuntu-24.04-arm`.
 - Secrets Android: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
 ---

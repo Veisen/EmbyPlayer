@@ -43,7 +43,7 @@ data class BluetoothDeviceInfo(
 
 @Immutable
 data class CecSettings(
-    val osdName: String = "EmbyPlayer",
+    val osdName: String = "SferaPlay",
     val wakeTvOnStart: Boolean = true,
     val turnOffTvOnShutdown: Boolean = true,
     val wakeDisplayOnRemoteKey: Boolean = true,

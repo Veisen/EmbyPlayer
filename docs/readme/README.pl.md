@@ -177,7 +177,7 @@ W **Ustawieniach → Połączony serwer Emby i dostęp zdalny** zeskanuj **kod Q
 Wymaga **JDK 17** oraz **Android SDK `android-37.1`**.
 
 ```bash
-git clone https://github.com/Veisen/EmbyPlayer.git
+git clone https://github.com/Veisen/SferaPlay.git
 cd EmbyPlayer
 
 ./gradlew :app:assembleDebug
@@ -198,7 +198,7 @@ Do lokalnego podpisywania APK utwórz `keystore.properties` (`storeFile`, `store
 ## CI/CD (GitHub Actions)
 
 - [`.github/workflows/build.yml`](../../.github/workflows/build.yml): Android APK, Windows `.msi`, Linux `.deb` + testy, macOS `.dmg` oraz publikacja Release dla tagów `v*`.
-- [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml): `EmbyPlayer-RPi-arm64.tar.gz` + `.img.xz` na `ubuntu-24.04-arm`.
+- [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml): `SferaPlay-RPi-arm64.tar.gz` + `.img.xz` na `ubuntu-24.04-arm`.
 - Secrets Androida: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
 ---

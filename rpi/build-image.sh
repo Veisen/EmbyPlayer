@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Sestaví flashovatelný obraz EmbyPlayer-RPi-arm64.img.xz na základě oficiálního Raspberry Pi OS Lite (64-bit).
+# Sestaví flashovatelný obraz SferaPlay-RPi-arm64.img.xz na základě oficiálního Raspberry Pi OS Lite (64-bit).
 # Vyžaduje Linux (x86_64 nebo arm64) s root právy a balíčky: curl, xz-utils, parted, dosfstools, e2fsprogs, qemu-user-static.
 #
 # Použití:
@@ -13,7 +13,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 DIST_DIR="${1:-}"
-OUT_IMG_XZ="${2:-EmbyPlayer-RPi-arm64.img.xz}"
+OUT_IMG_XZ="${2:-SferaPlay-RPi-arm64.img.xz}"
 BASE_URL="${RASPIOS_IMAGE_URL:-https://downloads.raspberrypi.com/raspios_lite_arm64_latest}"
 
 if [ -z "$DIST_DIR" ] || [ ! -d "$DIST_DIR" ]; then
@@ -83,7 +83,7 @@ chroot "$MOUNT_DIR" /tmp/emby-rpi/install-on-rpi.sh --config-txt --enable-cec --
 echo "=== Kontrola výsledné konfigurace kiosku ==="
 chroot "$MOUNT_DIR" bash -c '
     echo "emby user      : $(id emby 2>&1 || true)"
-    echo "EmbyPlayer bin : $(ls -l /opt/embyplayer/bin/EmbyPlayer 2>&1 || true)"
+    echo "SferaPlay bin  : $(ls -l /opt/embyplayer/bin/SferaPlay /opt/embyplayer/bin/EmbyPlayer 2>&1 || true)"
     echo "cage           : $(command -v cage 2>&1 || echo CHYBI)"
     echo "Xwayland       : $(command -v Xwayland 2>&1 || echo CHYBI)"
     echo "libGL          : $(ldconfig -p 2>/dev/null | grep -m1 "libGL\.so\.1" || echo CHYBI)"

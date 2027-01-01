@@ -7,6 +7,8 @@ import cz.embyplayer.model.AuthenticationResult
 import cz.embyplayer.model.DetectedAudioCapabilities
 import cz.embyplayer.model.EmbyItem
 import cz.embyplayer.model.EmbyItemsResponse
+import cz.embyplayer.model.EmbyMediaSegment
+import cz.embyplayer.model.EmbyMediaSegmentsResponse
 import cz.embyplayer.model.EmbyMediaSource
 import cz.embyplayer.model.EmbyMediaStream
 import cz.embyplayer.model.EmbyUser
@@ -19,6 +21,7 @@ import cz.embyplayer.model.PlaybackSettings
 import cz.embyplayer.model.PlaybackStartRequest
 import cz.embyplayer.model.PlaybackStopRequest
 import cz.embyplayer.model.PublicSystemInfo
+import cz.embyplayer.model.ServerKind
 import cz.embyplayer.model.ServerSession
 import cz.embyplayer.system.AppUpdateChecker
 import io.ktor.client.HttpClient
@@ -66,6 +69,13 @@ data class ExternalSubtitle(
     val isForced: Boolean
 )
 
+@Serializable
+private data class CreatePlaylistRequest(
+    @SerialName("Name") val name: String,
+    @SerialName("Ids") val ids: List<String>,
+    @SerialName("UserId") val userId: String
+)
+
 data class ResolvedPlayback(
     val item: EmbyItem,
     val mediaSource: EmbyMediaSource,
@@ -80,7 +90,8 @@ data class ResolvedPlayback(
     val externalSubtitles: List<ExternalSubtitle> = emptyList(),
     val startPositionMs: Long = 0L,
     val separateAudioUrl: String? = null,
-    val extraHttpHeaders: Map<String, String> = emptyMap()
+    val extraHttpHeaders: Map<String, String> = emptyMap(),
+    val mediaSegments: List<EmbyMediaSegment> = emptyList()
 )
 
 class EmbyApiClient {
@@ -113,7 +124,7 @@ class EmbyApiClient {
     }
 
     private fun authHeader(deviceId: String, token: String? = null): String {
-        val base = "MediaBrowser Client=\"EmbyPlayer\", Device=\"Multiplatform\", DeviceId=\"$deviceId\", Version=\"${AppUpdateChecker.CURRENT_APP_VERSION}\""
+        val base = "MediaBrowser Client=\"SferaPlay\", Device=\"Multiplatform\", DeviceId=\"$deviceId\", Version=\"${AppUpdateChecker.CURRENT_APP_VERSION}\""
         return if (token.isNullOrBlank()) base else "$base, Token=\"$token\""
     }
 
@@ -126,7 +137,8 @@ class EmbyApiClient {
     }
 
     internal fun HttpRequestBuilder.applySessionHeaders(session: ServerSession) {
-        header("X-Emby-Authorization", authHeader(session.deviceId, session.accessToken))
+        val authHeaderName = if (session.isJellyfin) "Authorization" else "X-Emby-Authorization"
+        header(authHeaderName, authHeader(session.deviceId, session.accessToken))
         if (session.shouldAttachRemoteToken()) {
             applyRemoteAuthHeaders(session.remoteAuthHeaderName, session.remoteAuthToken)
         }
@@ -197,8 +209,11 @@ class EmbyApiClient {
                 remoteAuthToken = if (sendToken) remoteAuthToken else ""
             )
         }.getOrNull()
+        val serverKind = systemInfo?.detectedServerKind() ?: ServerKind.EMBY
+        val authHeaderName = if (serverKind == ServerKind.JELLYFIN) "Authorization" else "X-Emby-Authorization"
+        val defaultServerName = if (serverKind == ServerKind.JELLYFIN) "Jellyfin Server" else "Emby Server"
         val result: AuthenticationResult = client.post("$baseUrl/Users/AuthenticateByName") {
-            header("X-Emby-Authorization", authHeader(deviceId))
+            header(authHeaderName, authHeader(deviceId))
             if (sendToken) {
                 applyRemoteAuthHeaders(remoteAuthHeaderName, remoteAuthToken)
             }
@@ -216,14 +231,15 @@ class EmbyApiClient {
             userId = result.user.id,
             username = result.user.name.ifBlank { username },
             accessToken = result.accessToken,
-            serverName = systemInfo?.serverName?.ifBlank { "Emby Server" } ?: "Emby Server",
+            serverName = systemInfo?.serverName?.ifBlank { defaultServerName } ?: defaultServerName,
             serverId = result.serverId.ifBlank { systemInfo?.id ?: "" },
             deviceId = deviceId,
             localServerUrl = normalizedLocal,
             remoteServerUrl = normalizedRemote,
             remoteAuthHeaderName = remoteAuthHeaderName.trim().ifBlank { RemoteAuthHeaderStore.DEFAULT_HEADER_NAME },
             remoteAuthToken = remoteAuthToken.trim(),
-            isUsingRemoteUrl = isUsingRemoteUrl
+            isUsingRemoteUrl = isUsingRemoteUrl,
+            serverKind = serverKind
         )
     }
 
@@ -278,11 +294,32 @@ class EmbyApiClient {
         val response: Map<String, kotlinx.serialization.json.JsonElement> =
             client.post("${session.serverUrl}/Playlists") {
                 applySessionHeaders(session)
-                parameter("Name", name.trim())
-                parameter("Ids", itemId)
-                parameter("UserId", session.userId)
+                if (session.isJellyfin) {
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        CreatePlaylistRequest(
+                            name = name.trim(),
+                            ids = listOf(itemId),
+                            userId = session.userId
+                        )
+                    )
+                } else {
+                    parameter("Name", name.trim())
+                    parameter("Ids", itemId)
+                    parameter("UserId", session.userId)
+                }
             }.body()
         return response["Id"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()
+    }
+
+    suspend fun getMediaSegments(session: ServerSession, itemId: String): List<EmbyMediaSegment> {
+        if (!session.isJellyfin) return emptyList()
+        return runCatching {
+            val response: EmbyMediaSegmentsResponse = client.get("${session.serverUrl}/MediaSegments/$itemId") {
+                applySessionHeaders(session)
+            }.body()
+            response.items
+        }.getOrDefault(emptyList())
     }
 
     fun itemDownloadUrl(session: ServerSession, itemId: String): String =
@@ -529,7 +566,7 @@ class EmbyApiClient {
 
         val source = response.mediaSources.firstOrNull { mediaSourceId == null || it.id == mediaSourceId }
             ?: response.mediaSources.firstOrNull()
-            ?: error("Emby server nevrátil žádný dostupný zdroj média (${response.errorCode ?: "neznámá chyba"}). ")
+            ?: error("${session.serverKind.displayName} server nevrátil žádný dostupný zdroj média (${response.errorCode ?: "neznámá chyba"}). ")
 
         val videoStreamEarly = source.mediaStreams.firstOrNull { it.type == "Video" }
         val maxHeight = playbackSettings.maxDirectPlayHeight
@@ -639,6 +676,14 @@ class EmbyApiClient {
                 )
             }
 
+        val isVideoItem = !item.mediaType.equals("Audio", ignoreCase = true) &&
+            !item.type.equals("Audio", ignoreCase = true)
+        val mediaSegments = if (session.isJellyfin && isVideoItem) {
+            getMediaSegments(session, item.id)
+        } else {
+            emptyList()
+        }
+
         return ResolvedPlayback(
             item = item,
             mediaSource = source,
@@ -651,7 +696,8 @@ class EmbyApiClient {
             audioCodec = selectedAudio?.codec?.uppercase(),
             videoCodec = videoStream?.codec?.uppercase(),
             externalSubtitles = externalSubtitles,
-            startPositionMs = (startPositionTicks / 10_000L).coerceAtLeast(0L)
+            startPositionMs = (startPositionTicks / 10_000L).coerceAtLeast(0L),
+            mediaSegments = mediaSegments
         )
     }
 

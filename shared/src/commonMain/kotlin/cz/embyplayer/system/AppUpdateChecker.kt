@@ -43,9 +43,9 @@ data class AppUpdateInfo(
 private class HttpStatusException(val statusCode: Int) : RuntimeException("HTTP $statusCode")
 
 object AppUpdateChecker {
-    const val CURRENT_APP_VERSION: String = "1.1.6"
-    const val LATEST_RELEASE_API_URL: String = "https://api.github.com/repos/Veisen/EmbyPlayer/releases/latest"
-    const val RELEASES_PAGE_URL: String = "https://github.com/Veisen/EmbyPlayer/releases/latest"
+    const val CURRENT_APP_VERSION: String = "1.1.7"
+    const val LATEST_RELEASE_API_URL: String = "https://api.github.com/repos/Veisen/SferaPlay/releases/latest"
+    const val RELEASES_PAGE_URL: String = "https://github.com/Veisen/SferaPlay/releases/latest"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -56,7 +56,7 @@ object AppUpdateChecker {
                 val response = withTimeout(15.seconds) {
                     client.get(LATEST_RELEASE_API_URL) {
                         header(HttpHeaders.Accept, "application/vnd.github+json")
-                        header(HttpHeaders.UserAgent, "EmbyPlayer/$CURRENT_APP_VERSION")
+                        header(HttpHeaders.UserAgent, "SferaPlay/$CURRENT_APP_VERSION")
                     }
                 }
                 if (!response.status.isSuccess()) {

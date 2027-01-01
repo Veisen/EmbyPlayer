@@ -58,15 +58,22 @@ class EmbyWebSocketClient {
                     URLProtocol.WS
                 }
                 val basePath = baseUrl.encodedPath.trimEnd('/')
+                val wsPath = if (session.isJellyfin) "$basePath/socket" else "$basePath/embywebsocket"
                 client.webSocket(
                     request = {
                         url {
                             protocol = wsProtocol
                             host = baseUrl.host
                             port = baseUrl.port
-                            encodedPath = "$basePath/embywebsocket"
+                            encodedPath = wsPath
                             parameters.append("api_key", session.accessToken)
                             parameters.append("deviceId", session.deviceId)
+                        }
+                        if (session.isJellyfin) {
+                            header(
+                                "Authorization",
+                                "MediaBrowser Client=\"SferaPlay\", Device=\"Multiplatform\", DeviceId=\"${session.deviceId}\", Version=\"${cz.embyplayer.system.AppUpdateChecker.CURRENT_APP_VERSION}\", Token=\"${session.accessToken}\""
+                            )
                         }
                         if (session.shouldAttachRemoteToken()) {
                             val name = session.remoteAuthHeaderName.trim()
@@ -80,7 +87,7 @@ class EmbyWebSocketClient {
                 ) {
                     connectedSuccessfully = true
                     backoffMs = 3_000L
-                    println("[EmbyWS] connected to ${baseUrl.host}")
+                    println("[${session.serverKind.displayName}WS] connected to ${baseUrl.host}")
                     coroutineScope {
                         launch {
                             runCatching { onConnected?.invoke() }

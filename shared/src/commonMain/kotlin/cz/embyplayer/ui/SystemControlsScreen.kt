@@ -989,7 +989,7 @@ private fun ServicesTabContent(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("EmbyPlayer", "Kino", "RPi Media", "MediaBox").forEach { preset ->
+            listOf("SferaPlay", "Kino", "RPi Media", "MediaBox").forEach { preset ->
                 EstuaryFilterChip(
                     label = preset,
                     selected = osdNameDraft.equals(preset, ignoreCase = true),

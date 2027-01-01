@@ -926,7 +926,7 @@ class EmbyAppViewModel(
                         publicUsersServerUrl = targetUrl,
                         hasLoadedPublicUsers = users != null,
                         serverTestInfo = info?.let {
-                            "Nalezen server: ${it.serverName} (Emby ${it.version}, $modeLabel)"
+                            "Nalezen server: ${it.serverName} (${it.detectedServerKind().displayName} ${it.version}, $modeLabel)"
                         } ?: state.serverTestInfo
                     )
                 }
@@ -1145,7 +1145,11 @@ class EmbyAppViewModel(
                 )
             }
             probe.onSuccess { info ->
-                val updated = current.copy(serverUrl = targetUrl, isUsingRemoteUrl = useRemote)
+                val updated = current.copy(
+                    serverUrl = targetUrl,
+                    isUsingRemoteUrl = useRemote,
+                    serverKind = info.detectedServerKind()
+                )
                 RemoteAuthHeaderStore.updateForSession(updated)
                 storage.saveSession(updated)
                 val saved = (listOf(updated) + _uiState.value.savedSessions.filterNot { it.profileKey() == updated.profileKey() }).take(6)
@@ -1197,7 +1201,7 @@ class EmbyAppViewModel(
                 _uiState.update {
                     it.copy(
                         isTestingConnection = false,
-                        connectionTestStatus = "OK: ${info.serverName} (Emby ${info.version})"
+                        connectionTestStatus = "OK: ${info.serverName} (${info.detectedServerKind().displayName} ${info.version})"
                     )
                 }
             }.onFailure { err ->
@@ -3080,7 +3084,11 @@ class EmbyAppViewModel(
         val url = apiClient.itemDownloadUrl(session, item.id)
         val headers = buildMap {
             putAll(session.activeRemoteAuthHeaders())
-            put("X-Emby-Token", session.accessToken)
+            if (session.isJellyfin) {
+                put("Authorization", "MediaBrowser Token=\"${session.accessToken}\"")
+            } else {
+                put("X-Emby-Token", session.accessToken)
+            }
         }
         val initialEntry = OfflineDownloadItem(
             itemId = item.id,
@@ -5166,7 +5174,8 @@ class EmbyAppViewModel(
                 resolvedLon = savedLon
                 resolvedName = settings.weatherCity.ifBlank { "—" }
             } else {
-                val geo = weatherClient.detectLocationByIp()
+                val langCode = AppStringsRegistry.resolvedLanguage.code
+                val geo = weatherClient.detectLocationByIp(langCode)
                 if (geo.isFailure) {
                     _uiState.update {
                         it.copy(

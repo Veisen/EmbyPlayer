@@ -29,6 +29,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 
@@ -186,45 +187,66 @@ class WeatherClient {
         }
     }
 
-    suspend fun detectLocationByIp(): Result<GeocodingCity> = withContext(Dispatchers.Default) {
-        // Primary: geojs.io (HTTPS, free, no API key)
-        val primary = runCatching {
-            val dto: GeoJsResponse = client.get("https://get.geojs.io/v1/ip/geo.json").body()
-            val lat = dto.latitude?.toDoubleOrNull() ?: error("missing latitude")
-            val lon = dto.longitude?.toDoubleOrNull() ?: error("missing longitude")
-            val name = dto.city?.takeIf { it.isNotBlank() }
-                ?: dto.region?.takeIf { it.isNotBlank() }
-                ?: dto.country?.takeIf { it.isNotBlank() }
-                ?: "Praha"
-            GeocodingCity(
-                name = name,
-                country = dto.country.orEmpty(),
-                admin1 = dto.region.orEmpty(),
-                latitude = lat,
-                longitude = lon
+    suspend fun detectLocationByIp(languageCode: String = "en"): Result<GeocodingCity> =
+        withContext(Dispatchers.Default) {
+            // Primary: geojs.io (HTTPS, free, no API key)
+            val primary = runCatching {
+                val dto: GeoJsResponse = client.get("https://get.geojs.io/v1/ip/geo.json").body()
+                val lat = dto.latitude?.toDoubleOrNull() ?: error("missing latitude")
+                val lon = dto.longitude?.toDoubleOrNull() ?: error("missing longitude")
+                val name = dto.city?.takeIf { it.isNotBlank() }
+                    ?: dto.region?.takeIf { it.isNotBlank() }
+                    ?: dto.country?.takeIf { it.isNotBlank() }
+                    ?: "Praha"
+                GeocodingCity(
+                    name = name,
+                    country = dto.country.orEmpty(),
+                    admin1 = dto.region.orEmpty(),
+                    latitude = lat,
+                    longitude = lon
+                )
+            }
+            val detected = if (primary.isSuccess) {
+                primary
+            } else {
+                // Fallback: ipwho.is (HTTPS, free, no API key)
+                runCatching {
+                    val dto: IpWhoResponse = client.get("https://ipwho.is/").body()
+                    if (!dto.success) error("ipwho failed")
+                    val lat = dto.latitude ?: error("missing latitude")
+                    val lon = dto.longitude ?: error("missing longitude")
+                    val name = dto.city?.takeIf { it.isNotBlank() }
+                        ?: dto.region?.takeIf { it.isNotBlank() }
+                        ?: dto.country?.takeIf { it.isNotBlank() }
+                        ?: "Praha"
+                    GeocodingCity(
+                        name = name,
+                        country = dto.country.orEmpty(),
+                        admin1 = dto.region.orEmpty(),
+                        latitude = lat,
+                        longitude = lon
+                    )
+                }
+            }
+            val lang = languageCode.lowercase().take(2).ifBlank { "en" }
+            val city = detected.getOrNull() ?: return@withContext detected
+            if (lang == "en" || city.name.length < 2) return@withContext detected
+            val localized = searchCities(city.name, lang).getOrNull()?.firstOrNull { candidate ->
+                abs(candidate.latitude - city.latitude) < 0.5 &&
+                    abs(candidate.longitude - city.longitude) < 0.5
+            }
+            Result.success(
+                if (localized != null && localized.name.isNotBlank()) {
+                    city.copy(
+                        name = localized.name,
+                        admin1 = localized.admin1.ifBlank { city.admin1 },
+                        country = localized.country.ifBlank { city.country }
+                    )
+                } else {
+                    city
+                }
             )
         }
-        if (primary.isSuccess) return@withContext primary
-
-        // Fallback: ipwho.is (HTTPS, free, no API key)
-        runCatching {
-            val dto: IpWhoResponse = client.get("https://ipwho.is/").body()
-            if (!dto.success) error("ipwho failed")
-            val lat = dto.latitude ?: error("missing latitude")
-            val lon = dto.longitude ?: error("missing longitude")
-            val name = dto.city?.takeIf { it.isNotBlank() }
-                ?: dto.region?.takeIf { it.isNotBlank() }
-                ?: dto.country?.takeIf { it.isNotBlank() }
-                ?: "Praha"
-            GeocodingCity(
-                name = name,
-                country = dto.country.orEmpty(),
-                admin1 = dto.region.orEmpty(),
-                latitude = lat,
-                longitude = lon
-            )
-        }
-    }
 
     suspend fun searchCities(query: String, languageCode: String): Result<List<GeocodingCity>> =
         withContext(Dispatchers.Default) {

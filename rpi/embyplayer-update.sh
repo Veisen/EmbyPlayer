@@ -69,19 +69,27 @@ trap cleanup EXIT
 log "Rozbaluji aktualizaci z $ARCHIVE..."
 tar -xzf "$ARCHIVE" -C "$TMP_EXTRACT" --no-same-owner
 
-if [ -x "$TMP_EXTRACT/bin/EmbyPlayer" ]; then
+if [ -x "$TMP_EXTRACT/bin/SferaPlay" ]; then
     SRC_DIR="$TMP_EXTRACT"
+    BIN_NAME="SferaPlay"
+elif [ -x "$TMP_EXTRACT/SferaPlay/bin/SferaPlay" ]; then
+    SRC_DIR="$TMP_EXTRACT/SferaPlay"
+    BIN_NAME="SferaPlay"
+elif [ -x "$TMP_EXTRACT/bin/EmbyPlayer" ]; then
+    SRC_DIR="$TMP_EXTRACT"
+    BIN_NAME="EmbyPlayer"
 elif [ -x "$TMP_EXTRACT/EmbyPlayer/bin/EmbyPlayer" ]; then
     SRC_DIR="$TMP_EXTRACT/EmbyPlayer"
+    BIN_NAME="EmbyPlayer"
 else
-    echo "Chyba: archiv neobsahuje bin/EmbyPlayer." >&2
+    echo "Chyba: archiv neobsahuje bin/SferaPlay ani bin/EmbyPlayer." >&2
     exit 1
 fi
 
 mv "$SRC_DIR" "$STAGE_DIR"
 chown -R root:root "$STAGE_DIR"
 chmod -R a+rX "$STAGE_DIR"
-chmod +x "$STAGE_DIR/bin/EmbyPlayer"
+chmod +x "$STAGE_DIR/bin/$BIN_NAME"
 
 # Atomické přepnutí se zálohou předchozí verze pro případný ruční rollback
 rm -rf "$BACKUP_DIR"

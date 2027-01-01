@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="docs/screenshots/home.png" alt="EmbyPlayer — Home Screen" width="100%" />
+  <img src="docs/sferaplay-banner.png" alt="SferaPlay — Universal Emby & Jellyfin Client" width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="SferaPlay — Home Screen" width="100%" />
 </p>
 
 <p align="center">
@@ -25,7 +29,7 @@
   <a href="LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-blue.svg" /></a>
 </p>
 
-A fast, modern multiplatform client for **Emby Server**. Shared UI and business logic built with **Kotlin Multiplatform + Compose Multiplatform** power **Android (phone, tablet, Android TV, Android Auto audio)**, **Desktop (Windows, Linux, macOS)**, and a turnkey **Raspberry Pi / Linux kiosk** from a single codebase.
+A fast, modern multiplatform client for **Emby Server** and **Jellyfin Server** (formerly *EmbyPlayer*). Shared UI and business logic built with **Kotlin Multiplatform + Compose Multiplatform** power **Android (phone, tablet, Android TV, Android Auto audio)**, **Desktop (Windows, Linux, macOS)**, and a turnkey **Raspberry Pi / Linux kiosk** from a single codebase.
 
 ---
 
@@ -340,7 +344,7 @@ Built-in management panels (when signed in with appropriate permissions or runni
 ### Clone
 
 ```bash
-git clone https://github.com/Veisen/EmbyPlayer.git
+git clone https://github.com/Veisen/SferaPlay.git
 cd EmbyPlayer
 ```
 
@@ -414,18 +418,18 @@ Runs on pushes to `main`, `v*` tags, pull requests, and `workflow_dispatch` (art
 
 | Job | Runner | Artifact |
 | --- | --- | --- |
-| `android` | `ubuntu-latest` | `EmbyPlayer-Android-Release-APK` (falls back to `EmbyPlayer-Android-Debug-APK` if unsigned) |
-| `windows` | `windows-latest` | `EmbyPlayer-Windows-MSI` (`.msi` + `.sha256`) |
-| `linux` | `ubuntu-latest` | `:shared:desktopTest` + `EmbyPlayer-Linux-DEB` (`.deb` + `.sha256`) |
-| `macos` | `macos-15` | `EmbyPlayer-macOS-DMG` (ad-hoc signed via `codesign` + `hdiutil`) |
+| `android` | `ubuntu-latest` | `SferaPlay-Android-Release-APK` (falls back to `SferaPlay-Android-Debug-APK` if unsigned) |
+| `windows` | `windows-latest` | `SferaPlay-Windows-MSI` (`.msi` + `.sha256`) |
+| `linux` | `ubuntu-latest` | `:shared:desktopTest` + `SferaPlay-Linux-DEB` (`.deb` + `.sha256`) |
+| `macos` | `macos-15` | `SferaPlay-macOS-DMG` (ad-hoc signed via `codesign` + `hdiutil`) |
 
 ### Raspberry Pi Image Workflow — [`.github/workflows/build-rpi-image.yml`](.github/workflows/build-rpi-image.yml)
 
 Runs on `v*` and `rpi-v*` tags or manually (`workflow_dispatch`) on `ubuntu-24.04-arm`:
 
-- Builds the Linux ARM64 distributable and packages `EmbyPlayer-RPi-arm64.tar.gz` + `.sha256`.
-- Builds the flashable Raspberry Pi OS Lite kiosk image `EmbyPlayer-RPi-arm64.img.xz` via [`rpi/build-image.sh`](rpi/build-image.sh).
-- Uploads artifact `EmbyPlayer-RPi-arm64-img` and attaches all three files to the GitHub Release on tag pushes.
+- Builds the Linux ARM64 distributable and packages `SferaPlay-RPi-arm64.tar.gz` + `.sha256`.
+- Builds the flashable Raspberry Pi OS Lite kiosk image `SferaPlay-RPi-arm64.img.xz` via [`rpi/build-image.sh`](rpi/build-image.sh).
+- Uploads artifact `SferaPlay-RPi-arm64-img` and attaches all three files to the GitHub Release on tag pushes.
 
 ### Android Signing Secrets
 

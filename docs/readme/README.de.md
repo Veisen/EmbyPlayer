@@ -177,7 +177,7 @@ Unter **Einstellungen → Verbundener Emby-Server & Fernzugriff** den **QR-Code 
 Voraussetzungen: **JDK 17** und **Android SDK `android-37.1`**.
 
 ```bash
-git clone https://github.com/Veisen/EmbyPlayer.git
+git clone https://github.com/Veisen/SferaPlay.git
 cd EmbyPlayer
 
 ./gradlew :app:assembleDebug
@@ -198,7 +198,7 @@ Für lokale Release-Signaturen eine `keystore.properties` im Projektroot anlegen
 ## CI/CD (GitHub Actions)
 
 - [`.github/workflows/build.yml`](../../.github/workflows/build.yml): Android APK, Windows `.msi`, Linux `.deb` + Tests, macOS `.dmg` und GitHub Release bei `v*`-Tags.
-- [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml): `EmbyPlayer-RPi-arm64.tar.gz` + `.img.xz` auf `ubuntu-24.04-arm`.
+- [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml): `SferaPlay-RPi-arm64.tar.gz` + `.img.xz` auf `ubuntu-24.04-arm`.
 - Android-Signing-Secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
 ---

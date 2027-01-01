@@ -172,7 +172,7 @@ actual object AppUpdateInstaller {
                 val expectedSha256 = info.findChecksumAssetFor(asset)?.let { sumAsset ->
                     runCatching {
                         val sumResp = client.get(sumAsset.downloadUrl) {
-                            header(HttpHeaders.UserAgent, "EmbyPlayer/${AppUpdateChecker.CURRENT_APP_VERSION}")
+                            header(HttpHeaders.UserAgent, "SferaPlay/${AppUpdateChecker.CURRENT_APP_VERSION}")
                         }
                         if (sumResp.status.isSuccess()) {
                             SHA256_REGEX.find(sumResp.bodyAsText())?.groupValues?.get(1)?.lowercase()
@@ -295,10 +295,11 @@ actual object AppUpdateInstaller {
             }
             attached = true
 
-            val srcApp = File(mountDir, "EmbyPlayer.app").takeIf { it.isDirectory }
+            val srcApp = File(mountDir, "SferaPlay.app").takeIf { it.isDirectory }
+                ?: File(mountDir, "EmbyPlayer.app").takeIf { it.isDirectory }
                 ?: mountDir.listFiles()?.firstOrNull { it.isDirectory && it.name.endsWith(".app", ignoreCase = true) }
-                ?: error("EmbyPlayer.app not found in DMG")
-            val destApp = resolveCurrentMacosAppBundle() ?: File("/Applications/EmbyPlayer.app")
+                ?: error("SferaPlay.app not found in DMG")
+            val destApp = resolveCurrentMacosAppBundle() ?: File("/Applications/SferaPlay.app")
             val scriptFile = File(tmpDir, "embyplayer-update-$safeVersion.sh")
             val script = """
                 #!/bin/sh

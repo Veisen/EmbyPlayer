@@ -16,7 +16,7 @@ Tato složka obsahuje vše potřebné pro provoz **EmbyPlayer** jako jednoúčel
 ## Varianta A: Hotový `.img.xz` obraz přes GitHub Actions (nejjednodušší)
 
 1. V repozitáři na GitHubu otevři **Actions → Build Raspberry Pi Kiosk Image → Run workflow**.
-2. Stáhni artefakt **`EmbyPlayer-RPi-arm64.img.xz`**.
+2. Stáhni artefakt **`SferaPlay-RPi-arm64.img.xz`**.
 3. Nahraj obraz na microSD kartu pomocí **Raspberry Pi Imager** (*Použít vlastní obraz*).
    - Doporučujeme v Imageru rovnou předvyplnit uživatelský účet a volitelně SSH (nebo SSH zapneš později z EmbyPlayer UI).
 

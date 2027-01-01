@@ -201,7 +201,7 @@ fun main() = application {
     Window(
         onCloseRequest = { shutdownAndExit() },
         state = windowState,
-        title = "EmbyPlayer",
+        title = "SferaPlay",
         icon = painterResource(Res.drawable.app_icon),
         onPreviewKeyEvent = { keyEvent ->
             if (keyEvent.type == KeyEventType.KeyDown) {

@@ -75,7 +75,7 @@ class DesktopOfflineDownloadStorage : OfflineDownloadStorage {
                 g.fillPolygon(intArrayOf(6, 12, 6), intArrayOf(4, 8, 12), 3)
                 g.dispose()
             }
-            TrayIcon(img, "EmbyPlayer").apply {
+            TrayIcon(img, "SferaPlay").apply {
                 isImageAutoSize = true
                 addActionListener { openDownloadDirectory() }
                 SystemTray.getSystemTray().add(this)

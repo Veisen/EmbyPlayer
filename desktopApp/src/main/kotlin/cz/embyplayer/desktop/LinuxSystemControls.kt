@@ -723,7 +723,7 @@ class LinuxSystemControls : SystemControls {
             it == "NONE" || it == "SCREEN_OFF" || it == "SUSPEND"
         } ?: "SCREEN_OFF"
         return CecSettings(
-            osdName = map["osd_name"]?.take(13)?.ifBlank { "EmbyPlayer" } ?: "EmbyPlayer",
+            osdName = map["osd_name"]?.take(13)?.ifBlank { "SferaPlay" } ?: "SferaPlay",
             wakeTvOnStart = boolOf("wake_tv_on_start", true),
             turnOffTvOnShutdown = boolOf("turn_off_tv_on_shutdown", true),
             wakeDisplayOnRemoteKey = boolOf("wake_display_on_remote_key", true),
@@ -735,7 +735,7 @@ class LinuxSystemControls : SystemControls {
     override fun updateCecSettings(settings: CecSettings) {
         if (!isSupported) return
         scope.launch {
-            val cleanName = settings.osdName.trim().take(13).ifBlank { "EmbyPlayer" }
+            val cleanName = settings.osdName.trim().take(13).ifBlank { "SferaPlay" }
             val normalized = settings.copy(osdName = cleanName)
             val saved = runCatching {
                 cecConfigFile.parentFile?.mkdirs()

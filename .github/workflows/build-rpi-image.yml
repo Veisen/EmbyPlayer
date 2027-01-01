@@ -58,20 +58,20 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build EmbyPlayer Linux ARM64 distributable
+      - name: Build SferaPlay Linux ARM64 distributable
         run: |
           chmod +x gradlew
           ./gradlew :desktopApp:createDistributable --no-daemon --stacktrace
 
       - name: Verify distributable output
         run: |
-          ls -la desktopApp/build/compose/binaries/main/app/EmbyPlayer
-          ls -la desktopApp/build/compose/binaries/main/app/EmbyPlayer/bin
+          ls -la desktopApp/build/compose/binaries/main/app/SferaPlay
+          ls -la desktopApp/build/compose/binaries/main/app/SferaPlay/bin
 
-      - name: Package EmbyPlayer RPi arm64 update tarball
+      - name: Package SferaPlay RPi arm64 update tarball
         run: |
-          tar -C desktopApp/build/compose/binaries/main/app -czf EmbyPlayer-RPi-arm64.tar.gz EmbyPlayer
-          sha256sum EmbyPlayer-RPi-arm64.tar.gz > EmbyPlayer-RPi-arm64.tar.gz.sha256
+          tar -C desktopApp/build/compose/binaries/main/app -czf SferaPlay-RPi-arm64.tar.gz SferaPlay
+          sha256sum SferaPlay-RPi-arm64.tar.gz > SferaPlay-RPi-arm64.tar.gz.sha256
 
       - name: Build Raspberry Pi OS Lite kiosk image (.img.xz)
         env:
@@ -79,18 +79,18 @@ jobs:
         run: |
           chmod +x rpi/build-image.sh rpi/install-on-rpi.sh rpi/install-on-linux.sh rpi/embyplayer-firstboot.sh rpi/embyplayer-kiosk.sh rpi/embyplayer-update.sh rpi/embyplayer-cec.py
           sudo -E bash rpi/build-image.sh \
-            desktopApp/build/compose/binaries/main/app/EmbyPlayer \
-            EmbyPlayer-RPi-arm64.img.xz
+            desktopApp/build/compose/binaries/main/app/SferaPlay \
+            SferaPlay-RPi-arm64.img.xz
 
       - name: Upload RPi image artifact (manual run)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: EmbyPlayer-RPi-arm64-img
+          name: SferaPlay-RPi-arm64-img
           path: |
-            EmbyPlayer-RPi-arm64.img.xz
-            EmbyPlayer-RPi-arm64.tar.gz
-            EmbyPlayer-RPi-arm64.tar.gz.sha256
+            SferaPlay-RPi-arm64.img.xz
+            SferaPlay-RPi-arm64.tar.gz
+            SferaPlay-RPi-arm64.tar.gz.sha256
           if-no-files-found: error
           retention-days: 1
 
@@ -99,9 +99,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: EmbyPlayer ${{ github.ref_name }}
+          name: SferaPlay ${{ github.ref_name }}
           generate_release_notes: true
           files: |
-            EmbyPlayer-RPi-arm64.img.xz
-            EmbyPlayer-RPi-arm64.tar.gz
-            EmbyPlayer-RPi-arm64.tar.gz.sha256
+            SferaPlay-RPi-arm64.img.xz
+            SferaPlay-RPi-arm64.tar.gz
+            SferaPlay-RPi-arm64.tar.gz.sha256

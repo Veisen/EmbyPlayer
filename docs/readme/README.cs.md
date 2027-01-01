@@ -305,7 +305,7 @@ Zabezpeč Emby server vystavený přes **Cloudflare** (Tunnel nebo proxied DNS) 
 ### Příkazy
 
 ```bash
-git clone https://github.com/Veisen/EmbyPlayer.git
+git clone https://github.com/Veisen/SferaPlay.git
 cd EmbyPlayer
 
 # Android APK
@@ -342,7 +342,7 @@ keyPassword=<HESLO_KLICE>
 ## CI/CD (GitHub Actions)
 
 - **[`.github/workflows/build.yml`](../../.github/workflows/build.yml):** staví Android APK (`release` při nastavených secrets, jinak `debug`), Windows `.msi` + `.sha256`, Linux `.deb` + `.sha256` (včetně `:shared:desktopTest`) a macOS `.dmg` (ad-hoc podpis). Na tagu `v*` publikuje GitHub Release.
-- **[`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml):** na `ubuntu-24.04-arm` staví `EmbyPlayer-RPi-arm64.tar.gz` (+ `.sha256`) a bootovatelný obraz `EmbyPlayer-RPi-arm64.img.xz`.
+- **[`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml):** na `ubuntu-24.04-arm` staví `SferaPlay-RPi-arm64.tar.gz` (+ `.sha256`) a bootovatelný obraz `SferaPlay-RPi-arm64.img.xz`.
 - **Android secrets:** `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
 ---

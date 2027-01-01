@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -97,6 +98,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import embyplayer.shared.generated.resources.Res
+import embyplayer.shared.generated.resources.app_icon
+import org.jetbrains.compose.resources.painterResource
 import coil3.compose.AsyncImage
 import cz.embyplayer.emby.EmbyApiClient
 import cz.embyplayer.i18n.LocalAppStrings
@@ -195,8 +199,17 @@ fun EstuaryPlayerScreen(
     }
     val durationMs = playerState.durationMs.coerceAtLeast(item?.durationMs ?: 0L).coerceAtLeast(1L)
 
-    // Intro / Credits marker detection (Emby MarkerType + common chapter name fallback)
-    val introRangeMs = remember(chapters, durationMs) {
+    // Intro / Credits marker detection (Jellyfin MediaSegments, Emby MarkerType, or chapter name fallback)
+    val mediaSegments = playerState.resolvedPlayback?.mediaSegments.orEmpty()
+    val introRangeMs = remember(chapters, mediaSegments, durationMs) {
+        val segIntro = mediaSegments.firstOrNull { seg ->
+            seg.type.equals("Intro", ignoreCase = true) &&
+                seg.endMs.coerceAtMost(durationMs) - seg.startMs >= 5_000L &&
+                seg.endMs.coerceAtMost(durationMs) - seg.startMs <= 300_000L
+        }
+        if (segIntro != null) {
+            return@remember segIntro.startMs.coerceAtLeast(0L) to segIntro.endMs.coerceAtMost(durationMs)
+        }
         val startIdx = chapters.indexOfFirst { it.isIntroStart }
         if (startIdx < 0) return@remember null
         val startMs = chapters[startIdx].startPositionMs
@@ -207,9 +220,15 @@ fun EstuaryPlayerScreen(
             .coerceAtLeast(startMs)
         if (endMs - startMs >= 5_000L && endMs - startMs <= 300_000L) startMs to endMs else null
     }
-    val creditsStartMs = remember(chapters, durationMs) {
+    val creditsStartMs = remember(chapters, mediaSegments, durationMs) {
+        val segOutro = mediaSegments.lastOrNull { seg ->
+            seg.type.equals("Outro", ignoreCase = true) &&
+                seg.startMs > 60_000L &&
+                seg.startMs < durationMs - 2_000L
+        }?.startMs
         val marker = chapters.lastOrNull { it.isCreditsStart }?.startPositionMs
         when {
+            segOutro != null -> segOutro
             marker != null && marker > 60_000L && marker < durationMs - 2_000L -> marker
             durationMs > 120_000L -> durationMs - 20_000L
             else -> null
@@ -815,19 +834,18 @@ fun EstuaryPlayerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(if (isNarrow) 10.dp else 18.dp)
                     ) {
-                        // Brand logo (EmbyPlayer)
+                        // Brand logo (SferaPlay)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Tv,
-                                contentDescription = null,
-                                tint = EstuaryColors.AccentBright,
-                                modifier = Modifier.size(if (isNarrow) 22.dp else 26.dp)
+                            Image(
+                                painter = painterResource(Res.drawable.app_icon),
+                                contentDescription = "SferaPlay",
+                                modifier = Modifier.size(if (isNarrow) 24.dp else 28.dp)
                             )
                             Text(
-                                text = "EmbyPlayer",
+                                text = "SferaPlay",
                                 color = Color.White,
                                 fontSize = if (isNarrow) 16.sp else 19.sp,
                                 fontWeight = FontWeight.Bold

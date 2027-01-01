@@ -8,8 +8,18 @@ import kotlinx.serialization.Serializable
 data class PublicSystemInfo(
     @SerialName("ServerName") val serverName: String = "",
     @SerialName("Version") val version: String = "",
-    @SerialName("Id") val id: String = ""
-)
+    @SerialName("Id") val id: String = "",
+    @SerialName("ProductName") val productName: String = ""
+) {
+    fun detectedServerKind(): ServerKind =
+        if (productName.contains("jellyfin", ignoreCase = true) ||
+            serverName.contains("jellyfin", ignoreCase = true)
+        ) {
+            ServerKind.JELLYFIN
+        } else {
+            ServerKind.EMBY
+        }
+}
 
 @Serializable
 data class AuthenticateRequest(
@@ -260,6 +270,24 @@ data class EmbyChapterInfo(
 
 @Immutable
 @Serializable
+data class EmbyMediaSegment(
+    @SerialName("Id") val id: String = "",
+    @SerialName("ItemId") val itemId: String = "",
+    @SerialName("Type") val type: String = "",
+    @SerialName("StartTicks") val startTicks: Long = 0L,
+    @SerialName("EndTicks") val endTicks: Long = 0L
+) {
+    val startMs: Long get() = startTicks / 10_000L
+    val endMs: Long get() = endTicks / 10_000L
+}
+
+@Serializable
+data class EmbyMediaSegmentsResponse(
+    @SerialName("Items") val items: List<EmbyMediaSegment> = emptyList()
+)
+
+@Immutable
+@Serializable
 data class EmbyMediaSource(
     @SerialName("Id") val id: String = "",
     @SerialName("Name") val name: String = "",
@@ -346,7 +374,7 @@ data class PlaybackInfoResponse(
 
 @Serializable
 data class DeviceProfile(
-    @SerialName("Name") val name: String = "EmbyPlayer",
+    @SerialName("Name") val name: String = "SferaPlay",
     @SerialName("MaxStreamingBitrate") val maxStreamingBitrate: Long = 140_000_000L,
     @SerialName("MaxStaticBitrate") val maxStaticBitrate: Long = 140_000_000L,
     @SerialName("MusicStreamingTranscodingBitrate") val musicStreamingTranscodingBitrate: Long = 320_000L,

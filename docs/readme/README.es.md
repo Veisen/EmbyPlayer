@@ -177,7 +177,7 @@ En **Ajustes → Servidor Emby conectado y acceso remoto**, escanea el **código
 Requiere **JDK 17** y **Android SDK `android-37.1`**.
 
 ```bash
-git clone https://github.com/Veisen/EmbyPlayer.git
+git clone https://github.com/Veisen/SferaPlay.git
 cd EmbyPlayer
 
 ./gradlew :app:assembleDebug
@@ -198,7 +198,7 @@ Para firmar APK localmente, crea `keystore.properties` (`storeFile`, `storePassw
 ## CI/CD (GitHub Actions)
 
 - [`.github/workflows/build.yml`](../../.github/workflows/build.yml): APK Android, `.msi` Windows, `.deb` Linux + tests, `.dmg` macOS y GitHub Release en tags `v*`.
-- [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml): `EmbyPlayer-RPi-arm64.tar.gz` + `.img.xz` en `ubuntu-24.04-arm`.
+- [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml): `SferaPlay-RPi-arm64.tar.gz` + `.img.xz` en `ubuntu-24.04-arm`.
 - Secrets de Android: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
 ---

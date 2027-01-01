@@ -52,8 +52,8 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "EmbyPlayer"
-            packageVersion = "1.1.6"
+            packageName = "SferaPlay"
+            packageVersion = "1.1.7"
             modules(
                 "java.instrument",
                 "java.management",
@@ -73,13 +73,13 @@ compose.desktop {
                 infoPlist {
                     extraKeysRawXml = """
                         <key>NSMicrophoneUsageDescription</key>
-                        <string>EmbyPlayer uses the microphone for voice search.</string>
+                        <string>SferaPlay uses the microphone for voice search.</string>
                     """.trimIndent()
                 }
             }
             windows {
                 iconFile.set(project.file("icons/embyplayer.ico"))
-                menuGroup = "EmbyPlayer"
+                menuGroup = "SferaPlay"
                 shortcut = true
                 upgradeUuid = "c7b9f8e2-4a61-4d3e-9f25-8a1e3c4b5d6f"
             }

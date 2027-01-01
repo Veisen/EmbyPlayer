@@ -1,5 +1,6 @@
 package cz.embyplayer.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +74,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import embyplayer.shared.generated.resources.Res
+import embyplayer.shared.generated.resources.app_icon
+import org.jetbrains.compose.resources.painterResource
 import coil3.compose.AsyncImage
 import cz.embyplayer.emby.DiscoveredEmbyServer
 import cz.embyplayer.emby.generateSecureRemoteToken
@@ -198,15 +202,14 @@ fun LoginScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Tv,
-                        contentDescription = null,
-                        tint = EstuaryColors.AccentBright,
-                        modifier = Modifier.size(36.dp)
+                    Image(
+                        painter = painterResource(Res.drawable.app_icon),
+                        contentDescription = "SferaPlay",
+                        modifier = Modifier.size(40.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "EmbyPlayer",
+                            text = "SferaPlay",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = EstuaryColors.TextPrimary
@@ -468,7 +471,18 @@ fun LoginScreen(
                             ) {
                                 Icon(Icons.Default.Dns, contentDescription = null, tint = EstuaryColors.AccentBright, modifier = Modifier.size(18.dp))
                                 Column {
-                                    Text(srv.name, color = EstuaryColors.TextPrimary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(srv.name, color = EstuaryColors.TextPrimary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = srv.serverKind.displayName,
+                                            color = if (srv.serverKind == cz.embyplayer.model.ServerKind.JELLYFIN) Color(0xFFB39DDB) else EstuaryColors.AccentBright,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                     Text(srv.address, color = EstuaryColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
                                 }
                             }

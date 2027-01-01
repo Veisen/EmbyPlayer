@@ -1817,6 +1817,11 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         EstuaryBadge(
+                            text = session.serverKind.displayName,
+                            containerColor = if (session.isJellyfin) Color(0xFF7E57C2).copy(alpha = 0.28f) else EstuaryColors.Accent.copy(alpha = 0.24f),
+                            contentColor = if (session.isJellyfin) Color(0xFFD1C4E9) else EstuaryColors.AccentBright
+                        )
+                        EstuaryBadge(
                             text = activeBadge,
                             containerColor = if (session.isUsingRemoteUrl) EstuaryColors.Gold.copy(alpha = 0.25f) else EstuaryColors.Success.copy(alpha = 0.25f),
                             contentColor = if (session.isUsingRemoteUrl) EstuaryColors.Gold else EstuaryColors.Success

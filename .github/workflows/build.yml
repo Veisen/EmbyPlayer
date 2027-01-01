@@ -30,7 +30,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: EmbyPlayer ${{ github.ref_name }}
+          name: SferaPlay ${{ github.ref_name }}
           generate_release_notes: true
 
   android:
@@ -110,7 +110,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && steps.signing.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: EmbyPlayer-Android-Release-APK
+          name: SferaPlay-Android-Release-APK
           path: app/build/outputs/apk/release/*.apk*
           if-no-files-found: error
           retention-days: 1
@@ -132,7 +132,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && steps.signing.outputs.signed != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: EmbyPlayer-Android-Debug-APK
+          name: SferaPlay-Android-Debug-APK
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 1
@@ -186,7 +186,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: EmbyPlayer-Windows-MSI
+          name: SferaPlay-Windows-MSI
           path: desktopApp/build/compose/binaries/main/msi/*.msi*
           if-no-files-found: error
           retention-days: 1
@@ -238,7 +238,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: EmbyPlayer-Linux-DEB
+          name: SferaPlay-Linux-DEB
           path: desktopApp/build/compose/binaries/main/deb/*.deb*
           if-no-files-found: error
           retention-days: 1
@@ -267,7 +267,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :desktopApp:createDistributable --no-daemon --stacktrace
-          APP_PATH="desktopApp/build/compose/binaries/main/app/EmbyPlayer.app"
+          APP_PATH="desktopApp/build/compose/binaries/main/app/SferaPlay.app"
           PLIST="$APP_PATH/Contents/Info.plist"
           if ! /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$PLIST" >/dev/null 2>&1; then
             /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string EmbyPlayer uses the microphone for voice search." "$PLIST"
@@ -283,10 +283,10 @@ jobs:
           cp -R "$APP_PATH" "$STAGE_DIR/"
           ln -s /Applications "$STAGE_DIR/Applications"
           DMG_VER="${GITHUB_REF_NAME#v}"
-          if ! [[ "$DMG_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then DMG_VER="1.1.6"; fi
-          hdiutil create -volname "EmbyPlayer" -srcfolder "$STAGE_DIR" -ov -format UDZO \
-            "desktopApp/build/compose/binaries/main/dmg/EmbyPlayer-${DMG_VER}.dmg"
-          (cd desktopApp/build/compose/binaries/main/dmg && shasum -a 256 "EmbyPlayer-${DMG_VER}.dmg" > "EmbyPlayer-${DMG_VER}.dmg.sha256")
+          if ! [[ "$DMG_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then DMG_VER="1.1.7"; fi
+          hdiutil create -volname "SferaPlay" -srcfolder "$STAGE_DIR" -ov -format UDZO \
+            "desktopApp/build/compose/binaries/main/dmg/SferaPlay-${DMG_VER}.dmg"
+          (cd desktopApp/build/compose/binaries/main/dmg && shasum -a 256 "SferaPlay-${DMG_VER}.dmg" > "SferaPlay-${DMG_VER}.dmg.sha256")
 
       - name: Upload macOS DMG to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -299,7 +299,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: EmbyPlayer-macOS-DMG
+          name: SferaPlay-macOS-DMG
           path: desktopApp/build/compose/binaries/main/dmg/*.dmg*
           if-no-files-found: error
           retention-days: 1

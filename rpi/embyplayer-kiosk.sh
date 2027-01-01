@@ -46,7 +46,13 @@ else
     export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djava.awt.headless=false"
 fi
 
-APP_BIN="${EMBYPLAYER_BIN:-/opt/embyplayer/bin/EmbyPlayer}"
+if [ -n "${EMBYPLAYER_BIN:-}" ]; then
+    APP_BIN="$EMBYPLAYER_BIN"
+elif [ -x /opt/embyplayer/bin/SferaPlay ]; then
+    APP_BIN="/opt/embyplayer/bin/SferaPlay"
+else
+    APP_BIN="/opt/embyplayer/bin/EmbyPlayer"
+fi
 if [ ! -x "$APP_BIN" ]; then
     echo "Chyba: Nenalezena spustitelná binárka $APP_BIN" >&2
     exit 1
