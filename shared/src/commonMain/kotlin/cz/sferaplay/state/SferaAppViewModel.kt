@@ -27,6 +27,7 @@ import cz.sferaplay.model.PlaybackStartRequest
 import cz.sferaplay.model.PlaybackStopRequest
 import cz.sferaplay.model.RemoteActionKind
 import cz.sferaplay.model.ServerSession
+import cz.sferaplay.model.ServerStatus
 import cz.sferaplay.player.PlayerController
 import cz.sferaplay.player.PlayerUiState
 import cz.sferaplay.storage.CacheStats
@@ -67,6 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,7 +135,8 @@ data class HomeSection(
     val id: String,
     val title: String,
     val items: List<EmbyItem>,
-    val isLandscape: Boolean = false
+    val isLandscape: Boolean = false,
+    val serverLabel: String? = null
 )
 
 @Immutable
@@ -249,6 +252,9 @@ data class EmbyAppUiState(
     val weatherError: String? = null,
     val weatherCityResults: List<GeocodingCity> = emptyList(),
     val isSearchingWeatherCity: Boolean = false,
+    val serverStatuses: Map<String, ServerStatus> = emptyMap(),
+    val showAddServerModal: Boolean = false,
+    val multiServerBadgeByItemId: Map<String, String> = emptyMap(),
     val errorBanner: String? = null
 )
 
@@ -323,6 +329,7 @@ class SferaAppViewModel(
     private var lastWebSocketSessionKey: String? = null
     private val serverMessageQueue = ArrayDeque<ServerMessageItem>()
     private var serverMessageSeq = 0L
+    private val multiServerOriginByItemId = mutableMapOf<String, ServerSession>()
 
     private val _uiState = MutableStateFlow(
         EmbyAppUiState(voiceSearchSupported = voiceSearchController.isSupported)
@@ -454,6 +461,9 @@ class SferaAppViewModel(
             val savedAi = storage.loadAiSettings()
             val savedSession = storage.loadSession()
             val savedSessions = storage.loadSavedSessions()
+            val initialSession = savedSession
+                ?: savedSessions.firstOrNull { it.isDefault }
+                ?: savedSessions.firstOrNull()
             val stats = cacheStorage.getCacheStats()
             val savedDownloads = downloadStorage.loadIndex().map { entry ->
                 if (entry.status == DownloadStatus.DOWNLOADING) {
@@ -470,7 +480,7 @@ class SferaAppViewModel(
             _uiState.update {
                 it.copy(
                     isBootstrapping = false,
-                    session = savedSession,
+                    session = initialSession,
                     savedSessions = savedSessions,
                     audioSettings = savedAudio,
                     playbackSettings = savedPlayback,
@@ -484,10 +494,10 @@ class SferaAppViewModel(
                     voiceSearchSupported = voiceSearchController.isSupported
                 )
             }
-            if (savedSession != null) {
-                RemoteAuthHeaderStore.updateForSession(savedSession)
-                val resolvedSession = resolveBestEndpointForSession(savedSession)
-                if (resolvedSession != savedSession) {
+            if (initialSession != null) {
+                RemoteAuthHeaderStore.updateForSession(initialSession)
+                val resolvedSession = resolveBestEndpointForSession(initialSession)
+                if (resolvedSession != initialSession) {
                     RemoteAuthHeaderStore.updateForSession(resolvedSession)
                     storage.saveSession(resolvedSession)
                     _uiState.update { it.copy(session = resolvedSession) }
@@ -1247,6 +1257,128 @@ class SferaAppViewModel(
         }
     }
 
+    fun resolveSessionForItem(item: EmbyItem): ServerSession {
+        val current = _uiState.value.session
+        val origin = multiServerOriginByItemId[item.id]
+        return origin ?: current ?: error("No active session")
+    }
+
+    fun multiServerBadgeForItem(item: EmbyItem): String? =
+        _uiState.value.multiServerBadgeByItemId[item.id]
+
+    fun openAddServerDialog() {
+        _uiState.update { it.copy(showAddServerModal = true, loginError = null, serverTestInfo = null) }
+        discoverServers()
+    }
+
+    fun dismissAddServerDialog() {
+        _uiState.update { it.copy(showAddServerModal = false, loginError = null, serverTestInfo = null) }
+    }
+
+    fun renameSavedSession(target: ServerSession, newName: String) {
+        val clean = newName.trim()
+        scope.launch {
+            val key = target.profileKey()
+            val updatedList = _uiState.value.savedSessions.map { s ->
+                if (s.profileKey() == key) s.copy(displayName = clean) else s
+            }
+            val updatedActive = _uiState.value.session?.let { cur ->
+                if (cur.profileKey() == key) cur.copy(displayName = clean) else cur
+            }
+            storage.saveSavedSessions(updatedList)
+            if (updatedActive != null && updatedActive.profileKey() == key) {
+                storage.saveSession(updatedActive)
+            }
+            _uiState.update { it.copy(savedSessions = updatedList, session = updatedActive) }
+        }
+    }
+
+    fun setDefaultSavedSession(target: ServerSession) {
+        scope.launch {
+            val key = target.profileKey()
+            val updatedList = _uiState.value.savedSessions.map { s ->
+                s.copy(isDefault = s.profileKey() == key)
+            }
+            val updatedActive = _uiState.value.session?.let { cur ->
+                cur.copy(isDefault = cur.profileKey() == key)
+            }
+            storage.saveSavedSessions(updatedList)
+            if (updatedActive != null) {
+                storage.saveSession(updatedActive)
+            }
+            _uiState.update { it.copy(savedSessions = updatedList, session = updatedActive) }
+        }
+    }
+
+    fun refreshServerStatuses() {
+        val allSessions = buildList {
+            _uiState.value.session?.let(::add)
+            addAll(_uiState.value.savedSessions)
+        }.distinctBy { it.profileKey() }
+        if (allSessions.isEmpty()) return
+
+        _uiState.update { state ->
+            val checking = state.serverStatuses.toMutableMap()
+            allSessions.forEach { s ->
+                val prev = checking[s.profileKey()] ?: ServerStatus()
+                checking[s.profileKey()] = prev.copy(isChecking = true)
+            }
+            state.copy(serverStatuses = checking)
+        }
+
+        scope.launch {
+            val results = coroutineScope {
+                allSessions.map { s ->
+                    async {
+                        val key = s.profileKey()
+                        val startMs = Clock.System.now().toEpochMilliseconds()
+                        val ok = runCatching {
+                            apiClient.testServer(
+                                rawUrl = s.serverUrl,
+                                remoteAuthHeaderName = s.remoteAuthHeaderName,
+                                remoteAuthToken = if (s.shouldAttachRemoteToken()) s.remoteAuthToken else "",
+                                timeoutMs = 2_500L
+                            )
+                        }.isSuccess
+                        val elapsed = (Clock.System.now().toEpochMilliseconds() - startMs).coerceAtLeast(1L)
+                        key to ServerStatus(
+                            isOnline = ok,
+                            latencyMs = if (ok) elapsed else null,
+                            isChecking = false
+                        )
+                    }
+                }.awaitAll()
+            }
+            _uiState.update { state ->
+                state.copy(serverStatuses = state.serverStatuses + results.toMap())
+            }
+        }
+    }
+
+    fun setMultiServerModeEnabled(enabled: Boolean) {
+        val updated = _uiState.value.playbackSettings.copy(multiServerModeEnabled = enabled)
+        updatePlaybackSettings(updated)
+        if (!enabled) {
+            multiServerOriginByItemId.clear()
+            _uiState.update { it.copy(multiServerBadgeByItemId = emptyMap()) }
+        }
+        if (_uiState.value.session != null) {
+            loadHome()
+        }
+    }
+
+    private fun switchSessionAndAct(target: ServerSession, onReady: () -> Unit) {
+        scope.launch {
+            val resolved = runCatching { resolveBestEndpointForSession(target) }.getOrDefault(target)
+            RemoteAuthHeaderStore.updateForSession(resolved)
+            storage.saveSession(resolved)
+            serverAdmin.reset()
+            _uiState.update { it.copy(session = resolved, isServerAdmin = false) }
+            refreshAdminStatus(resolved)
+            onReady()
+        }
+    }
+
     fun removeSavedSession(session: ServerSession) {
         scope.launch {
             val updated = _uiState.value.savedSessions.filterNot {
@@ -1258,26 +1390,34 @@ class SferaAppViewModel(
     }
 
     private suspend fun activateSession(session: ServerSession) {
-        RemoteAuthHeaderStore.updateForSession(session)
-        storage.saveSession(session)
+        val existingMeta = _uiState.value.savedSessions.firstOrNull { it.profileKey() == session.profileKey() }
+        val mergedSession = session.copy(
+            displayName = session.displayName.ifBlank { existingMeta?.displayName.orEmpty() },
+            isDefault = session.isDefault || (existingMeta?.isDefault == true)
+        )
+        RemoteAuthHeaderStore.updateForSession(mergedSession)
+        storage.saveSession(mergedSession)
         serverAdmin.reset()
         lastSelectedItemIdByRouteKey.clear()
         lastHomeFocusByKey.clear()
         lastDetailEpisodeIdBySeriesId.clear()
-        val updatedSaved = (listOf(session) + _uiState.value.savedSessions.filterNot { it.profileKey() == session.profileKey() })
-            .take(6)
+        multiServerOriginByItemId.clear()
+        val updatedSaved = (listOf(mergedSession) + _uiState.value.savedSessions.filterNot { it.profileKey() == mergedSession.profileKey() })
+            .take(12)
         storage.saveSavedSessions(updatedSaved)
         _uiState.update {
             it.copy(
                 isLoggingIn = false,
-                session = session,
+                showAddServerModal = false,
+                session = mergedSession,
                 savedSessions = updatedSaved,
+                multiServerBadgeByItemId = emptyMap(),
                 isServerAdmin = false,
                 currentRoute = AppRoute.Home,
                 backStack = emptyList()
             )
         }
-        refreshAdminStatus(session)
+        refreshAdminStatus(mergedSession)
         loadHome()
     }
 
@@ -1423,6 +1563,72 @@ class SferaAppViewModel(
                             }
                         }
                 }
+                val otherSessions = if (_uiState.value.playbackSettings.multiServerModeEnabled) {
+                    _uiState.value.savedSessions.filter { it.profileKey() != session.profileKey() }
+                } else {
+                    emptyList()
+                }
+                val newOrigins = mutableMapOf<String, ServerSession>()
+                val newBadges = mutableMapOf<String, String>()
+                val extraSections = if (otherSessions.isNotEmpty()) {
+                    coroutineScope {
+                        otherSessions.map { other ->
+                            async {
+                                withTimeoutOrNull(4_000L) {
+                                    runCatching {
+                                        val otherLabel = other.effectiveLabel()
+                                        val otherResume = runCatching { apiClient.getResumeItems(other) }.getOrDefault(emptyList())
+                                        val otherLibs = runCatching { apiClient.getLibraries(other) }.getOrDefault(emptyList())
+                                        val otherLatest = otherLibs
+                                            .filter { it.collectionType in setOf("movies", "tvshows", null) }
+                                            .take(2)
+                                            .flatMap { lib ->
+                                                runCatching { apiClient.getLatestItems(other, lib.id) }.getOrDefault(emptyList())
+                                            }
+                                            .distinctBy { it.id }
+                                            .take(20)
+                                        Triple(other, otherLabel, otherResume to otherLatest)
+                                    }.getOrNull()
+                                }
+                            }
+                        }.awaitAll().filterNotNull()
+                    }.flatMap { (other, otherLabel, pair) ->
+                        val (otherResume, otherLatest) = pair
+                        (otherResume + otherLatest).forEach { item ->
+                            newOrigins[item.id] = other
+                            newBadges[item.id] = otherLabel
+                        }
+                        buildList {
+                            if (otherResume.isNotEmpty()) {
+                                add(
+                                    HomeSection(
+                                        id = "ms-${other.profileKey()}-resume",
+                                        title = "$otherLabel • Rozkoukané",
+                                        items = otherResume,
+                                        isLandscape = true,
+                                        serverLabel = otherLabel
+                                    )
+                                )
+                            }
+                            if (otherLatest.isNotEmpty()) {
+                                add(
+                                    HomeSection(
+                                        id = "ms-${other.profileKey()}-latest",
+                                        title = "$otherLabel • Nedávno přidané",
+                                        items = otherLatest,
+                                        isLandscape = true,
+                                        serverLabel = otherLabel
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    emptyList()
+                }
+                val combinedSections = sections + extraSections
+                multiServerOriginByItemId.clear()
+                multiServerOriginByItemId.putAll(newOrigins)
                 cacheStorage.saveHome(
                     cacheKey,
                     CachedHomeData(
@@ -1432,14 +1638,16 @@ class SferaAppViewModel(
                     )
                 )
                 val stats = cacheStorage.getCacheStats()
-                Triple(libs, sections, stats)
-            }.onSuccess { (libs, sections, stats) ->
+                Triple(libs, combinedSections to newBadges, stats)
+            }.onSuccess { (libs, secAndBadges, stats) ->
+                val (sections, newBadges) = secAndBadges
                 hasAttemptedEndpointFailover = false
                 val initialFocus = sections.firstOrNull()?.items?.firstOrNull()
                 _uiState.update { state ->
                     state.copy(
                         libraries = libs,
                         homeSections = sections,
+                        multiServerBadgeByItemId = state.multiServerBadgeByItemId + newBadges,
                         isHomeLoading = false,
                         cacheStats = stats,
                         focusedItem = state.focusedItem ?: initialFocus
@@ -2188,6 +2396,12 @@ class SferaAppViewModel(
     }
 
     fun openMediaItem(item: EmbyItem) {
+        val currentSession = _uiState.value.session
+        val origin = multiServerOriginByItemId[item.id]
+        if (currentSession != null && origin != null && origin.profileKey() != currentSession.profileKey()) {
+            switchSessionAndAct(origin) { openMediaItem(item) }
+            return
+        }
         when {
             item.type.equals("Series", ignoreCase = true) -> {
                 navigateTo(AppRoute.Seasons(item.id, item.name))
@@ -2306,6 +2520,11 @@ class SferaAppViewModel(
 
     fun openDetailedInfo(item: EmbyItem) {
         val session = _uiState.value.session ?: return
+        val origin = multiServerOriginByItemId[item.id]
+        if (origin != null && origin.profileKey() != session.profileKey()) {
+            switchSessionAndAct(origin) { openDetailedInfo(item) }
+            return
+        }
         _uiState.update {
             it.copy(
                 contextMenuItem = null,
@@ -3568,18 +3787,21 @@ class SferaAppViewModel(
         }
         scope.launch {
             _uiState.update { it.copy(isSearching = true) }
-            runCatching {
-                apiClient.getItems(
+            val otherSessions = if (_uiState.value.playbackSettings.multiServerModeEnabled) {
+                _uiState.value.savedSessions.filter { it.profileKey() != session.profileKey() }
+            } else {
+                emptyList()
+            }
+            val primaryItems = runCatching {
+                val resp = apiClient.getItems(
                     session = session,
                     searchTerm = query.trim(),
                     includeItemTypes = includeTypes,
                     limit = 80
                 )
-            }.onSuccess { resp ->
                 if (resp.items.isNotEmpty()) {
-                    _uiState.update { it.copy(searchResults = resp.items, isSearching = false) }
+                    resp.items
                 } else {
-                    // Fallback for Czech STT i/y or diacritic mismatches (e.g. "zivy mrtvy" -> "Živí mrtví")
                     val pQuery = VoiceCommandProcessor.phoneticCzech(query)
                     val pTokens = pQuery.split(" ").filter { it.length >= 2 }.toSet()
                     val pool = runCatching {
@@ -3589,17 +3811,55 @@ class SferaAppViewModel(
                             limit = 1000
                         ).items
                     }.getOrDefault(emptyList())
-                    val matched = pool.filter { item ->
+                    pool.filter { item ->
                         val pName = VoiceCommandProcessor.phoneticCzech(item.name)
                         val pOrig = VoiceCommandProcessor.phoneticCzech(item.originalTitle.orEmpty())
                         val tokens = (pName.split(" ") + pOrig.split(" ")).filter { it.length >= 2 }.toSet()
                         (pQuery.isNotBlank() && (pName.contains(pQuery) || pOrig.contains(pQuery))) ||
                             (pTokens.isNotEmpty() && tokens.containsAll(pTokens))
                     }
-                    _uiState.update { it.copy(searchResults = matched, isSearching = false) }
                 }
-            }.onFailure {
-                _uiState.update { it.copy(isSearching = false) }
+            }.getOrDefault(emptyList())
+
+            val extraBadges = mutableMapOf<String, String>()
+            val extraItems = if (otherSessions.isNotEmpty()) {
+                coroutineScope {
+                    otherSessions.map { other ->
+                        async {
+                            withTimeoutOrNull(4_000L) {
+                                runCatching {
+                                    val found = apiClient.getItems(
+                                        session = other,
+                                        searchTerm = query.trim(),
+                                        includeItemTypes = includeTypes,
+                                        limit = 40
+                                    ).items
+                                    other to found
+                                }.getOrNull()
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }.flatMap { (other, found) ->
+                    val lbl = other.effectiveLabel()
+                    found.forEach { item ->
+                        if (primaryItems.none { it.id == item.id }) {
+                            multiServerOriginByItemId[item.id] = other
+                            extraBadges[item.id] = lbl
+                        }
+                    }
+                    found
+                }
+            } else {
+                emptyList()
+            }
+
+            val merged = (primaryItems + extraItems).distinctBy { it.id }
+            _uiState.update {
+                it.copy(
+                    searchResults = merged,
+                    multiServerBadgeByItemId = it.multiServerBadgeByItemId + extraBadges,
+                    isSearching = false
+                )
             }
         }
     }
@@ -4530,6 +4790,24 @@ class SferaAppViewModel(
         )
 
         when (action) {
+            is VoiceAction.SwitchServer -> {
+                val targetNorm = VoiceCommandProcessor.normalizeCzech(action.serverQuery)
+                val match = state.savedSessions.firstOrNull { s ->
+                    val labelNorm = VoiceCommandProcessor.normalizeCzech(s.effectiveLabel())
+                    val nameNorm = VoiceCommandProcessor.normalizeCzech(s.serverName)
+                    val kindNorm = VoiceCommandProcessor.normalizeCzech(s.serverKind.displayName)
+                    val urlNorm = VoiceCommandProcessor.normalizeCzech(s.serverUrl)
+                    labelNorm.contains(targetNorm) || nameNorm.contains(targetNorm) ||
+                        kindNorm == targetNorm || urlNorm.contains(targetNorm)
+                }
+                if (match != null) {
+                    showVoiceNotice("Přepínám na server: ${match.effectiveLabel()}")
+                    switchSession(match)
+                } else {
+                    showVoiceNotice("Server „${action.serverQuery}“ nenalezen.")
+                }
+            }
+
             is VoiceAction.AskAiAssistant -> {
                 submitAiQuery(action.query, openedFromDialog = false)
             }
@@ -5002,9 +5280,8 @@ class SferaAppViewModel(
         val prep = if (roleHint == "director") "od" else "s"
         scope.launch {
             val matchedPerson = resolvePersonByVoice(session, cleaned)
-
-            if (matchedPerson != null) {
-                val items = runCatching {
+            val primaryItems = if (matchedPerson != null) {
+                runCatching {
                     apiClient.getItems(
                         session = session,
                         includeItemTypes = includeTypes,
@@ -5012,17 +5289,65 @@ class SferaAppViewModel(
                         limit = 100
                     ).items
                 }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+
+            val otherSessions = if (_uiState.value.playbackSettings.multiServerModeEnabled) {
+                _uiState.value.savedSessions.filter { it.profileKey() != session.profileKey() }
+            } else {
+                emptyList()
+            }
+            val extraBadges = mutableMapOf<String, String>()
+            var resolvedPersonName = matchedPerson?.name
+            val extraItems = if (otherSessions.isNotEmpty()) {
+                coroutineScope {
+                    otherSessions.map { other ->
+                        async {
+                            withTimeoutOrNull(4_000L) {
+                                runCatching {
+                                    val otherPerson = resolvePersonByVoice(other, cleaned) ?: return@runCatching null
+                                    val found = apiClient.getItems(
+                                        session = other,
+                                        includeItemTypes = includeTypes,
+                                        personIds = otherPerson.id,
+                                        limit = 50
+                                    ).items
+                                    Triple(other, otherPerson.name, found)
+                                }.getOrNull()
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }.flatMap { (other, otherPersonName, found) ->
+                    if (resolvedPersonName == null) resolvedPersonName = otherPersonName
+                    val lbl = other.effectiveLabel()
+                    found.forEach { item ->
+                        if (primaryItems.none { it.id == item.id }) {
+                            multiServerOriginByItemId[item.id] = other
+                            extraBadges[item.id] = lbl
+                        }
+                    }
+                    found
+                }
+            } else {
+                emptyList()
+            }
+
+            val merged = (primaryItems + extraItems).distinctBy { it.id }
+            val displayPerson = resolvedPersonName
+            if (displayPerson != null) {
                 _uiState.update {
                     it.copy(
-                        searchQuery = matchedPerson.name,
-                        searchResults = items,
+                        searchQuery = displayPerson,
+                        searchResults = merged,
+                        multiServerBadgeByItemId = it.multiServerBadgeByItemId + extraBadges,
                         isSearching = false
                     )
                 }
-                if (items.isNotEmpty()) {
-                    showVoiceNotice("$typeLabel $prep: ${matchedPerson.name} (${items.size})")
+                if (merged.isNotEmpty()) {
+                    showVoiceNotice("$typeLabel $prep: $displayPerson (${merged.size})")
                 } else {
-                    showVoiceNotice("$typeLabel $prep ${matchedPerson.name} nenalezeny.")
+                    showVoiceNotice("$typeLabel $prep $displayPerson nenalezeny.")
                 }
             } else {
                 _uiState.update { it.copy(searchQuery = cleaned, searchResults = emptyList(), isSearching = false) }
@@ -5181,6 +5506,66 @@ class SferaAppViewModel(
                 }
             }
 
+            val otherSessions = if (_uiState.value.playbackSettings.multiServerModeEnabled && action.personQuery.isNullOrBlank()) {
+                _uiState.value.savedSessions.filter { it.profileKey() != session.profileKey() }
+            } else {
+                emptyList()
+            }
+            val extraBadges = mutableMapOf<String, String>()
+            val extraItems = if (otherSessions.isNotEmpty()) {
+                coroutineScope {
+                    otherSessions.map { other ->
+                        async {
+                            withTimeoutOrNull(4_000L) {
+                                runCatching {
+                                    val otherGenresParam = if (action.genreKeys.isNotEmpty()) {
+                                        val sg = runCatching { apiClient.getGenres(other, includeTypes).items }.getOrDefault(emptyList())
+                                        VoiceCommandProcessor.resolveGenreNames(action.genreKeys, sg).takeIf { it.isNotEmpty() }?.joinToString("|")
+                                    } else {
+                                        null
+                                    }
+                                    val otherStudiosParam = if (!action.studioHint.isNullOrBlank()) {
+                                        val ss = runCatching { apiClient.getStudios(other, includeTypes).items }.getOrDefault(emptyList())
+                                        VoiceCommandProcessor.resolveStudioNames(action.studioHint, ss).takeIf { it.isNotEmpty() }?.joinToString("|")
+                                    } else {
+                                        null
+                                    }
+                                    val found = apiClient.getItems(
+                                        session = other,
+                                        includeItemTypes = includeTypes,
+                                        genres = otherGenresParam,
+                                        years = yearsParam,
+                                        studios = otherStudiosParam,
+                                        filters = filtersParam,
+                                        minCommunityRating = action.minRating,
+                                        isFavorite = action.onlyFavorites,
+                                        isUnplayed = action.onlyUnwatched,
+                                        isPlayed = action.onlyWatched,
+                                        hasSubtitles = action.hasSubtitles,
+                                        sortBy = sortBy,
+                                        sortOrder = sortOrder,
+                                        limit = 40
+                                    ).items
+                                    other to found
+                                }.getOrNull()
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }.flatMap { (other, found) ->
+                    val lbl = other.effectiveLabel()
+                    found.forEach { item ->
+                        if (items.none { it.id == item.id }) {
+                            multiServerOriginByItemId[item.id] = other
+                            extraBadges[item.id] = lbl
+                        }
+                    }
+                    found
+                }
+            } else {
+                emptyList()
+            }
+            val mergedItems = (items + extraItems).distinctBy { it.id }
+
             val finalLabel = if (matchedPerson != null && !action.personQuery.isNullOrBlank()) {
                 label.replace(action.personQuery, matchedPerson.name)
             } else {
@@ -5190,12 +5575,13 @@ class SferaAppViewModel(
             _uiState.update {
                 it.copy(
                     searchQuery = finalLabel,
-                    searchResults = items,
+                    searchResults = mergedItems,
+                    multiServerBadgeByItemId = it.multiServerBadgeByItemId + extraBadges,
                     isSearching = false
                 )
             }
-            if (items.isNotEmpty()) {
-                showVoiceNotice("$finalLabel (${items.size})")
+            if (mergedItems.isNotEmpty()) {
+                showVoiceNotice("$finalLabel (${mergedItems.size})")
             } else {
                 showVoiceNotice("Pro filtr „$finalLabel“ nic nenalezeno.")
             }
@@ -5738,6 +6124,11 @@ class SferaAppViewModel(
         explicitMediaSourceId: String? = null
     ) {
         val session = _uiState.value.session ?: return
+        val origin = multiServerOriginByItemId[item.id]
+        if (origin != null && origin.profileKey() != session.profileKey()) {
+            switchSessionAndAct(origin) { playItem(item, resumeFromSaved, explicitMediaSourceId) }
+            return
+        }
         val state = _uiState.value
         lastAutoTranscodeItemId = null
         autoPlayStreakCount = 0

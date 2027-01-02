@@ -859,5 +859,14 @@ class VoiceCommandProcessorTest {
         assertIs<VoiceAction.AskAiAssistant>(
             VoiceCommandProcessor.parse("kdo hraje v Pelíškách", false, sampleLibraries, false)
         )
+
+        assertEquals(
+            VoiceAction.SwitchServer("Doma"),
+            VoiceCommandProcessor.parse("přepni na server Doma", false, sampleLibraries, false)
+        )
+        assertEquals(
+            VoiceAction.SwitchServer("Jellyfin"),
+            VoiceCommandProcessor.parse("switch server to Jellyfin", false, sampleLibraries, false)
+        )
     }
 }

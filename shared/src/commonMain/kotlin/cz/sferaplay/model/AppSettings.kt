@@ -177,7 +177,8 @@ data class PlaybackSettings(
     val playerShowDate: Boolean = false,
     val playerShowWeather: Boolean = false,
     val remoteRemappingEnabled: Boolean = true,
-    val remoteKeyMappings: List<RemoteKeyMapping> = emptyList()
+    val remoteKeyMappings: List<RemoteKeyMapping> = emptyList(),
+    val multiServerModeEnabled: Boolean = false
 )
 
 enum class RemoteActionKind(val id: String) {
@@ -345,9 +346,14 @@ data class ServerSession(
     val remoteAuthHeaderName: String = DEFAULT_REMOTE_AUTH_HEADER,
     val remoteAuthToken: String = "",
     val isUsingRemoteUrl: Boolean = false,
-    val serverKind: ServerKind = ServerKind.EMBY
+    val serverKind: ServerKind = ServerKind.EMBY,
+    val displayName: String = "",
+    val isDefault: Boolean = false
 ) {
     val isJellyfin: Boolean get() = serverKind == ServerKind.JELLYFIN
+
+    fun effectiveLabel(): String =
+        displayName.trim().ifBlank { serverName.trim().ifBlank { serverUrl } }
 
     fun effectiveLocalUrl(): String =
         localServerUrl.trim().trimEnd('/').ifBlank {
@@ -391,3 +397,9 @@ enum class PlaybackMethod(val apiValue: String, val label: String) {
     DIRECT_STREAM("DirectStream", "Direct Stream"),
     TRANSCODE("Transcode", "Transkódování")
 }
+
+data class ServerStatus(
+    val isOnline: Boolean? = null,
+    val latencyMs: Long? = null,
+    val isChecking: Boolean = false
+)

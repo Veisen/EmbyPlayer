@@ -117,6 +117,7 @@ fun HomeScreen(
     onAutoRestoreCompleted: () -> Unit = {},
     onSaveFocus: (SavedHomeFocus) -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {},
+    sessionForItem: (EmbyItem) -> ServerSession = { session },
     onRefresh: () -> Unit
 ) {
     val hasAppsRow = pinnedApps.isNotEmpty()
@@ -944,8 +945,9 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                             itemsIndexed(section.items, key = { _, item -> "${section.id}-${item.id}" }) { itemIndex, item ->
-                                val imageUrl = remember(session.serverUrl, session.userId, item.id) {
-                                    apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 360)
+                                val itemSession = sessionForItem(item)
+                                val imageUrl = remember(itemSession.serverUrl, itemSession.userId, item.id) {
+                                    apiClient.thumbOrPrimaryUrl(itemSession, item, maxWidth = 360)
                                 }
                                 val itemReq = remember(section.id, item.id) { FocusRequester() }
                                 DisposableEffect(section.id, itemIndex, itemReq) {

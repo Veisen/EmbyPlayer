@@ -97,6 +97,9 @@ sealed interface VoiceAction {
         val referenceTitle: String,
         val mediaTypeHint: String? = null
     ) : VoiceAction
+    data class SwitchServer(
+        val serverQuery: String
+    ) : VoiceAction
     data class AskAiAssistant(val query: String) : VoiceAction
 }
 
@@ -167,6 +170,9 @@ object VoiceCommandProcessor {
         if (!isExplicitMediaPlayOrSearch || mentionsYouTube) {
             parseAppNavigationCommand(norm)?.let { return it }
         }
+
+        // Switch server ("přepni na server Doma", "přepni server Jellyfin", "switch server to Home")
+        parseSwitchServerCommand(trimmed, norm)?.let { return it }
 
         // Similar titles ("najdi filmy podobné Matrixu", "něco podobného jako Interstellar")
         if (!alwaysUseAi) {
@@ -922,6 +928,15 @@ object VoiceCommandProcessor {
         return null
     }
 
+    private fun parseSwitchServerCommand(rawInput: String, norm: String): VoiceAction.SwitchServer? {
+        if (containsAny(norm, "nastaveni", "sprava serveru", "administrace")) return null
+        val rx = Regex("""(?i)^(?:přepni|prepni|přepnout|prepnout|změň|zmen|jdi|přejdi|prejdi|switch|change)\s+(?:na\s+|do\s+)?server\s+(?:na\s+|to\s+)?(.+)$""")
+        val m = rx.find(rawInput) ?: return null
+        val target = m.groupValues[1].trim().trim(',', '.', '!', '?')
+        if (target.isBlank() || target.split(Regex("\\s+")).size > 4) return null
+        return VoiceAction.SwitchServer(serverQuery = target)
+    }
+
     private fun parseFilteredSearch(
         rawInput: String,
         norm: String,
@@ -1192,7 +1207,6 @@ object VoiceCommandProcessor {
             maxRuntimeMin != null ||
             qualityHint != null ||
             wantsWatched ||
-            wantsResumable ||
             wantsRandom ||
             wantsOldest
         if (!hasStructuredCriterion) return null

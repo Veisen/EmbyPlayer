@@ -115,6 +115,7 @@ fun LoginScreen(
     onOpenWifiSettings: () -> Unit = {},
     onOpenSystemControls: () -> Unit = {},
     onSelectLanguage: (AppLanguage) -> Unit = {},
+    onCancel: (() -> Unit)? = null,
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
@@ -218,6 +219,13 @@ fun LoginScreen(
                             text = l.subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = EstuaryColors.TextSecondary
+                        )
+                    }
+                    if (onCancel != null) {
+                        EstuaryActionButton(
+                            text = c.back,
+                            isPrimary = false,
+                            onClick = onCancel
                         )
                     }
                     var langMenuExpanded by remember { mutableStateOf(false) }

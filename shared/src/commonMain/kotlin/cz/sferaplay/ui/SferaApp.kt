@@ -912,7 +912,7 @@ fun SferaApp(
             }
 
             val session = uiState.session
-            if (session == null && !playerState.isActive) {
+            if ((session == null || uiState.showAddServerModal) && !playerState.isActive) {
                 if (showPreLoginSystemControls && viewModel.systemControls.isSupported) {
                     Box(
                         modifier = Modifier
@@ -977,6 +977,7 @@ fun SferaApp(
                         )
                     },
                     onApplyImportedAiConfig = viewModel::applyImportedAiConfig,
+                    onCancel = if (session != null && uiState.showAddServerModal) viewModel::dismissAddServerDialog else null,
                     isSystemControlsSupported = viewModel.systemControls.isSupported,
                     systemIpAddresses = systemState.health.ipAddresses,
                     systemHealthLoaded = preLoginHealthLoaded,
@@ -1370,6 +1371,15 @@ fun SferaApp(
                                 onSelectWeatherCity = viewModel::selectWeatherCity,
                                 onResetWeatherToAutoLocation = viewModel::resetWeatherToAutoLocation,
                                 onOpenWeather = { viewModel.navigateTo(AppRoute.Weather) },
+                                savedSessions = uiState.savedSessions,
+                                serverStatuses = uiState.serverStatuses,
+                                onSetMultiServerMode = viewModel::setMultiServerModeEnabled,
+                                onOpenAddServer = viewModel::openAddServerDialog,
+                                onSwitchSession = viewModel::switchSession,
+                                onRenameSavedSession = viewModel::renameSavedSession,
+                                onSetDefaultSavedSession = viewModel::setDefaultSavedSession,
+                                onRemoveSavedSession = viewModel::removeSavedSession,
+                                onRefreshServerStatuses = viewModel::refreshServerStatuses,
                                 onRegisterRecoverFocus = { screenRecoverFocus = it }
                             )
                         }
@@ -1551,6 +1561,7 @@ fun SferaApp(
                                             },
                                             onSaveFocus = { focus -> viewModel.rememberHomeFocus("home", focus) },
                                             onRegisterRecoverFocus = { screenRecoverFocus = it },
+                                            sessionForItem = viewModel::resolveSessionForItem,
                                             onRefresh = viewModel::loadHome
                                         )
 
@@ -1805,6 +1816,8 @@ fun SferaApp(
                                         onExitLeftToSidebar = { focusActiveSidebar() },
                                         initialSelectedItemId = viewModel.getRememberedSelectedItemId("search"),
                                         onSelectedItemChanged = { id -> viewModel.rememberSelectedItem("search", id) },
+                                        sessionForItem = viewModel::resolveSessionForItem,
+                                        serverBadgeProvider = viewModel::multiServerBadgeForItem,
                                         onRegisterRecoverFocus = { screenRecoverFocus = it }
                                     )
 

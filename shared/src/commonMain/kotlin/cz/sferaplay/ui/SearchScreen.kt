@@ -70,6 +70,8 @@ fun SearchScreen(
     onExitLeftToSidebar: () -> Unit = {},
     initialSelectedItemId: String? = null,
     onSelectedItemChanged: (String) -> Unit = {},
+    sessionForItem: (EmbyItem) -> ServerSession = { session },
+    serverBadgeProvider: (EmbyItem) -> String? = { null },
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val s = LocalAppStrings.current.search
@@ -204,23 +206,40 @@ fun SearchScreen(
                         resultRequesters[item.id] = cardReq
                         onDispose { if (resultRequesters[item.id] === cardReq) resultRequesters.remove(item.id) }
                     }
-                    KodiHomeTile(
-                        item = item,
-                        imageUrl = apiClient.thumbOrPrimaryUrl(session, item, maxWidth = 520),
-                        tileWidth = 220.dp,
-                        onClick = {
-                            lastSelectedId = item.id
-                            onSelectedItemChanged(item.id)
-                            onItemClick(item)
-                        },
-                        onContextMenu = {
-                            lastSelectedId = item.id
-                            onSelectedItemChanged(item.id)
-                            onItemContextMenu(item)
-                        },
-                        onFocus = { onItemFocus(item) },
-                        modifier = Modifier.focusRequester(cardReq)
-                    )
+                    val itemSession = sessionForItem(item)
+                    val serverBadge = serverBadgeProvider(item)
+                    Box {
+                        KodiHomeTile(
+                            item = item,
+                            imageUrl = apiClient.thumbOrPrimaryUrl(itemSession, item, maxWidth = 520),
+                            tileWidth = 220.dp,
+                            onClick = {
+                                lastSelectedId = item.id
+                                onSelectedItemChanged(item.id)
+                                onItemClick(item)
+                            },
+                            onContextMenu = {
+                                lastSelectedId = item.id
+                                onSelectedItemChanged(item.id)
+                                onItemContextMenu(item)
+                            },
+                            onFocus = { onItemFocus(item) },
+                            modifier = Modifier.focusRequester(cardReq)
+                        )
+                        if (!serverBadge.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                            ) {
+                                EstuaryBadge(
+                                    text = serverBadge,
+                                    containerColor = EstuaryColors.SurfaceElevated.copy(alpha = 0.88f),
+                                    contentColor = EstuaryColors.AccentBright
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

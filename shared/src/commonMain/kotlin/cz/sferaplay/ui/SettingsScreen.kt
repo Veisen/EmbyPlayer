@@ -261,6 +261,15 @@ fun SettingsScreen(
     onSelectWeatherCity: (cz.sferaplay.weather.GeocodingCity) -> Unit = {},
     onResetWeatherToAutoLocation: () -> Unit = {},
     onOpenWeather: () -> Unit = {},
+    savedSessions: List<ServerSession> = emptyList(),
+    serverStatuses: Map<String, cz.sferaplay.model.ServerStatus> = emptyMap(),
+    onSetMultiServerMode: (Boolean) -> Unit = {},
+    onOpenAddServer: () -> Unit = {},
+    onSwitchSession: (ServerSession) -> Unit = {},
+    onRenameSavedSession: (ServerSession, String) -> Unit = { _, _ -> },
+    onSetDefaultSavedSession: (ServerSession) -> Unit = {},
+    onRemoveSavedSession: (ServerSession) -> Unit = {},
+    onRefreshServerStatuses: () -> Unit = {},
     onRegisterRecoverFocus: ((() -> Boolean)?) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
@@ -2655,6 +2664,187 @@ fun SettingsScreen(
 
             SettingsCategory.SERVER -> {
                 val loginStr = strings.login
+                val allManagedServers = remember(session, savedSessions) {
+                    (listOf(session) + savedSessions).distinctBy { it.profileKey() }
+                }
+                SettingsCard(title = "Správa serverů a multi-server režim") {
+                    Text(
+                        text = "Spravuj uložené Emby i Jellyfin servery bez odhlášení. Multi-server režim navíc sloučí sekce na Home a výsledky hledání ze všech dostupných serverů najednou.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EstuaryColors.TextSecondary
+                    )
+                    SettingsToggleRow(
+                        title = "Multi-serverový režim (Home + hledání)",
+                        subtitle = "Když je zapnuto, načítají se sekce Rozkoukané / Nedávno přidané a výsledky hledání i z ostatních uložených serverů (se štítkem serveru).",
+                        checked = playbackSettings.multiServerModeEnabled,
+                        onCheckedChange = onSetMultiServerMode
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EstuaryActionButton(
+                            text = "Přidat další server",
+                            isPrimary = true,
+                            onClick = onOpenAddServer
+                        )
+                        EstuaryActionButton(
+                            text = "Ověřit dostupnost",
+                            isPrimary = false,
+                            onClick = onRefreshServerStatuses
+                        )
+                    }
+
+                    HorizontalDivider(color = EstuaryColors.BorderSubtle)
+
+                    var editingServerKey by remember { mutableStateOf<String?>(null) }
+                    var editingServerName by remember { mutableStateOf("") }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        allManagedServers.forEach { srv ->
+                            val key = srv.profileKey()
+                            val isActive = key == session.profileKey()
+                            val status = serverStatuses[key]
+                            val rowShape = RoundedCornerShape(8.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(rowShape)
+                                    .background(if (isActive) EstuaryColors.Accent.copy(alpha = 0.14f) else EstuaryColors.SurfaceElevated)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "${srv.effectiveLabel()} (${srv.username})",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = EstuaryColors.TextPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    EstuaryBadge(
+                                        text = srv.serverKind.displayName,
+                                        containerColor = if (srv.isJellyfin) Color(0xFF7E57C2).copy(alpha = 0.28f) else EstuaryColors.Accent.copy(alpha = 0.24f),
+                                        contentColor = if (srv.isJellyfin) Color(0xFFD1C4E9) else EstuaryColors.AccentBright
+                                    )
+                                    EstuaryBadge(
+                                        text = if (srv.isUsingRemoteUrl) st.badgeRemote else "LAN",
+                                        containerColor = if (srv.isUsingRemoteUrl) EstuaryColors.Gold.copy(alpha = 0.22f) else EstuaryColors.Success.copy(alpha = 0.22f),
+                                        contentColor = if (srv.isUsingRemoteUrl) EstuaryColors.Gold else EstuaryColors.Success
+                                    )
+                                    if (isActive) {
+                                        EstuaryBadge(
+                                            text = "Aktivní",
+                                            containerColor = EstuaryColors.Success.copy(alpha = 0.28f),
+                                            contentColor = EstuaryColors.Success
+                                        )
+                                    }
+                                    if (srv.isDefault) {
+                                        EstuaryBadge(
+                                            text = "Výchozí",
+                                            containerColor = EstuaryColors.Gold.copy(alpha = 0.28f),
+                                            contentColor = EstuaryColors.Gold
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = srv.serverUrl,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EstuaryColors.TextSecondary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    val statusText = when {
+                                        status?.isChecking == true -> "Ověřuji…"
+                                        status?.isOnline == true -> "Online (${status.latencyMs ?: 0} ms)"
+                                        status?.isOnline == false -> "Offline"
+                                        else -> ""
+                                    }
+                                    if (statusText.isNotBlank()) {
+                                        Text(
+                                            text = statusText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = when (status?.isOnline) {
+                                                true -> EstuaryColors.Success
+                                                false -> EstuaryColors.Error
+                                                null -> EstuaryColors.TextSecondary
+                                            }
+                                        )
+                                    }
+                                }
+                                if (editingServerKey == key) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        EstuaryTextInput(
+                                            value = editingServerName,
+                                            onValueChange = { editingServerName = it },
+                                            label = "Vlastní název serveru",
+                                            placeholder = srv.serverName,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        EstuaryActionButton(
+                                            text = "Uložit",
+                                            isPrimary = true,
+                                            onClick = {
+                                                onRenameSavedSession(srv, editingServerName)
+                                                editingServerKey = null
+                                            }
+                                        )
+                                        EstuaryActionButton(
+                                            text = strings.common.cancel,
+                                            isPrimary = false,
+                                            onClick = { editingServerKey = null }
+                                        )
+                                    }
+                                } else {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (!isActive) {
+                                            EstuaryActionButton(
+                                                text = "Přepnout",
+                                                isPrimary = true,
+                                                onClick = { onSwitchSession(srv) }
+                                            )
+                                        }
+                                        EstuaryActionButton(
+                                            text = "Přejmenovat",
+                                            isPrimary = false,
+                                            onClick = {
+                                                editingServerKey = key
+                                                editingServerName = srv.displayName.ifBlank { srv.serverName }
+                                            }
+                                        )
+                                        if (!srv.isDefault) {
+                                            EstuaryActionButton(
+                                                text = "Nastavit výchozí",
+                                                isPrimary = false,
+                                                onClick = { onSetDefaultSavedSession(srv) }
+                                            )
+                                        }
+                                        if (!isActive) {
+                                            EstuaryActionButton(
+                                                text = "Odebrat",
+                                                isPrimary = false,
+                                                onClick = { onRemoveSavedSession(srv) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (isServerAdmin) {
                     SettingsCard(title = st.serverAdminCardTitle) {
                         Text(
