@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Instalátor EmbyPlayer Lite (terminálový klient + mpv + HDMI-CEC + offline first-boot)
+# Instalátor SferaPlay Lite (terminálový klient + mpv + HDMI-CEC + offline first-boot)
 # Určeno pro 32bitové Raspberry Pi 1 / Zero / RPi 2 v1.1 (armhf / armv6 / armv7) a další slabé Linux stroje.
 #
 # Použití:
@@ -41,67 +41,67 @@ for grp in video render audio input netdev bluetooth plugdev dialout; do
     fi
 done
 
-if [ -f "$ROOT_DIR/rpi/sudoers-embyplayer" ]; then
-    sed "s/^emby /$KIOSK_USER /" "$ROOT_DIR/rpi/sudoers-embyplayer" >/etc/sudoers.d/embyplayer
-    chmod 0440 /etc/sudoers.d/embyplayer
-    visudo -cf /etc/sudoers.d/embyplayer
+if [ -f "$ROOT_DIR/rpi/sudoers-sferaplay" ]; then
+    sed "s/^emby /$KIOSK_USER /" "$ROOT_DIR/rpi/sudoers-sferaplay" >/etc/sudoers.d/sferaplay
+    chmod 0440 /etc/sudoers.d/sferaplay
+    visudo -cf /etc/sudoers.d/sferaplay
 fi
-if [ -f "$ROOT_DIR/rpi/50-embyplayer-nm.rules" ]; then
+if [ -f "$ROOT_DIR/rpi/50-sferaplay-nm.rules" ]; then
     mkdir -p /etc/polkit-1/rules.d
-    sed "s/\"emby\"/\"$KIOSK_USER\"/g" "$ROOT_DIR/rpi/50-embyplayer-nm.rules" >/etc/polkit-1/rules.d/50-embyplayer-nm.rules
-    chmod 0644 /etc/polkit-1/rules.d/50-embyplayer-nm.rules
+    sed "s/\"emby\"/\"$KIOSK_USER\"/g" "$ROOT_DIR/rpi/50-sferaplay-nm.rules" >/etc/polkit-1/rules.d/50-sferaplay-nm.rules
+    chmod 0644 /etc/polkit-1/rules.d/50-sferaplay-nm.rules
 fi
 
-echo "=== 3/5 Instalace EmbyPlayer Lite a HDMI-CEC bridge ==="
+echo "=== 3/5 Instalace SferaPlay Lite a HDMI-CEC bridge ==="
 install -m 0755 "$SCRIPT_DIR/emby_lite.py" /usr/local/bin/emby-lite
-if [ -f "$ROOT_DIR/rpi/embyplayer-cec.py" ]; then
-    install -m 0755 "$ROOT_DIR/rpi/embyplayer-cec.py" /usr/local/bin/embyplayer-cec.py
-    cat >/etc/systemd/system/embyplayer-cec.service <<'EOF'
+if [ -f "$ROOT_DIR/rpi/sferaplay-cec.py" ]; then
+    install -m 0755 "$ROOT_DIR/rpi/sferaplay-cec.py" /usr/local/bin/sferaplay-cec.py
+    cat >/etc/systemd/system/sferaplay-cec.service <<'EOF'
 [Unit]
-Description=EmbyPlayer HDMI-CEC uinput bridge
+Description=SferaPlay HDMI-CEC uinput bridge
 After=multi-user.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /usr/local/bin/embyplayer-cec.py
+ExecStart=/usr/bin/python3 /usr/local/bin/sferaplay-cec.py
 Restart=always
 RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
 EOF
-    echo "uinput" >/etc/modules-load.d/embyplayer-uinput.conf
-    systemctl enable embyplayer-cec.service >/dev/null 2>&1 || true
+    echo "uinput" >/etc/modules-load.d/sferaplay-uinput.conf
+    systemctl enable sferaplay-cec.service >/dev/null 2>&1 || true
 fi
 
 systemctl enable NetworkManager.service >/dev/null 2>&1 || true
 
 echo "=== 4/5 Offline first-boot konfigurace (Wi-Fi / časové pásmo / SSH / Emby) ==="
-if [ -f "$ROOT_DIR/rpi/embyplayer-firstboot.sh" ]; then
-    install -m 0755 "$ROOT_DIR/rpi/embyplayer-firstboot.sh" /usr/local/bin/embyplayer-firstboot.sh
-    cat >/etc/systemd/system/embyplayer-firstboot.service <<EOF
+if [ -f "$ROOT_DIR/rpi/sferaplay-firstboot.sh" ]; then
+    install -m 0755 "$ROOT_DIR/rpi/sferaplay-firstboot.sh" /usr/local/bin/sferaplay-firstboot.sh
+    cat >/etc/systemd/system/sferaplay-firstboot.service <<EOF
 [Unit]
-Description=EmbyPlayer offline first-boot configuration
-Before=getty@tty1.service embyplayer-cec.service
+Description=SferaPlay offline first-boot configuration
+Before=getty@tty1.service sferaplay-cec.service
 After=local-fs.target NetworkManager.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/embyplayer-firstboot.sh $KIOSK_USER
+ExecStart=/usr/local/bin/sferaplay-firstboot.sh $KIOSK_USER
 RemainAfterExit=yes
 
 [Install]
 WantedBy=multi-user.target
 EOF
-    systemctl enable embyplayer-firstboot.service >/dev/null 2>&1 || true
+    systemctl enable sferaplay-firstboot.service >/dev/null 2>&1 || true
 fi
-mkdir -p /etc/embyplayer
-if [ -f "$ROOT_DIR/rpi/embyplayer.conf.example" ]; then
-    install -m 0644 "$ROOT_DIR/rpi/embyplayer.conf.example" /etc/embyplayer/embyplayer.conf.example
+mkdir -p /etc/sferaplay
+if [ -f "$ROOT_DIR/rpi/sferaplay.conf.example" ]; then
+    install -m 0644 "$ROOT_DIR/rpi/sferaplay.conf.example" /etc/sferaplay/sferaplay.conf.example
     if [ -d /boot/firmware ]; then
-        install -m 0644 "$ROOT_DIR/rpi/embyplayer.conf.example" /boot/firmware/embyplayer.conf.example
+        install -m 0644 "$ROOT_DIR/rpi/sferaplay.conf.example" /boot/firmware/sferaplay.conf.example
     elif [ -d /boot ]; then
-        install -m 0644 "$ROOT_DIR/rpi/embyplayer.conf.example" /boot/embyplayer.conf.example
+        install -m 0644 "$ROOT_DIR/rpi/sferaplay.conf.example" /boot/sferaplay.conf.example
     fi
 fi
 
@@ -127,8 +127,8 @@ fi
 
 cat <<EOF
 Hotovo!
-- EmbyPlayer Lite se po restartu spustí automaticky na tty1 (bez potřeby klávesnice).
+- SferaPlay Lite se po restartu spustí automaticky na tty1 (bez potřeby klávesnice).
 - Wi-Fi, časové pásmo, SSH, HDMI-CEC i Emby server lze:
-  1) přednastavit offline před prvním startem souborem /boot/firmware/embyplayer.conf (vzor: embyplayer.conf.example),
+  1) přednastavit offline před prvním startem souborem /boot/firmware/sferaplay.conf (vzor: sferaplay.conf.example),
   2) kdykoli měnit přímo v aplikaci v menu „Systém a nastavení“ (ovládání šipkami / TV ovladačem).
 EOF

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="EmbyPlayer — Multiplatformní klient pro Emby">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="SferaPlay — Multiplatformní klient pro Emby a Jellyfin">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#030E1A"/>
@@ -74,8 +74,8 @@
     </g>
 
     <!-- Left: Title & Tagline -->
-    <text x="196" y="128" font-family="Segoe UI, Inter, -apple-system, Roboto, sans-serif" font-size="52" font-weight="800" fill="#F5F8FC" letter-spacing="-0.8">EmbyPlayer</text>
-    <text x="198" y="162" font-family="Segoe UI, Inter, -apple-system, Roboto, sans-serif" font-size="18.5" font-weight="500" fill="#B4C6D8">Rychlý multiplatformní klient pro Emby</text>
+    <text x="196" y="128" font-family="Segoe UI, Inter, -apple-system, Roboto, sans-serif" font-size="52" font-weight="800" fill="#F5F8FC" letter-spacing="-0.8">SferaPlay</text>
+    <text x="198" y="162" font-family="Segoe UI, Inter, -apple-system, Roboto, sans-serif" font-size="18.5" font-weight="500" fill="#B4C6D8">Rychlý multiplatformní klient pro Emby &amp; Jellyfin</text>
     <text x="198" y="187" font-family="Segoe UI, Inter, -apple-system, Roboto, sans-serif" font-size="15.5" fill="#7DA2C2">Direct Play &amp; Passthrough · Cloudflare WAF · Offline · AI</text>
 
     <!-- Platform pills -->
@@ -165,7 +165,7 @@
 
       <!-- Bottom status toast mockup -->
       <rect x="782" y="274" width="346" height="24" rx="7" fill="#0A1F33" stroke="#28C9F7" stroke-opacity="0.32"/>
-      <text x="795" y="290" font-family="Segoe UI, Inter, sans-serif" font-size="10" fill="#B4C6D8">LAN (2 s) → Cloudflare WAF fallback · X-EmbyPlayer-Token</text>
+      <text x="795" y="290" font-family="Segoe UI, Inter, sans-serif" font-size="10" fill="#B4C6D8">LAN (2 s) → Cloudflare WAF fallback · X-SferaPlay-Token</text>
       <circle cx="1113" cy="286" r="4" fill="#4CAF50"/>
     </g>
 

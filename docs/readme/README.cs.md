@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../screenshots/home.png" alt="EmbyPlayer — Domovská obrazovka" width="100%" />
+  <img src="../screenshots/home.png" alt="SferaPlay — Domovská obrazovka" width="100%" />
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
   <a href="../../LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-blue.svg" /></a>
 </p>
 
-Rychlý, moderní multiplatformní klient pro **Emby Server**. Sdílené UI a logika v **Kotlin Multiplatform + Compose Multiplatform** pohání **Android (telefon, tablet, Android TV, Android Auto — audio)**, **Desktop (Windows, Linux, macOS)** i hotový **Raspberry Pi / Linux kiosk** z jedné kódové základny.
+Rychlý, moderní multiplatformní klient pro **Emby Server** a **Jellyfin Server**. Sdílené UI a logika v **Kotlin Multiplatform + Compose Multiplatform** pohání **Android (telefon, tablet, Android TV, Android Auto — audio)**, **Desktop (Windows, Linux, macOS)** i hotový **Raspberry Pi / Linux kiosk** z jedné kódové základny.
 
 ---
 
@@ -37,11 +37,12 @@ Rychlý, moderní multiplatformní klient pro **Emby Server**. Sdílené UI a lo
 - [Platformy a přehrávací enginy](#platformy-a-přehrávací-enginy)
 - [Vestavěný YouTube přehrávač](#vestavěný-youtube-přehrávač)
 - [Dvoupanelový správce souborů](#dvoupanelový-správce-souborů)
-- [Výchozí launcher na Android TV (vypnutí originálního Google TV launcheru)](#výchozí-launcher-na-android-tv-vypnutí-originálního-google-tv-launcheru)
+- [Počasí a GeoIP lokalizace](#počasí-a-geoip-lokalizace)
+- [Výchozí launcher na Android TV, digitální asistent a mapovatelná tlačítka](#výchozí-launcher-na-android-tv-digitální-asistent-a-mapovatelná-tlačítka)
 - [Samoaktualizace v aplikaci](#samoaktualizace-v-aplikaci)
 - [Raspberry Pi / Linux kiosk režim](#raspberry-pi--linux-kiosk-režim)
 - [Cloudflare WAF návod (vzdálený přístup s vlastním tokenem)](#cloudflare-waf-návod-vzdálený-přístup-s-vlastním-tokenem)
-- [Přenos konfigurace (`EMBYCFG:` a QR kód)](#přenos-konfigurace-embycfg-a-qr-kód)
+- [Přenos konfigurace (`SFERACFG:` a QR kód)](#přenos-konfigurace-sferacfg-a-qr-kód)
 - [Správa serveru a systémová nastavení](#správa-serveru-a-systémová-nastavení)
 - [Ovládání a klávesové zkratky](#ovládání-a-klávesové-zkratky)
 - [Kompilace a spuštění](#kompilace-a-spuštění)
@@ -69,13 +70,16 @@ Rychlý, moderní multiplatformní klient pro **Emby Server**. Sdílené UI a lo
 
 ## Hlavní funkce
 
+- **Podpora Emby i Jellyfin + MediaSegments** — funguje jak s **Emby Serverem**, tak s **Jellyfin Serverem**, včetně přeskočení úvodu/titulků (**Skip Intro / Credits**) přes `MediaSegments`.
 - **Moderní UI pro TV, dotyk i myš** — plynulá navigace D-Padem na Android TV, dotykové ovládání (včetně posouvání tahem) na telefonech, tabletech i kioskových displejích a podpora myši na desktopu (vodorovné tažení, `Shift` + kolečko, nenápadné šipky `‹`/`›` v řadách).
-- **Direct Play, Direct Stream i transkódování** — limit bitratu a maximální rozlišení Direct Play (4K / 1080p / 720p / 480p), preferovaný HEVC při transkódování a automatické přepínání rozlišení / obnovovací frekvence TV.
-- **Audio Passthrough** — AC-3, E-AC-3, TrueHD, DTS a DTS-HD bitstream s volitelným vícekanálovým PCM fallbackem a doladěním posunu zvuku i titulků.
+- **Direct Play, Direct Stream i transkódování** — limit bitratu a maximální rozlišení Direct Play (4K / 1080p / 720p / 480p), preferovaný HEVC při transkódování, nastavení rychlosti přehrávání a automatické přepínání rozlišení / obnovovací frekvence TV.
+- **Audio Passthrough** — AC-3, E-AC-3, TrueHD, DTS a DTS-HD bitstream s volitelným vícekanálovým PCM fallbackem a živým doladěním posunu zvuku i titulků.
 - **Plynulé sledování seriálů + ochrana před usnutím** — automatické přehrávání dalšího dílu **i přes konec série** (`S01E10 → S02E01`) a volitelná kontrola **„Stále sleduješ?“** po nastaveném počtu automaticky spuštěných epizod (výchozí 3., nastavitelné `Vypnuto` / `2.`–`6. díl`) se 60s odpočtem a zobrazením `SxxEyy • Název`.
 - **Offline stahování s notifikacemi** — filmy a epizody lze stáhnout z detailu i z kontextového menu do výchozí nebo **vlastní složky** (Android SAF / Desktop výběr složky). Notifikace se zobrazují v aplikaci (plovoucí karta + `%` odznak u *Nastavení*) i v OS (Android notifikace s průběhem / Desktop system tray).
-- **Cloudflare WAF + LAN failover** — aplikace nejdříve otestuje domácí LAN adresu (2 s) a mimo domov se automaticky přepne na vzdálenou URL s vlastní HTTP hlavičkou (`X-EmbyPlayer-Token`).
-- **Hlasové vyhledávání a AI asistent** — na Androidu systémové rozpoznávání řeči, na Desktopu offline **Vosk** (malý CS model, fallback EN). Volitelný AI asistent podporuje **Gemini**, **Groq**, **OpenAI**, **OpenRouter**, **Ollama (lokální)** i vlastní OpenAI-kompatibilní API.
+- **Cloudflare WAF + LAN failover** — aplikace nejdříve otestuje domácí LAN adresu (2 s) a mimo domov se automaticky přepne na vzdálenou URL s vlastní HTTP hlavičkou (`X-SferaPlay-Token`).
+- **Hlasové vyhledávání, digitální asistent a AI asistent** — na Androidu systémové rozpoznávání řeči (`SferaVoiceInteractionService` / `ACTION_ASSIST`), na Desktopu offline **Vosk** (malý CS model, fallback EN). Volitelný AI asistent podporuje **Gemini**, **Groq**, **OpenAI**, **OpenRouter**, **Ollama (lokální)** i vlastní OpenAI-kompatibilní API.
+- **Menu aplikací a mapovatelná tlačítka ovladače** — spouštění nainstalovaných Android aplikací přímo ze SferaPlay a vlastní přemapování tlačítek ovladače (včetně G10 `TV` / televizky, `TV Input`, barevných a streamovacích tlačítek) na funkce SferaPlay nebo libovolnou aplikaci s režimem učení.
+- **Počasí a GeoIP lokalizace** — samostatná obrazovka počasí (Open-Meteo) s ručním vyhledáváním měst, °C/°F, 9 jazyky a volitelnými překryvy hodin, data a počasí v horní liště, spořiči obrazovky i rohu přehrávače.
 - **Vyladěná TV navigace a překryvné vrstvy** — sjednocené průsvitné tlačítko `EstuaryBackButton` dosažitelné D-Padem na všech podobrazovkách, plný D-Pad fokus v chybovém banneru přehrávače (*Zkusit znovu* / *Úsporný stream*) a **spořič obrazovky i režim uspání v celoobrazovkovém `Dialog`u**, takže se vždy zobrazí *nad* otevřenými kontextovými menu a modály.
 - **Doplňkové funkce** — náhled na časové ose (live scrub preview), Sleep Timer, lokální i vzdálené trailery, playlisty na domovské obrazovce, stahování a stylování titulků, rodičovský zámek (PIN), disková cache knihovny a na Windows bezrámečkový Fullscreen s uložením stavu okna.
 
@@ -83,7 +87,7 @@ Rychlý, moderní multiplatformní klient pro **Emby Server**. Sdílené UI a lo
 
 ## Jazyky a obrazovková klávesnice
 
-EmbyPlayer obsahuje **9 vestavěných jazyků** a automatickou detekci systému (`AUTO`, fallback angličtina) s **okamžitým přepnutím bez restartu**:
+SferaPlay obsahuje **9 vestavěných jazyků** a automatickou detekci systému (`AUTO`, fallback angličtina) s **okamžitým přepnutím bez restartu**:
 
 | Kód | Jazyk | Vlastní název | Rozšířené rozložení OSK |
 | --- | --- | --- | --- |
@@ -112,7 +116,7 @@ EmbyPlayer obsahuje **9 vestavěných jazyků** a automatickou detekci systému 
 | --- | --- | --- |
 | **Android TV** | Media3 / ExoPlayer + `nextlib-media3ext` (FFmpeg) | D-Pad fokus, přepínání rozlišení a Hz TV, Audio Passthrough |
 | **Android telefon / tablet** | Media3 / ExoPlayer + `nextlib-media3ext` | Dotykové UI, PiP, `POST_NOTIFICATIONS` pro offline stahování |
-| **Android Auto** | `EmbyMediaLibraryService` (Media3) | **Pouze audio** (hudba, audioknihy, podcasty) — bezpečnostní omezení Android Auto |
+| **Android Auto** | `SferaMediaLibraryService` (Media3) | **Pouze audio** (hudba, audioknihy, podcasty) — bezpečnostní omezení Android Auto |
 | **Windows / Linux / macOS** | Přibalený **libmpv** (`MediaMP`) s fallbackem na `libVLC` / externí `mpv` | Všechny kodeky (`FFmpeg` + `dav1d` + `libass`), D3D11VA / VideoToolbox / VAAPI, Cloudflare HTTP hlavičky přímo v okně, bezrámečkový Fullscreen na Windows (`F11` / `Alt+Enter`) |
 | **Raspberry Pi / Linux kiosk** | Přibalený **libmpv** (`MediaMP`) pro arm64/x64 | Kiosk spouštěč, HDMI-CEC, dotykové posouvání, offline první start, OTA aktualizace |
 
@@ -142,31 +146,57 @@ Vestavěný **dvoupanelový správce souborů** inspirovaný Kodi v průsvitném
 
 ---
 
-## Výchozí launcher na Android TV (vypnutí originálního Google TV launcheru)
+## Počasí a GeoIP lokalizace
 
-EmbyPlayer obsahuje vlastní `HOME` alias (`cz.embyplayer/.HomeLauncherAlias`). Na Android TV boxech, kde má originální Google TV launcher (`com.google.android.tvlauncher`) vyšší prioritu (`priority=2`), ho lze bez rootu a bez odinstalace vypnout přes ADB pro uživatele `0`:
+SferaPlay obsahuje samostatnou obrazovku **Počasí** (`WeatherScreen`) napojenou na **Open-Meteo** s automatickým určením polohy přes GeoIP:
 
-> **Bezpečnostní kontrola:** Vždy se nejdřív ujisti, že je `cz.embyplayer/.HomeLauncherAlias` povolený, než vypneš originální launcher — ať box nezůstane bez `HOME` obrazovky.
+- **Ruční vyhledávání města** a přepínání **°C / °F** v všech **9 jazycích rozhraní**.
+- Volitelné kompaktní **hodiny, datum a počasí** v **horní liště**, **spořiči obrazovky** a **rohu přehrávače** (zkratka na ovladači: `Notification` / `TvTeletext`).
+
+---
+
+## Výchozí launcher na Android TV, digitální asistent a mapovatelná tlačítka
+
+SferaPlay obsahuje vlastní `HOME` alias (`cz.sferaplay/.HomeLauncherAlias`, režim `singleTask` — stisknutí **Domů** vždy zastaví přehrávání, zavře otevřené modály a bezpečně vrátí na Domovskou obrazovku) a vestavěný přehled **Aplikace** pro spouštění ostatních aplikací.
+
+### Digitální asistent (hlasové tlačítko / mikrofon)
+
+SferaPlay registruje `SferaVoiceInteractionService` (včetně `SferaVoiceInteractionSessionService` a `SferaRecognitionService`) a zpracovává `ACTION_ASSIST` / `VOICE_COMMAND`. V **Nastavení** lze SferaPlay jedním tlačítkem nastavit jako výchozího **digitálního asistenta** (`RoleManager.ROLE_ASSISTANT`), aby tlačítko mikrofonu na ovladači otevíralo přímo SferaPlay.
+
+### Mapovatelná tlačítka ovladače
+
+V sekci **Nastavení → Ovladač a mapování tlačítek** lze přemapovat tlačítka různých TV ovladačů (včetně G10 `TV` / televizky, `TV Input`, `Bookmark`, `Button 13/14`, barevných a streamovacích tlačítek YouTube/Netflix/Prime/Disney+):
+
+- **Režim učení (zachycení tlačítka)** — stačí stisknout libovolné nechráněné tlačítko na ovladači (navigace, `Zpět`, `Domů`, `Napájení` a hlasitost jsou chráněny z bezpečnostních důvodů).
+- **19 přednastavených tlačítek** pro rychlý výběr bez učení.
+- **Přiřazení akce nebo aplikace** — vybrané tlačítko může spustit funkci SferaPlay (Domů, Hledání, Oblíbené, AI asistent, YouTube, Počasí, Aplikace/Soubory, Nastavení…) nebo **libovolnou nainstalovanou aplikaci**.
+- **Globální zachytávání** přes službu přístupnosti `SferaSleepAccessibilityService` (`flagRequestFilterKeyEvents`) — funguje v aplikaci i kdekoli v systému.
+
+### Vypnutí originálního Google TV launcheru (volitelné)
+
+Na Android TV boxech, kde má originální Google TV launcher (`com.google.android.tvlauncher`) vyšší prioritu (`priority=2`), ho lze bez rootu a bez odinstalace vypnout přes ADB pro uživatele `0`:
+
+> **Bezpečnostní kontrola:** Vždy se nejdřív ujisti, že je `cz.sferaplay/.HomeLauncherAlias` povolený, než vypneš originální launcher — ať box nezůstane bez `HOME` obrazovky.
 
 ```bash
 # 1. Připojení k TV boxu po síti (nahraď IP adresou boxu)
 adb connect <IP_BOXU>:5555
 
-# 2. Ověř, že je HOME alias EmbyPlayeru aktivní
+# 2. Ověř, že je HOME alias SferaPlayu aktivní
 adb -s <IP_BOXU>:5555 shell cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.HOME
-adb -s <IP_BOXU>:5555 shell dumpsys package cz.embyplayer | findstr /C:"enabledComponents" /C:"HomeLauncherAlias"
+adb -s <IP_BOXU>:5555 shell dumpsys package cz.sferaplay | findstr /C:"enabledComponents" /C:"HomeLauncherAlias"
 
 # 3. Vypni originální Google TV launcher pro uživatele 0 (vratný krok)
 adb -s <IP_BOXU>:5555 shell pm disable-user --user 0 com.google.android.tvlauncher
 
-# 4. Ověř, že výchozí HOME je teď EmbyPlayer
+# 4. Ověř, že výchozí HOME je teď SferaPlay
 adb -s <IP_BOXU>:5555 shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
 ```
 
 Očekávaný výstup kroku 4:
 
 ```text
-cz.embyplayer/.HomeLauncherAlias
+cz.sferaplay/.HomeLauncherAlias
 ```
 
 Kdykoli můžeš originální Google TV launcher zase zapnout:
@@ -187,7 +217,7 @@ Kontrola a instalace aktualizací přímo z aplikace včetně **ověření kontr
 | --- | --- | --- |
 | **Windows** | `.msi` | Stažení, ověření SHA-256 a spuštění instalátoru |
 | **Linux Desktop** | `.deb` | Stažení, ověření SHA-256 a instalace přes `pkexec` |
-| **Raspberry Pi kiosk** | `.tar.gz` | Stažení, ověření SHA-256 a atomická aktualizace přes [`rpi/embyplayer-update.sh`](../../rpi/embyplayer-update.sh) |
+| **Raspberry Pi kiosk** | `.tar.gz` | Stažení, ověření SHA-256 a atomická aktualizace přes [`rpi/sferaplay-update.sh`](../../rpi/sferaplay-update.sh) |
 | **Android** | `.apk` | Stažení APK a předání systémovému instalátoru |
 
 > **Poznámka:** GitHub repozitář použitý pro aktualizace musí být veřejný (nebo přístupný) a obsahovat release tagy (`v*`) se soubory `.sha256`.
@@ -200,10 +230,10 @@ Proměň Raspberry Pi 4/5 (64-bit) nebo Linux mini-PC v dedikované multimediál
 
 - **Tvorba SD obrazu:** [`rpi/build-image.sh`](../../rpi/build-image.sh) vytváří bootovatelný kiosk obraz Raspberry Pi OS Lite (arm64) — automatizováno v [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml).
 - **Instalace na existující systém:** [`rpi/install-on-linux.sh`](../../rpi/install-on-linux.sh) a [`rpi/install-on-rpi.sh`](../../rpi/install-on-rpi.sh).
-- **Kiosk spouštěč a HDMI-CEC:** [`rpi/embyplayer-kiosk.sh`](../../rpi/embyplayer-kiosk.sh) a [`rpi/embyplayer-cec.py`](../../rpi/embyplayer-cec.py) pro ovládání TV ovladačem přes HDMI.
-- **Offline konfigurace prvního spuštění:** Zkopíruj [`rpi/embyplayer.conf.example`](../../rpi/embyplayer.conf.example) na `/boot/firmware/embyplayer.conf` (Wi-Fi země/SSID/heslo, časové pásmo, SSH, HDMI-CEC a volitelně Emby účet). [`rpi/embyplayer-firstboot.sh`](../../rpi/embyplayer-firstboot.sh) soubor aplikuje a nahradí za `embyplayer.conf.applied` bez hesel.
+- **Kiosk spouštěč a HDMI-CEC:** [`rpi/sferaplay-kiosk.sh`](../../rpi/sferaplay-kiosk.sh) a [`rpi/sferaplay-cec.py`](../../rpi/sferaplay-cec.py) pro ovládání TV ovladačem přes HDMI.
+- **Offline konfigurace prvního spuštění:** Zkopíruj [`rpi/sferaplay.conf.example`](../../rpi/sferaplay.conf.example) na `/boot/firmware/sferaplay.conf` (Wi-Fi země/SSID/heslo, časové pásmo, SSH, HDMI-CEC a volitelně Emby účet). [`rpi/sferaplay-firstboot.sh`](../../rpi/sferaplay-firstboot.sh) soubor aplikuje a nahradí za `sferaplay.conf.applied` bez hesel.
 - **Wi-Fi před přihlášením a dotykové ovládání:** Nastavení Wi-Fi rovnou z přihlašovací obrazovky, tažení prstem v seznamech a automatická detekce USB/BT klávesnice.
-- **Systémová oprávnění a OTA:** [`rpi/sudoers-embyplayer`](../../rpi/sudoers-embyplayer) a [`rpi/50-embyplayer-nm.rules`](../../rpi/50-embyplayer-nm.rules) udělují jen minimální oprávnění pro NetworkManager, napájení a [`rpi/embyplayer-update.sh`](../../rpi/embyplayer-update.sh).
+- **Systémová oprávnění a OTA:** [`rpi/sudoers-sferaplay`](../../rpi/sudoers-sferaplay) a [`rpi/50-sferaplay-nm.rules`](../../rpi/50-sferaplay-nm.rules) udělují jen minimální oprávnění pro NetworkManager, napájení a [`rpi/sferaplay-update.sh`](../../rpi/sferaplay-update.sh).
 
 Podrobnosti viz [`rpi/README.md`](../../rpi/README.md).
 
@@ -223,10 +253,10 @@ Zabezpeč Emby server vystavený přes **Cloudflare** (Tunnel nebo proxied DNS) 
 2. Nainstaluj `cloudflared` na svůj domácí server.
 3. V **Public Hostname** nastav směrování `emby.domena.cz` → `HTTP` → `192.168.1.50:8096`.
 
-### 2. Vygeneruj token v EmbyPlayeru
+### 2. Vygeneruj token v SferaPlayu
 
-1. Otevři **EmbyPlayer** → na přihlašovací obrazovce rozbal **Vzdálená adresa a vlastní token (Cloudflare)** (nebo v **Nastavení → Připojený Emby server a vzdálený přístup**).
-2. Vyplň vzdálenou adresu (např. `https://emby.domena.cz`), ponech hlavičku `X-EmbyPlayer-Token` a klikni na **Vygenerovat**.
+1. Otevři **SferaPlay** → na přihlašovací obrazovce rozbal **Vzdálená adresa a vlastní token (Cloudflare)** (nebo v **Nastavení → Připojený Emby server a vzdálený přístup**).
+2. Vyplň vzdálenou adresu (např. `https://emby.domena.cz`), ponech hlavičku `X-SferaPlay-Token` a klikni na **Vygenerovat**.
 3. Klikni na **Kopírovat CF WAF pravidlo**.
 
 ### 3. Vytvoř WAF Custom Rule v Cloudflare
@@ -235,7 +265,7 @@ Zabezpeč Emby server vystavený přes **Cloudflare** (Tunnel nebo proxied DNS) 
 2. Vlož výraz (názvy hlaviček Cloudflare normalizuje na malá písmena):
 
    ```text
-   (http.host eq "emby.domena.cz") and not any(http.request.headers["x-embyplayer-token"][*] eq "<TVŮJ_VYGENEROVANÝ_TOKEN>")
+   (http.host eq "emby.domena.cz") and not any(http.request.headers["x-sferaplay-token"][*] eq "<TVŮJ_VYGENEROVANÝ_TOKEN>")
    ```
 
 3. Vyber akci **Block** a klikni na **Deploy**.
@@ -243,17 +273,17 @@ Zabezpeč Emby server vystavený přes **Cloudflare** (Tunnel nebo proxied DNS) 
 ### 4. Automatické přepínání LAN ↔ Remote
 
 - Aplikace vždy nejdříve vyzkouší **lokální LAN** (limit **2 s**).
-- Doma komunikuje přímo po LAN bez odesílání tokenu přes internet; mimo domov se automaticky přepne na **vzdálenou URL** s hlavičkou `X-EmbyPlayer-Token`.
+- Doma komunikuje přímo po LAN bez odesílání tokenu přes internet; mimo domov se automaticky přepne na **vzdálenou URL** s hlavičkou `X-SferaPlay-Token`.
 
 ---
 
-## Přenos konfigurace (`EMBYCFG:` a QR kód)
+## Přenos konfigurace (`SFERACFG:` a QR kód)
 
 1. Na nastaveném zařízení otevři **Nastavení → Připojený Emby server a vzdálený přístup**.
-2. **Naskenuj QR kód** telefonem nebo zkopíruj kód začínající **`EMBYCFG:`**.
-3. Na druhém zařízení jej vlož do pole **Import konfigu (`EMBYCFG:...`)** a potvrď **Import**.
+2. **Naskenuj QR kód** telefonem nebo zkopíruj kód začínající **`SFERACFG:`**.
+3. Na druhém zařízení jej vlož do pole **Import konfigu (`SFERACFG:...`)** a potvrď **Import**.
 
-> Kód `EMBYCFG:` obsahuje URL, název hlavičky, token i případný AI API klíč v Base64URL — **zacházej s ním jako s heslem**.
+> Kód `SFERACFG:` obsahuje URL, název hlavičky, token i případný AI API klíč v Base64URL — **zacházej s ním jako s heslem**.
 
 ---
 
@@ -272,23 +302,41 @@ Zabezpeč Emby server vystavený přes **Cloudflare** (Tunnel nebo proxied DNS) 
 | --- | --- |
 | `↑` `↓` `←` `→` | Navigace po dlaždicích a panelech |
 | `Enter` / `OK` | Potvrzení / otevření položky |
-| `Menu` / `Info` / dlouhé podržení | Kontextové menu (včetně offline stahování) |
+| `Home` / `Tv` / `Guide` | Zastavení přehrávání, zavření dialogů a návrat Domů |
+| `Menu` / `Settings` / `Button13` | Otevření Nastavení / kontextového menu (na položce) |
+| `Info` | Kontextové menu / informace o položce (včetně offline stahování) |
+| `Bookmark` | Přidat / odebrat z oblíbených |
 | `Esc` / `Backspace` / `Zpět` | Návrat zpět / zavření dialogu |
-| `F2` / `Search` / `VoiceAssist` | Hlasové vyhledávání |
+| `F2` / `Search` / `VoiceAssist` / `Assist` | Hlasové vyhledávání (jako digitální asistent funguje globálně) |
+| `ProgRed` / `ProgGreen` / `ProgYellow` / `ProgBlue` | Hledání / Oblíbené / AI asistent / Aplikace a Soubory |
+| `Button4` / `AllApps` | Vestavěný YouTube / Aplikace a Soubory |
+| `Notification` / `TvTeletext` | Otevření obrazovky Počasí |
+| `ChannelUp` / `PageUp` a `ChannelDown` / `PageDown` | Posun po stránkách nahoru / dolů |
+| `MediaPlayPause` / `MediaPlay` | Play / Pause |
 | `F11` nebo `Alt+Enter` *(Desktop)* | Přepnutí Fullscreen (stav se pamatuje) |
 | `Alt+F4` *(Desktop)* | Ukončení s uložením pozice přehrávání a stavu okna |
 | `Mezerník` *(Desktop, přehrávání)* | Play / Pause |
+
+> **Tip:** Většinu ne-navigačních tlačítek na ovladači lze přemapovat na vlastní akci nebo libovolnou aplikaci v **Nastavení → Ovladač a mapování tlačítek**.
 
 ### Během přehrávání videa
 
 | Klávesa | Akce |
 | --- | --- |
-| `Mezerník` / `MediaPlayPause` | Play / Pause |
+| `Mezerník` / `MediaPlayPause` / `MediaPlay` / `MediaPause` | Play / Pause |
 | `←` / `MediaRewind` *(skryté OSD)* | Skok zpět o **10 s** |
 | `→` / `MediaFastForward` *(skryté OSD)* | Skok vpřed o **30 s** |
 | `↑` / `↓` *(skryté OSD, více kapitol)* | Přesun po kapitolách (jinak zobrazí OSD) |
+| `ChannelUp` / `PageUp` a `ChannelDown` / `PageDown` | Další / předchozí kapitola nebo epizoda |
 | `MediaPrevious` / `MediaNext` | Předchozí / další kapitola nebo položka |
-| `Enter` / `OK` / `Info` / `Menu` | Zobrazení OSD ovládání |
+| `0`–`9` / `NumPad0`–`9` | Skok na **0 %** – **90 %** délky videa |
+| `Enter` / `OK` / `Info` | Zobrazení OSD ovládání / informací |
+| `Menu` / `Settings` / `Button13` | Otevření nabídky nástrojů přehrávání |
+| `Captions` / `TvTeletext` / `ProgGreen` | Výběr titulků |
+| `MediaAudioTrack` / `ProgRed` | Výběr zvukové stopy |
+| `ProgYellow` | Přeskočit intro (v okně intra), jinak synchronizace zvuku/titulků |
+| `ProgBlue` | Kapitoly / OSD |
+| `Bookmark` | Přidat / odebrat z oblíbených |
 | `Backspace` / `MediaStop` | Zastavení přehrávání |
 
 ---
@@ -306,7 +354,7 @@ Zabezpeč Emby server vystavený přes **Cloudflare** (Tunnel nebo proxied DNS) 
 
 ```bash
 git clone https://github.com/Veisen/SferaPlay.git
-cd EmbyPlayer
+cd SferaPlay
 
 # Android APK
 ./gradlew :app:assembleDebug
@@ -331,7 +379,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 Vytvoř v kořeni projektu soubor `keystore.properties` *(v `.gitignore`, necommituj!)*:
 
 ```properties
-storeFile=embyplayer-release.jks
+storeFile=sferaplay-release.jks
 storePassword=<HESLO_KEYSTORU>
 keyAlias=<ALIAS_KLICE>
 keyPassword=<HESLO_KLICE>
@@ -351,8 +399,8 @@ keyPassword=<HESLO_KLICE>
 
 | Typ dat | Android | Desktop / Raspberry Pi |
 | --- | --- | --- |
-| **Offline stahování** | `Android/data/cz.embyplayer/files/Download/EmbyPlayer/` | `~/Downloads/EmbyPlayer/` |
-| **Cache knihovny** | `<app cache>/emby_player_cache/` | `~/.embyplayer/cache/` |
+| **Offline stahování** | `Android/data/cz.sferaplay/files/Download/SferaPlay/` | `~/Downloads/SferaPlay/` |
+| **Cache knihovny** | `<app cache>/sferaplay_cache/` | `~/.sferaplay/cache/` |
 | **Index stažených souborů** | `downloads.json` | `downloads.json` |
 
 ---
@@ -370,7 +418,7 @@ flowchart TD
 
     Shared --> UI["ui/ — Obrazovky, OSD, OSK, dialogy, QR"]
     Shared --> I18N["i18n/ — AppLanguage a 9 jazyků AppStrings"]
-    Shared --> State["state/ — EmbyAppViewModel"]
+    Shared --> State["state/ — SferaAppViewModel"]
     Shared --> Emby["emby/ — API klient, DeviceProfile, LAN failover"]
     Shared --> Voice["voice/ — Hlasové příkazy & AI asistent"]
     App --> Media3["Media3 / ExoPlayer + nextlib · MediaLibraryService"]

@@ -2,4 +2,4 @@
 *.py text eol=lf
 *.rules text eol=lf
 *.conf.example text eol=lf
-rpi/sudoers-embyplayer text eol=lf
+rpi/sudoers-sferaplay text eol=lf

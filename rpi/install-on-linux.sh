@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Univerzální idempotentní instalátor EmbyPlayer Kiosk pro:
+# Univerzální idempotentní instalátor SferaPlay Kiosk pro:
 #   - Raspberry Pi OS Lite (64-bit): RPi 2 v1.2 / RPi 3 / Zero 2 W / RPi 4 / RPi 5
 #   - Armbian Minimal (Debian/Ubuntu ARM64): Amlogic, Allwinner, Rockchip (Orange Pi, Radxa, Odroid, ...)
 #   - Obecný Debian / Ubuntu (ARM64 i x86_64, např. Intel/AMD mini PC / HTPC)
@@ -83,7 +83,7 @@ elif [ "$FORCE_LOW_RAM" = "auto" ] && [ "$TOTAL_RAM_MB" -le 1600 ]; then
     LOW_RAM_ACTIVE="1"
 fi
 
-echo "=== EmbyPlayer Kiosk Instalátor ==="
+echo "=== SferaPlay Kiosk Instalátor ==="
 echo "Zařízení : $BOARD_MODEL"
 echo "Arch     : $ARCH | RAM: ${TOTAL_RAM_MB} MB | Low-RAM režim: $( [ "$LOW_RAM_ACTIVE" = "1" ] && echo "ANO" || echo "NE" )"
 echo "Uživatel : $KIOSK_USER"
@@ -206,63 +206,63 @@ for grp in video render audio input netdev bluetooth plugdev dialout; do
     fi
 done
 
-echo "=== 3/7 Instalace aplikace do /opt/embyplayer ==="
+echo "=== 3/7 Instalace aplikace do /opt/sferaplay ==="
 if [ -n "$DIST_DIR" ] && [ -d "$DIST_DIR" ]; then
-    rm -rf /opt/embyplayer
-    mkdir -p /opt/embyplayer
-    cp -a "$DIST_DIR"/. /opt/embyplayer/
+    rm -rf /opt/sferaplay
+    mkdir -p /opt/sferaplay
+    cp -a "$DIST_DIR"/. /opt/sferaplay/
 else
-    echo "Poznámka: Nebyl předán adresář distributable – předpokládám, že /opt/embyplayer již existuje."
+    echo "Poznámka: Nebyl předán adresář distributable – předpokládám, že /opt/sferaplay již existuje."
 fi
-if [ -d /opt/embyplayer ]; then
-    chown -R root:root /opt/embyplayer
-    chmod -R a+rX /opt/embyplayer
-    if [ -f /opt/embyplayer/bin/EmbyPlayer ]; then
-        chmod +x /opt/embyplayer/bin/EmbyPlayer
+if [ -d /opt/sferaplay ]; then
+    chown -R root:root /opt/sferaplay
+    chmod -R a+rX /opt/sferaplay
+    if [ -f /opt/sferaplay/bin/SferaPlay ]; then
+        chmod +x /opt/sferaplay/bin/SferaPlay
     fi
 fi
 
 echo "=== 4/7 Konfigurace prostředí, Low-RAM profilu a HDMI-CEC ==="
-install -m 0755 "$SCRIPT_DIR/embyplayer-kiosk.sh" /usr/local/bin/embyplayer-kiosk.sh
-install -m 0755 "$SCRIPT_DIR/embyplayer-cec.py" /usr/local/bin/embyplayer-cec.py
-if [ -f "$SCRIPT_DIR/embyplayer-update.sh" ]; then
-    install -m 0755 "$SCRIPT_DIR/embyplayer-update.sh" /usr/local/bin/embyplayer-update.sh
+install -m 0755 "$SCRIPT_DIR/sferaplay-kiosk.sh" /usr/local/bin/sferaplay-kiosk.sh
+install -m 0755 "$SCRIPT_DIR/sferaplay-cec.py" /usr/local/bin/sferaplay-cec.py
+if [ -f "$SCRIPT_DIR/sferaplay-update.sh" ]; then
+    install -m 0755 "$SCRIPT_DIR/sferaplay-update.sh" /usr/local/bin/sferaplay-update.sh
 fi
-if [ -f "$SCRIPT_DIR/embyplayer-firstboot.sh" ]; then
-    install -m 0755 "$SCRIPT_DIR/embyplayer-firstboot.sh" /usr/local/bin/embyplayer-firstboot.sh
-    cat >/etc/systemd/system/embyplayer-firstboot.service <<EOF
+if [ -f "$SCRIPT_DIR/sferaplay-firstboot.sh" ]; then
+    install -m 0755 "$SCRIPT_DIR/sferaplay-firstboot.sh" /usr/local/bin/sferaplay-firstboot.sh
+    cat >/etc/systemd/system/sferaplay-firstboot.service <<EOF
 [Unit]
-Description=EmbyPlayer offline first-boot configuration
-Before=getty@tty1.service embyplayer-cec.service
+Description=SferaPlay offline first-boot configuration
+Before=getty@tty1.service sferaplay-cec.service
 After=local-fs.target NetworkManager.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/embyplayer-firstboot.sh $KIOSK_USER
+ExecStart=/usr/local/bin/sferaplay-firstboot.sh $KIOSK_USER
 RemainAfterExit=yes
 
 [Install]
 WantedBy=multi-user.target
 EOF
-    systemctl enable embyplayer-firstboot.service >/dev/null 2>&1 || true
+    systemctl enable sferaplay-firstboot.service >/dev/null 2>&1 || true
 fi
-mkdir -p /etc/embyplayer
-if [ -f "$SCRIPT_DIR/embyplayer.conf.example" ]; then
-    install -m 0644 "$SCRIPT_DIR/embyplayer.conf.example" /etc/embyplayer/embyplayer.conf.example
+mkdir -p /etc/sferaplay
+if [ -f "$SCRIPT_DIR/sferaplay.conf.example" ]; then
+    install -m 0644 "$SCRIPT_DIR/sferaplay.conf.example" /etc/sferaplay/sferaplay.conf.example
     if [ -d /boot/firmware ]; then
-        install -m 0644 "$SCRIPT_DIR/embyplayer.conf.example" /boot/firmware/embyplayer.conf.example
+        install -m 0644 "$SCRIPT_DIR/sferaplay.conf.example" /boot/firmware/sferaplay.conf.example
     elif [ -d /boot ]; then
-        install -m 0644 "$SCRIPT_DIR/embyplayer.conf.example" /boot/embyplayer.conf.example
+        install -m 0644 "$SCRIPT_DIR/sferaplay.conf.example" /boot/sferaplay.conf.example
     fi
 fi
 
-cat >/etc/default/embyplayer <<EOF
+cat >/etc/default/sferaplay <<EOF
 # Generováno skriptem install-on-linux.sh
-EMBYPLAYER_LOW_RAM=$LOW_RAM_ACTIVE
-EMBYPLAYER_ARCH=$ARCH
-EMBYPLAYER_IS_RPI=$IS_RPI
-EMBYPLAYER_IS_ARMBIAN=$IS_ARMBIAN
-EMBYPLAYER_USER=$KIOSK_USER
+SFERAPLAY_LOW_RAM=$LOW_RAM_ACTIVE
+SFERAPLAY_ARCH=$ARCH
+SFERAPLAY_IS_RPI=$IS_RPI
+SFERAPLAY_IS_ARMBIAN=$IS_ARMBIAN
+SFERAPLAY_USER=$KIOSK_USER
 EOF
 
 if [ "$LOW_RAM_ACTIVE" = "1" ] && [ -f /etc/default/zramswap ]; then
@@ -275,31 +275,31 @@ EOF
 fi
 
 if [ "$INSTALL_CEC" = "1" ]; then
-    cat >/etc/systemd/system/embyplayer-cec.service <<'EOF'
+    cat >/etc/systemd/system/sferaplay-cec.service <<'EOF'
 [Unit]
-Description=EmbyPlayer HDMI-CEC uinput bridge
+Description=SferaPlay HDMI-CEC uinput bridge
 After=multi-user.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /usr/local/bin/embyplayer-cec.py
+ExecStart=/usr/bin/python3 /usr/local/bin/sferaplay-cec.py
 Restart=always
 RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
 EOF
-    echo "uinput" >/etc/modules-load.d/embyplayer-uinput.conf
+    echo "uinput" >/etc/modules-load.d/sferaplay-uinput.conf
 fi
 
 echo "=== 5/7 Sudoers & polkit oprávnění ==="
-sed "s/^emby /$KIOSK_USER /" "$SCRIPT_DIR/sudoers-embyplayer" >/etc/sudoers.d/embyplayer
-chmod 0440 /etc/sudoers.d/embyplayer
-visudo -cf /etc/sudoers.d/embyplayer
+sed "s/^emby /$KIOSK_USER /" "$SCRIPT_DIR/sudoers-sferaplay" >/etc/sudoers.d/sferaplay
+chmod 0440 /etc/sudoers.d/sferaplay
+visudo -cf /etc/sudoers.d/sferaplay
 
 mkdir -p /etc/polkit-1/rules.d
-sed "s/\"emby\"/\"$KIOSK_USER\"/g" "$SCRIPT_DIR/50-embyplayer-nm.rules" >/etc/polkit-1/rules.d/50-embyplayer-nm.rules
-chmod 0644 /etc/polkit-1/rules.d/50-embyplayer-nm.rules
+sed "s/\"emby\"/\"$KIOSK_USER\"/g" "$SCRIPT_DIR/50-sferaplay-nm.rules" >/etc/polkit-1/rules.d/50-sferaplay-nm.rules
+chmod 0644 /etc/polkit-1/rules.d/50-sferaplay-nm.rules
 
 echo "=== 6/7 Auto-login na tty1 a auto-start cage kiosku ==="
 if [ "$DISABLE_FIRSTBOOT_WIZARD" = "auto" ]; then
@@ -359,7 +359,7 @@ systemctl set-default multi-user.target >/dev/null 2>&1 || true
 KIOSK_HOME="$(getent passwd "$KIOSK_USER" | cut -d: -f6)"
 cat >"$KIOSK_HOME/.bash_profile" <<'EOF'
 if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty)" = "/dev/tty1" ]; then
-    exec /usr/local/bin/embyplayer-kiosk.sh
+    exec /usr/local/bin/sferaplay-kiosk.sh
 fi
 EOF
 chown "$KIOSK_USER:$KIOSK_USER" "$KIOSK_HOME/.bash_profile"
@@ -367,9 +367,9 @@ chown "$KIOSK_USER:$KIOSK_USER" "$KIOSK_HOME/.bash_profile"
 systemctl enable NetworkManager.service >/dev/null 2>&1 || true
 systemctl enable bluetooth.service >/dev/null 2>&1 || true
 if [ "$INSTALL_CEC" = "1" ] && { [ -e /dev/cec0 ] || [ "$FORCE_ENABLE_CEC" = "1" ]; }; then
-    systemctl enable embyplayer-cec.service >/dev/null 2>&1 || true
+    systemctl enable sferaplay-cec.service >/dev/null 2>&1 || true
 elif [ "$INSTALL_CEC" = "1" ]; then
-    echo "Poznámka: /dev/cec0 nenalezen – služba embyplayer-cec.service je připravená, ale není automaticky spuštěná."
+    echo "Poznámka: /dev/cec0 nenalezen – služba sferaplay-cec.service je připravená, ale není automaticky spuštěná."
 fi
 
 loginctl enable-linger "$KIOSK_USER" >/dev/null 2>&1 || true
@@ -385,7 +385,7 @@ if [ "$TOUCH_CONFIG_TXT" = "1" ]; then
     elif [ -f /boot/config.txt ]; then
         CONFIG_TXT="/boot/config.txt"
     fi
-    if [ -n "$CONFIG_TXT" ] && ! grep -q "EmbyPlayer Kiosk" "$CONFIG_TXT"; then
+    if [ -n "$CONFIG_TXT" ] && ! grep -q "SferaPlay Kiosk" "$CONFIG_TXT"; then
         {
             echo ""
             cat "$SCRIPT_DIR/config.txt.snippet"
@@ -407,4 +407,4 @@ if [ "$LOW_RAM_ACTIVE" = "1" ]; then
     echo "Low-RAM režim aktivní (JVM heap limit + zram swap + MALLOC_ARENA_MAX=2)."
     echo "Doporučeno pro RPi 2 v1.2 / RPi 3 / Zero 2 W / 1GB desky (1080p H.264)."
 fi
-echo "Po restartu se EmbyPlayer spustí automaticky přes cage (Wayland)."
+echo "Po restartu se SferaPlay spustí automaticky přes cage (Wayland)."

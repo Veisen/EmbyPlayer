@@ -44,7 +44,7 @@ curl -fSL "$BASE_URL" -o "$WORK_DIR/base.img.xz"
 xz -d "$WORK_DIR/base.img.xz"
 IMG_FILE="$WORK_DIR/base.img"
 
-echo "=== 2/5 Zvětšuji obraz o 1.5 GB pro EmbyPlayer a balíčky ==="
+echo "=== 2/5 Zvětšuji obraz o 1.5 GB pro SferaPlay a balíčky ==="
 truncate -s +1536M "$IMG_FILE"
 parted -s "$IMG_FILE" resizepart 2 100%
 
@@ -71,19 +71,19 @@ fi
 # DNS uvnitř chrootu
 cp -L /etc/resolv.conf "$MOUNT_DIR/etc/resolv.conf" || true
 
-echo "=== 4/5 Kopíruji EmbyPlayer & spouštím instalaci v chrootu ==="
-rm -rf "$MOUNT_DIR/opt/embyplayer" "$MOUNT_DIR/tmp/emby-rpi"
-mkdir -p "$MOUNT_DIR/opt/embyplayer" "$MOUNT_DIR/tmp/emby-rpi"
-cp -a "$DIST_DIR"/. "$MOUNT_DIR/opt/embyplayer/"
-cp -a "$SCRIPT_DIR"/. "$MOUNT_DIR/tmp/emby-rpi/"
-chmod +x "$MOUNT_DIR/tmp/emby-rpi/install-on-rpi.sh"
+echo "=== 4/5 Kopíruji SferaPlay & spouštím instalaci v chrootu ==="
+rm -rf "$MOUNT_DIR/opt/sferaplay" "$MOUNT_DIR/tmp/sferaplay-rpi"
+mkdir -p "$MOUNT_DIR/opt/sferaplay" "$MOUNT_DIR/tmp/sferaplay-rpi"
+cp -a "$DIST_DIR"/. "$MOUNT_DIR/opt/sferaplay/"
+cp -a "$SCRIPT_DIR"/. "$MOUNT_DIR/tmp/sferaplay-rpi/"
+chmod +x "$MOUNT_DIR/tmp/sferaplay-rpi/install-on-rpi.sh"
 
-chroot "$MOUNT_DIR" /tmp/emby-rpi/install-on-rpi.sh --config-txt --enable-cec --disable-firstboot-wizard
+chroot "$MOUNT_DIR" /tmp/sferaplay-rpi/install-on-rpi.sh --config-txt --enable-cec --disable-firstboot-wizard
 
 echo "=== Kontrola výsledné konfigurace kiosku ==="
 chroot "$MOUNT_DIR" bash -c '
     echo "emby user      : $(id emby 2>&1 || true)"
-    echo "SferaPlay bin  : $(ls -l /opt/embyplayer/bin/SferaPlay /opt/embyplayer/bin/EmbyPlayer 2>&1 || true)"
+    echo "SferaPlay bin  : $(ls -l /opt/sferaplay/bin/SferaPlay 2>&1 || true)"
     echo "cage           : $(command -v cage 2>&1 || echo CHYBI)"
     echo "Xwayland       : $(command -v Xwayland 2>&1 || echo CHYBI)"
     echo "libGL          : $(ldconfig -p 2>/dev/null | grep -m1 "libGL\.so\.1" || echo CHYBI)"
@@ -98,7 +98,7 @@ chroot "$MOUNT_DIR" bash -c '
 '
 
 # Vyčištění dočasných souborů a apt cache pro menší výsledný obraz
-rm -rf "$MOUNT_DIR/tmp/emby-rpi"
+rm -rf "$MOUNT_DIR/tmp/sferaplay-rpi"
 chroot "$MOUNT_DIR" apt-get clean
 rm -rf "$MOUNT_DIR/var/lib/apt/lists/"*
 if [ "$(uname -m)" != "aarch64" ]; then

@@ -1,2 +1,2 @@
-name: EMBYPLAYER
-desc: EmbyPlayer minimal Buildroot external tree (experimental RPi4 kiosk)
+name: SFERAPLAY
+desc: SferaPlay minimal Buildroot external tree (experimental RPi4 kiosk)

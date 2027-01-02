@@ -1,1 +1,1 @@
-include $(sort $(wildcard $(BR2_EXTERNAL_EMBYPLAYER_PATH)/package/*/*.mk))
+include $(sort $(wildcard $(BR2_EXTERNAL_SFERAPLAY_PATH)/package/*/*.mk))

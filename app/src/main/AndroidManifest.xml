@@ -78,7 +78,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.EmbyPlayer"
+        android:theme="@style/Theme.SferaPlay"
         android:usesCleartextTraffic="true">
 
         <!-- Android Auto Media browsing (Audio / Music / Audiobooks while driving) -->
@@ -95,7 +95,7 @@
             android:name=".MainActivity"
             android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout|density"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustNothing">
             <intent-filter>
@@ -111,7 +111,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="embyplayer" />
+                <data android:scheme="sferaplay" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
@@ -132,7 +138,7 @@
 
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="cz.embyplayer.fileprovider"
+            android:authorities="cz.sferaplay.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
@@ -141,7 +147,7 @@
         </provider>
 
         <service
-            android:name=".EmbyMediaLibraryService"
+            android:name=".SferaMediaLibraryService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
@@ -151,7 +157,7 @@
         </service>
 
         <service
-            android:name=".EmbySleepAccessibilityService"
+            android:name=".SferaSleepAccessibilityService"
             android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
@@ -159,7 +165,35 @@
             </intent-filter>
             <meta-data
                 android:name="android.accessibilityservice"
-                android:resource="@xml/emby_sleep_accessibility" />
+                android:resource="@xml/sfera_sleep_accessibility" />
+        </service>
+
+        <service
+            android:name=".SferaVoiceInteractionService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/sfera_voice_interaction" />
+        </service>
+
+        <service
+            android:name=".SferaVoiceInteractionSessionService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <service
+            android:name=".SferaRecognitionService"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </service>
     </application>
 

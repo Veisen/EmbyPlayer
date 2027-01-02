@@ -10,7 +10,7 @@ plugins {
 
 kotlin {
     android {
-        namespace = "cz.embyplayer.shared"
+        namespace = "cz.sferaplay.shared"
         compileSdk {
             version = release(37) {
                 minorApiLevel = 1
@@ -20,6 +20,10 @@ kotlin {
 
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
+            freeCompilerArgs.addAll(
+                "-Xexpect-actual-classes",
+                "-Xreturn-value-checker=disable"
+            )
         }
 
         androidResources {
@@ -30,6 +34,10 @@ kotlin {
     jvm("desktop") {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
+            freeCompilerArgs.addAll(
+                "-Xexpect-actual-classes",
+                "-Xreturn-value-checker=disable"
+            )
         }
     }
 

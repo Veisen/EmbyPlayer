@@ -16,6 +16,7 @@ java {
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
+        freeCompilerArgs.add("-Xreturn-value-checker=disable")
     }
 }
 
@@ -48,7 +49,7 @@ dependencies {
 
 compose.desktop {
     application {
-        mainClass = "cz.embyplayer.desktop.MainKt"
+        mainClass = "cz.sferaplay.desktop.MainKt"
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
@@ -68,8 +69,8 @@ compose.desktop {
             )
 
             macOS {
-                bundleID = "cz.embyplayer.desktop"
-                iconFile.set(project.file("icons/embyplayer.icns"))
+                bundleID = "cz.sferaplay.desktop"
+                iconFile.set(project.file("icons/sferaplay.icns"))
                 infoPlist {
                     extraKeysRawXml = """
                         <key>NSMicrophoneUsageDescription</key>
@@ -78,13 +79,13 @@ compose.desktop {
                 }
             }
             windows {
-                iconFile.set(project.file("icons/embyplayer.ico"))
+                iconFile.set(project.file("icons/sferaplay.ico"))
                 menuGroup = "SferaPlay"
                 shortcut = true
                 upgradeUuid = "c7b9f8e2-4a61-4d3e-9f25-8a1e3c4b5d6f"
             }
             linux {
-                iconFile.set(project.file("icons/embyplayer.png"))
+                iconFile.set(project.file("icons/sferaplay.png"))
             }
         }
     }

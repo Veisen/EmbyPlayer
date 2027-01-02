@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.EmbyPlayer" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.SferaPlay" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">#12A0D7</item>
         <item name="colorPrimaryVariant">#0D1117</item>
         <item name="colorOnPrimary">#FFFFFF</item>

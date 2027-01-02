@@ -29,7 +29,7 @@ dependencyResolutionManagement {
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
-rootProject.name = "EmbyPlayer"
+rootProject.name = "SferaPlay"
 include(":shared")
 include(":app")
 include(":desktopApp")

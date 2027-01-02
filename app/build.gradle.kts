@@ -41,7 +41,7 @@ val hasReleaseSigning =
         releaseKeyPassword != null
 
 android {
-    namespace = "cz.embyplayer"
+    namespace = "cz.sferaplay"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -49,7 +49,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "cz.embyplayer"
+        applicationId = "cz.sferaplay"
         minSdk = 30
         targetSdk = 37
         versionCode = 8
@@ -89,6 +89,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
         isCoreLibraryDesugaringEnabled = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xreturn-value-checker=disable")
     }
 }
 

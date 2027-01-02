@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService="cz.sferaplay.SferaRecognitionService"
+    android:sessionService="cz.sferaplay.SferaVoiceInteractionSessionService"
+    android:settingsActivity="cz.sferaplay.MainActivity"
+    android:supportsAssist="true" />

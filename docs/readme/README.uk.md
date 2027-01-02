@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../screenshots/home.png" alt="EmbyPlayer — Головний екран" width="100%" />
+  <img src="../screenshots/home.png" alt="SferaPlay — Головний екран" width="100%" />
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
   <a href="../../LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-blue.svg" /></a>
 </p>
 
-Швидкий, сучасний мультиплатформний клієнт для **Emby Server**. Спільний інтерфейс і логіка на **Kotlin Multiplatform + Compose Multiplatform** працюють на **Android (телефон, планшет, Android TV, аудіо в Android Auto)**, **Desktop (Windows, Linux, macOS)** та в режимі **кіоску Raspberry Pi / Linux** з єдиної кодової бази.
+Швидкий, сучасний мультиплатформний клієнт для **Emby Server** та **Jellyfin Server**. Спільний інтерфейс і логіка на **Kotlin Multiplatform + Compose Multiplatform** працюють на **Android (телефон, планшет, Android TV, аудіо в Android Auto)**, **Desktop (Windows, Linux, macOS)** та в режимі **кіоску Raspberry Pi / Linux** з єдиної кодової бази.
 
 ---
 
@@ -39,7 +39,7 @@
 - [Самооновлення в додатку](#самооновлення-в-додатку)
 - [Режим кіоску Raspberry Pi / Linux](#режим-кіоску-raspberry-pi--linux)
 - [Cloudflare WAF (віддалений доступ з власним токеном)](#cloudflare-waf-віддалений-доступ-з-власним-токеном)
-- [Перенесення конфігурації (`EMBYCFG:` і QR-код)](#перенесення-конфігурації-embycfg-і-qr-код)
+- [Перенесення конфігурації (`SFERACFG:` і QR-код)](#перенесення-конфігурації-sferacfg-і-qr-код)
 - [Адміністрування сервера та системні налаштування](#адміністрування-сервера-та-системні-налаштування)
 - [Керування та гарячі клавіші](#керування-та-гарячі-клавіші)
 - [Збірка та запуск](#збірка-та-запуск)
@@ -72,15 +72,17 @@
 - **Audio Passthrough** — AC-3, E-AC-3, TrueHD, DTS та DTS-HD з опційним PCM fallback і налаштуванням затримки аудіо/субтитрів.
 - **Зручний перегляд серіалів** — автовідтворення наступної серії **навіть між сезонами** (`S01E10 → S02E01`) та опційна перевірка **«Ви ще дивитесь?»** (типово 3-тя; `Вимкнено` / `2`–`6`) з відліком 60 с.
 - **Офлайн-завантаження зі сповіщеннями** — із деталей або контекстного меню, з прогресом у додатку та в ОС.
-- **Cloudflare WAF + LAN failover** — спочатку перевіряє локальну мережу (2 с), а поза домом автоматично перемикається на віддалену URL із заголовком `X-EmbyPlayer-Token`.
+- **Cloudflare WAF + LAN failover** — спочатку перевіряє локальну мережу (2 с), а поза домом автоматично перемикається на віддалену URL із заголовком `X-SferaPlay-Token`.
 - **Голосовий пошук та ШІ-асистент** — системне розпізнавання Android та офлайн **Vosk** на ПК. Асистент підтримує **Gemini**, **Groq**, **OpenAI**, **OpenRouter**, **Ollama (локально)** і власні OpenAI-сумісні API.
-- **Додатково** — прев'ю на шкалі часу, таймер сну, трейлери, плейлисти, завантаження та стилізація субтитрів, батьківський PIN, дисковий кеш бібліотеки та повноекранний режим без рамок на Windows.
+- **Лаунчер Android TV, цифровий асистент і перепризначення кнопок** — аліас `HOME` (`cz.sferaplay/.HomeLauncherAlias`), список додатків, `SferaVoiceInteractionService` (`ACTION_ASSIST` для кнопки мікрофона) та налаштування кнопок пульта (зокрема G10 `TV`, режим захоплення та глобальне перехоплення через Спец. можливості).
+- **Погода й GeoIP** — екран Open-Meteo із пошуком міста, °C/°F та оверлеями годинника/дати/погоди у верхній панелі, заставці й плеєрі.
+- **Додатково** — MediaSegments (пропуск заставки й титрів), прев'ю на шкалі часу, швидкість відтворення, таймер сну, трейлери, плейлисти, завантаження та стилізація субтитрів, батьківський PIN, дисковий кеш бібліотеки та повноекранний режим без рамок на Windows.
 
 ---
 
 ## Мови та екранна клавіатура
 
-EmbyPlayer підтримує **9 вбудованих мов** і автовизначення системи (`AUTO`, резервна — англійська) з **миттєвим перемиканням без перезапуску**:
+SferaPlay підтримує **9 вбудованих мов** і автовизначення системи (`AUTO`, резервна — англійська) з **миттєвим перемиканням без перезапуску**:
 
 `AUTO` · `EN` (English) · `CS` (Čeština) · `SK` (Slovenčina) · `DE` (Deutsch) · `PL` (Polski) · `ES` (Español) · `FR` (Français) · `UK` (Українська) · `RU` (Русский)
 
@@ -95,7 +97,7 @@ EmbyPlayer підтримує **9 вбудованих мов** і автови�
 | --- | --- | --- |
 | **Android TV** | Media3 / ExoPlayer + `nextlib-media3ext` (FFmpeg) | D-Pad, перемикання роздільної здатності/Гц, Audio Passthrough |
 | **Android телефон / планшет** | Media3 / ExoPlayer + `nextlib-media3ext` | Сенсорний інтерфейс, PiP, `POST_NOTIFICATIONS` |
-| **Android Auto** | `EmbyMediaLibraryService` (Media3) | **Тільки аудіо** (музика, аудіокниги, подкасти) |
+| **Android Auto** | `SferaMediaLibraryService` (Media3) | **Тільки аудіо** (музика, аудіокниги, подкасти) |
 | **Windows / Linux / macOS** | Вбудований **libmpv** (`MediaMP`) + fallback `libVLC` / `mpv` | D3D11VA / VideoToolbox / VAAPI, нативні заголовки Cloudflare, повний екран Windows |
 | **Raspberry Pi / Linux Kiosk** | Вбудований **libmpv** (`MediaMP`) arm64/x64 | Лаунчер кіоску, HDMI-CEC, сенсор, офлайн-конфіг, OTA |
 
@@ -112,7 +114,7 @@ EmbyPlayer підтримує **9 вбудованих мов** і автови�
 Оновлення з **перевіркою SHA-256** і зрозумілими повідомленнями про помилки:
 - **Windows:** `.msi`
 - **Linux Desktop:** `.deb` через `pkexec`
-- **Raspberry Pi Kiosk:** `.tar.gz` через [`rpi/embyplayer-update.sh`](../../rpi/embyplayer-update.sh)
+- **Raspberry Pi Kiosk:** `.tar.gz` через [`rpi/sferaplay-update.sh`](../../rpi/sferaplay-update.sh)
 - **Android:** `.apk` через системний інсталятор
 
 ---
@@ -122,9 +124,9 @@ EmbyPlayer підтримує **9 вбудованих мов** і автови�
 Скрипти в [`rpi/`](../../rpi/):
 - [`rpi/build-image.sh`](../../rpi/build-image.sh) та [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml) — образ Raspberry Pi OS Lite (arm64).
 - [`rpi/install-on-linux.sh`](../../rpi/install-on-linux.sh) та [`rpi/install-on-rpi.sh`](../../rpi/install-on-rpi.sh) — інсталяція на наявний Linux.
-- [`rpi/embyplayer-kiosk.sh`](../../rpi/embyplayer-kiosk.sh) і [`rpi/embyplayer-cec.py`](../../rpi/embyplayer-cec.py) — кіоск і HDMI-CEC.
-- [`rpi/embyplayer.conf.example`](../../rpi/embyplayer.conf.example) → `/boot/firmware/embyplayer.conf` (застосовується [`rpi/embyplayer-firstboot.sh`](../../rpi/embyplayer-firstboot.sh) і замінюється на `embyplayer.conf.applied` без паролів).
-- Налаштування Wi-Fi до входу, сенсорне прокручування, [`rpi/sudoers-embyplayer`](../../rpi/sudoers-embyplayer) та [`rpi/50-embyplayer-nm.rules`](../../rpi/50-embyplayer-nm.rules). Детальніше в [`rpi/README.md`](../../rpi/README.md).
+- [`rpi/sferaplay-kiosk.sh`](../../rpi/sferaplay-kiosk.sh) і [`rpi/sferaplay-cec.py`](../../rpi/sferaplay-cec.py) — кіоск і HDMI-CEC.
+- [`rpi/sferaplay.conf.example`](../../rpi/sferaplay.conf.example) → `/boot/firmware/sferaplay.conf` (застосовується [`rpi/sferaplay-firstboot.sh`](../../rpi/sferaplay-firstboot.sh) і замінюється на `sferaplay.conf.applied` без паролів).
+- Налаштування Wi-Fi до входу, сенсорне прокручування, [`rpi/sudoers-sferaplay`](../../rpi/sudoers-sferaplay) та [`rpi/50-sferaplay-nm.rules`](../../rpi/50-sferaplay-nm.rules). Детальніше в [`rpi/README.md`](../../rpi/README.md).
 
 ---
 
@@ -135,20 +137,20 @@ EmbyPlayer підтримує **9 вбудованих мов** і автови�
 </p>
 
 1. Створіть **Cloudflare Tunnel (`cloudflared`)** із маршрутом `emby.domain.ua` → `HTTP` → `192.168.1.50:8096`.
-2. В EmbyPlayer вкажіть віддалений URL і заголовок `X-EmbyPlayer-Token`, натисніть **Згенерувати** та **Копіювати правило CF WAF**.
+2. В SferaPlay вкажіть віддалений URL і заголовок `X-SferaPlay-Token`, натисніть **Згенерувати** та **Копіювати правило CF WAF**.
 3. У **Cloudflare Dashboard → Security → WAF → Custom rules** створіть правило **Block**:
 
    ```text
-   (http.host eq "emby.domain.ua") and not any(http.request.headers["x-embyplayer-token"][*] eq "<ВАШ_ТОКЕН>")
+   (http.host eq "emby.domain.ua") and not any(http.request.headers["x-sferaplay-token"][*] eq "<ВАШ_ТОКЕН>")
    ```
 
 4. Додаток спочатку перевіряє локальну LAN (2 с), а поза домом використовує Cloudflare.
 
 ---
 
-## Перенесення конфігурації (`EMBYCFG:` і QR-код)
+## Перенесення конфігурації (`SFERACFG:` і QR-код)
 
-У **Налаштуваннях → Підключений Emby сервер і віддалений доступ** відскануйте **QR-код** або скопіюйте рядок **`EMBYCFG:`** і імпортуйте на іншому пристрої. *Ставтеся до нього як до пароля.*
+У **Налаштуваннях → Підключений Emby сервер і віддалений доступ** відскануйте **QR-код** або скопіюйте рядок **`SFERACFG:`** і імпортуйте на іншому пристрої. *Ставтеся до нього як до пароля.*
 
 ---
 
@@ -178,7 +180,7 @@ EmbyPlayer підтримує **9 вбудованих мов** і автови�
 
 ```bash
 git clone https://github.com/Veisen/SferaPlay.git
-cd EmbyPlayer
+cd SferaPlay
 
 ./gradlew :app:assembleDebug
 ./gradlew :app:assembleRelease
@@ -207,8 +209,8 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 | Тип даних | Android | Desktop / Raspberry Pi |
 | --- | --- | --- |
-| **Офлайн-завантаження** | `Android/data/cz.embyplayer/files/Download/EmbyPlayer/` | `~/Downloads/EmbyPlayer/` |
-| **Кеш бібліотеки** | `<app cache>/emby_player_cache/` | `~/.embyplayer/cache/` |
+| **Офлайн-завантаження** | `Android/data/cz.sferaplay/files/Download/SferaPlay/` | `~/Downloads/SferaPlay/` |
+| **Кеш бібліотеки** | `<app cache>/sferaplay_cache/` | `~/.sferaplay/cache/` |
 | **Індекс** | `downloads.json` | `downloads.json` |
 
 ---
@@ -226,7 +228,7 @@ flowchart TD
 
     Shared --> UI["ui/ — Екрани, OSD, OSK, діалоги, QR"]
     Shared --> I18N["i18n/ — AppLanguage і 9 мов AppStrings"]
-    Shared --> State["state/ — EmbyAppViewModel"]
+    Shared --> State["state/ — SferaAppViewModel"]
     Shared --> Emby["emby/ — API клієнт, DeviceProfile, LAN failover"]
     Shared --> Voice["voice/ — Голосові команди й ШІ-асистент"]
     App --> Media3["Media3 / ExoPlayer + nextlib · MediaLibraryService"]

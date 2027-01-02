@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../screenshots/home.png" alt="EmbyPlayer — Pantalla de inicio" width="100%" />
+  <img src="../screenshots/home.png" alt="SferaPlay — Pantalla de inicio" width="100%" />
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
   <a href="../../LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-blue.svg" /></a>
 </p>
 
-Un cliente multiplataforma rápido y moderno para **Emby Server**. La interfaz y la lógica compartidas en **Kotlin Multiplatform + Compose Multiplatform** impulsan **Android (teléfono, tableta, Android TV, audio en Android Auto)**, **Escritorio (Windows, Linux, macOS)** y un modo **kiosco Raspberry Pi / Linux** desde una única base de código.
+Un cliente multiplataforma rápido y moderno para **Emby Server** y **Jellyfin Server**. La interfaz y la lógica compartidas en **Kotlin Multiplatform + Compose Multiplatform** impulsan **Android (teléfono, tableta, Android TV, audio en Android Auto)**, **Escritorio (Windows, Linux, macOS)** y un modo **kiosco Raspberry Pi / Linux** desde una única base de código.
 
 ---
 
@@ -39,7 +39,7 @@ Un cliente multiplataforma rápido y moderno para **Emby Server**. La interfaz y
 - [Actualizador integrado](#actualizador-integrado)
 - [Modo kiosco Raspberry Pi / Linux](#modo-kiosco-raspberry-pi--linux)
 - [Guía de Cloudflare WAF (acceso remoto con token)](#guía-de-cloudflare-waf-acceso-remoto-con-token)
-- [Transferencia de configuración (`EMBYCFG:` y código QR)](#transferencia-de-configuración-embycfg-y-código-qr)
+- [Transferencia de configuración (`SFERACFG:` y código QR)](#transferencia-de-configuración-sferacfg-y-código-qr)
 - [Administración del servidor y controles del sistema](#administración-del-servidor-y-controles-del-sistema)
 - [Controles y atajos de teclado](#controles-y-atajos-de-teclado)
 - [Compilación y ejecución](#compilación-y-ejecución)
@@ -72,15 +72,17 @@ Un cliente multiplataforma rápido y moderno para **Emby Server**. La interfaz y
 - **Audio Passthrough** — AC-3, E-AC-3, TrueHD, DTS y DTS-HD con fallback PCM multicanal y ajuste de retardo de audio/subtítulos.
 - **Series sin interrupciones** — reproducción automática del siguiente episodio **incluso entre temporadas** (`S01E10 → S02E01`) y comprobación opcional **«¿Sigues viendo?»** (por defecto 3.º; `Desactivado` / `2`–`6`) con cuenta atrás de 60 s.
 - **Descargas sin conexión con notificaciones** — desde el detalle o el menú contextual, con progreso en la app y en el sistema.
-- **Cloudflare WAF + conmutación LAN** — prueba primero la red LAN local (2 s) y cambia automáticamente a la URL remota con `X-EmbyPlayer-Token`.
+- **Cloudflare WAF + conmutación LAN** — prueba primero la red LAN local (2 s) y cambia automáticamente a la URL remota con `X-SferaPlay-Token`.
 - **Búsqueda por voz y asistente de IA** — reconocimiento de Android en móvil/TV y **Vosk** sin conexión en escritorio. Asistente compatible con **Gemini**, **Groq**, **OpenAI**, **OpenRouter**, **Ollama (local)** y APIs compatibles con OpenAI.
-- **Extras** — vista previa en línea de tiempo, temporizador de apagado, tráilers, listas de reproducción, descarga y estilo de subtítulos, control parental (PIN), caché en disco y pantalla completa sin bordes en Windows.
+- **Launcher de Android TV, asistente digital y botones remapeables** — alias `HOME` (`cz.sferaplay/.HomeLauncherAlias`), cajón de apps, `SferaVoiceInteractionService` (`ACTION_ASSIST` para el botón de micrófono) y mapeo personalizable de botones del mando (incl. `TV` G10, modo captura e intercepción global por Accesibilidad).
+- **Clima y GeoIP** — pantalla Open-Meteo con búsqueda de ciudad, °C/°F y superposiciones de hora/fecha/clima en la barra superior, salvapantallas y reproductor.
+- **Extras** — MediaSegments (saltar intro/créditos), vista previa en línea de tiempo, velocidad de reproducción, temporizador de apagado, tráilers, listas de reproducción, descarga y estilo de subtítulos, control parental (PIN), caché en disco y pantalla completa sin bordes en Windows.
 
 ---
 
 ## Idiomas y teclado en pantalla
 
-EmbyPlayer incluye **9 idiomas** más detección automática del sistema (`AUTO`, inglés como respaldo) con **cambio en vivo sin reiniciar**:
+SferaPlay incluye **9 idiomas** más detección automática del sistema (`AUTO`, inglés como respaldo) con **cambio en vivo sin reiniciar**:
 
 `AUTO` · `EN` (English) · `CS` (Čeština) · `SK` (Slovenčina) · `DE` (Deutsch) · `PL` (Polski) · `ES` (Español) · `FR` (Français) · `UK` (Українська) · `RU` (Русский)
 
@@ -95,7 +97,7 @@ EmbyPlayer incluye **9 idiomas** más detección automática del sistema (`AUTO`
 | --- | --- | --- |
 | **Android TV** | Media3 / ExoPlayer + `nextlib-media3ext` (FFmpeg) | D-Pad, cambio de resolución/Hz, Audio Passthrough |
 | **Android teléfono / tableta** | Media3 / ExoPlayer + `nextlib-media3ext` | Interfaz táctil, PiP, `POST_NOTIFICATIONS` |
-| **Android Auto** | `EmbyMediaLibraryService` (Media3) | **Solo audio** (música, audiolibros, pódcasts) |
+| **Android Auto** | `SferaMediaLibraryService` (Media3) | **Solo audio** (música, audiolibros, pódcasts) |
 | **Windows / Linux / macOS** | **libmpv** incluido (`MediaMP`) + fallback `libVLC` / `mpv` | D3D11VA / VideoToolbox / VAAPI, cabeceras Cloudflare nativas, pantalla completa en Windows |
 | **Raspberry Pi / Linux Kiosk** | **libmpv** incluido (`MediaMP`) arm64/x64 | Lanzador kiosco, HDMI-CEC, táctil, configuración inicial offline, OTA |
 
@@ -112,7 +114,7 @@ Basado en **NewPipeExtractor**: Tendencias, Búsqueda, Canales, Listas, Suscripc
 Actualizaciones con **verificación SHA-256** y mensajes de error claros:
 - **Windows:** `.msi`
 - **Linux Desktop:** `.deb` mediante `pkexec`
-- **Raspberry Pi Kiosk:** `.tar.gz` mediante [`rpi/embyplayer-update.sh`](../../rpi/embyplayer-update.sh)
+- **Raspberry Pi Kiosk:** `.tar.gz` mediante [`rpi/sferaplay-update.sh`](../../rpi/sferaplay-update.sh)
 - **Android:** `.apk` mediante el instalador del sistema
 
 ---
@@ -122,9 +124,9 @@ Actualizaciones con **verificación SHA-256** y mensajes de error claros:
 Scripts en [`rpi/`](../../rpi/):
 - [`rpi/build-image.sh`](../../rpi/build-image.sh) y [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml) — imagen Raspberry Pi OS Lite (arm64).
 - [`rpi/install-on-linux.sh`](../../rpi/install-on-linux.sh) y [`rpi/install-on-rpi.sh`](../../rpi/install-on-rpi.sh) — instalación en sistemas existentes.
-- [`rpi/embyplayer-kiosk.sh`](../../rpi/embyplayer-kiosk.sh) y [`rpi/embyplayer-cec.py`](../../rpi/embyplayer-cec.py) — kiosco y HDMI-CEC.
-- [`rpi/embyplayer.conf.example`](../../rpi/embyplayer.conf.example) → `/boot/firmware/embyplayer.conf` (aplicado por [`rpi/embyplayer-firstboot.sh`](../../rpi/embyplayer-firstboot.sh) y renombrado a `embyplayer.conf.applied` sin contraseñas).
-- Wi-Fi antes de iniciar sesión, desplazamiento táctil, [`rpi/sudoers-embyplayer`](../../rpi/sudoers-embyplayer) y [`rpi/50-embyplayer-nm.rules`](../../rpi/50-embyplayer-nm.rules). Más detalles en [`rpi/README.md`](../../rpi/README.md).
+- [`rpi/sferaplay-kiosk.sh`](../../rpi/sferaplay-kiosk.sh) y [`rpi/sferaplay-cec.py`](../../rpi/sferaplay-cec.py) — kiosco y HDMI-CEC.
+- [`rpi/sferaplay.conf.example`](../../rpi/sferaplay.conf.example) → `/boot/firmware/sferaplay.conf` (aplicado por [`rpi/sferaplay-firstboot.sh`](../../rpi/sferaplay-firstboot.sh) y renombrado a `sferaplay.conf.applied` sin contraseñas).
+- Wi-Fi antes de iniciar sesión, desplazamiento táctil, [`rpi/sudoers-sferaplay`](../../rpi/sudoers-sferaplay) y [`rpi/50-sferaplay-nm.rules`](../../rpi/50-sferaplay-nm.rules). Más detalles en [`rpi/README.md`](../../rpi/README.md).
 
 ---
 
@@ -135,20 +137,20 @@ Scripts en [`rpi/`](../../rpi/):
 </p>
 
 1. Crea un **Cloudflare Tunnel (`cloudflared`)** apuntando `emby.dominio.com` → `HTTP` → `192.168.1.50:8096`.
-2. En EmbyPlayer introduce la URL remota y `X-EmbyPlayer-Token`, pulsa **Generar** y **Copiar regla CF WAF**.
+2. En SferaPlay introduce la URL remota y `X-SferaPlay-Token`, pulsa **Generar** y **Copiar regla CF WAF**.
 3. En **Cloudflare Dashboard → Security → WAF → Custom rules** crea una regla **Block**:
 
    ```text
-   (http.host eq "emby.dominio.com") and not any(http.request.headers["x-embyplayer-token"][*] eq "<TU_TOKEN>")
+   (http.host eq "emby.dominio.com") and not any(http.request.headers["x-sferaplay-token"][*] eq "<TU_TOKEN>")
    ```
 
 4. La app prueba primero la LAN local (2 s) y cambia automáticamente a Cloudflare fuera de casa.
 
 ---
 
-## Transferencia de configuración (`EMBYCFG:` y código QR)
+## Transferencia de configuración (`SFERACFG:` y código QR)
 
-En **Ajustes → Servidor Emby conectado y acceso remoto**, escanea el **código QR** o copia el código **`EMBYCFG:`** para importarlo en otro dispositivo. *Trátalo como una contraseña.*
+En **Ajustes → Servidor Emby conectado y acceso remoto**, escanea el **código QR** o copia el código **`SFERACFG:`** para importarlo en otro dispositivo. *Trátalo como una contraseña.*
 
 ---
 
@@ -178,7 +180,7 @@ Requiere **JDK 17** y **Android SDK `android-37.1`**.
 
 ```bash
 git clone https://github.com/Veisen/SferaPlay.git
-cd EmbyPlayer
+cd SferaPlay
 
 ./gradlew :app:assembleDebug
 ./gradlew :app:assembleRelease
@@ -207,8 +209,8 @@ Para firmar APK localmente, crea `keystore.properties` (`storeFile`, `storePassw
 
 | Tipo de datos | Android | Escritorio / Raspberry Pi |
 | --- | --- | --- |
-| **Descargas offline** | `Android/data/cz.embyplayer/files/Download/EmbyPlayer/` | `~/Downloads/EmbyPlayer/` |
-| **Caché de biblioteca** | `<app cache>/emby_player_cache/` | `~/.embyplayer/cache/` |
+| **Descargas offline** | `Android/data/cz.sferaplay/files/Download/SferaPlay/` | `~/Downloads/SferaPlay/` |
+| **Caché de biblioteca** | `<app cache>/sferaplay_cache/` | `~/.sferaplay/cache/` |
 | **Índice** | `downloads.json` | `downloads.json` |
 
 ---
@@ -226,7 +228,7 @@ flowchart TD
 
     Shared --> UI["ui/ — Pantallas, OSD, OSK, diálogos, QR"]
     Shared --> I18N["i18n/ — AppLanguage y 9 idiomas AppStrings"]
-    Shared --> State["state/ — EmbyAppViewModel"]
+    Shared --> State["state/ — SferaAppViewModel"]
     Shared --> Emby["emby/ — Cliente API, DeviceProfile, LAN failover"]
     Shared --> Voice["voice/ — Comandos de voz y asistente IA"]
     App --> Media3["Media3 / ExoPlayer + nextlib · MediaLibraryService"]

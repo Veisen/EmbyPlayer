@@ -1,0 +1,13 @@
+# Povolí uživateli `emby` bezpečně ovládat jen vybrané systémové akce z SferaPlay UI
+emby ALL=(root) NOPASSWD: /usr/bin/systemctl reboot
+emby ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff
+emby ALL=(root) NOPASSWD: /usr/bin/systemctl suspend
+emby ALL=(root) NOPASSWD: /usr/bin/systemctl enable --now ssh.service
+emby ALL=(root) NOPASSWD: /usr/bin/systemctl disable --now ssh.service
+emby ALL=(root) NOPASSWD: /usr/bin/systemctl enable --now sshd.service
+emby ALL=(root) NOPASSWD: /usr/bin/systemctl disable --now sshd.service
+emby ALL=(root) NOPASSWD: /usr/bin/systemctl enable --now sferaplay-cec.service
+emby ALL=(root) NOPASSWD: /usr/bin/systemctl disable --now sferaplay-cec.service
+emby ALL=(root) NOPASSWD: /usr/bin/systemctl restart sferaplay-cec.service
+emby ALL=(root) NOPASSWD: /usr/bin/timedatectl set-timezone *
+emby ALL=(root) NOPASSWD: /usr/local/bin/sferaplay-update.sh /tmp/sferaplay-update-*.tar.gz *

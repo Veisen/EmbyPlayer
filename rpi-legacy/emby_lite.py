@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-EmbyPlayer Lite — minimální terminálový klient pro 32bitové Raspberry Pi 1 / Zero / RPi 2 v1.1.
+SferaPlay Lite — minimální terminálový klient pro 32bitové Raspberry Pi 1 / Zero / RPi 2 v1.1.
 - Nulové externí Python závislosti (pouze stdlib + mpv).
 - Spotřeba RAM: ~25–40 MB (bez JVM, bez Waylandu, bez X11).
 - Přihlášení i BEZ klávesnice:
@@ -70,7 +70,7 @@ class EmbyLiteClient:
 
     def _headers(self) -> dict:
         auth = (
-            f'MediaBrowser Client="EmbyPlayerLite", Device="RPi-Legacy", '
+            f'MediaBrowser Client="SferaPlayLite", Device="RPi-Legacy", '
             f'DeviceId="{self.device_id}", Version="0.2"'
         )
         if self.access_token:
@@ -108,7 +108,7 @@ class EmbyLiteClient:
             "Content-Type": "application/json",
             "Accept": "application/json",
             "X-Emby-Authorization": (
-                f'MediaBrowser Client="EmbyPlayerLite", Device="RPi-Legacy", '
+                f'MediaBrowser Client="SferaPlayLite", Device="RPi-Legacy", '
                 f'DeviceId="{device_id}", Version="0.2"'
             ),
         }
@@ -266,7 +266,7 @@ def run_web_setup_server(port: int = 8080, stdscr=None) -> EmbyLiteClient | None
     if stdscr is not None:
         h, w = stdscr.getmaxyx()
         stdscr.erase()
-        stdscr.addnstr(1, 2, "Nastavení EmbyPlayer Lite přes mobil / PC", max(1, w - 3), curses.A_BOLD)
+        stdscr.addnstr(1, 2, "Nastavení SferaPlay Lite přes mobil / PC", max(1, w - 3), curses.A_BOLD)
         stdscr.addnstr(3, 2, f"Otevři v prohlížeči:  {url_hint}", max(1, w - 3), curses.A_REVERSE)
         stdscr.addnstr(5, 2, "Zadej adresu Emby serveru, jméno a heslo.", max(1, w - 3))
         stdscr.addnstr(h - 2, 2, "Stiskni Esc nebo q pro zrušení.", max(1, w - 3), curses.A_DIM)
@@ -291,9 +291,9 @@ def run_web_setup_server(port: int = 8080, stdscr=None) -> EmbyLiteClient | None
             self._send_html(
                 "<!doctype html><html lang='cs'><meta charset='utf-8'>"
                 "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                "<title>EmbyPlayer Lite</title>"
+                "<title>SferaPlay Lite</title>"
                 "<body style='font-family:sans-serif;background:#04121f;color:#f5f8fc;max-width:420px;margin:2rem auto;padding:1rem'>"
-                "<h2>EmbyPlayer Lite – přihlášení</h2>"
+                "<h2>SferaPlay Lite – přihlášení</h2>"
                 "<form method='post' action='/save' style='display:grid;gap:0.75rem'>"
                 "<label>Adresa Emby serveru<br><input name='server' value='http://192.168.1.' required style='width:100%;padding:0.6rem'></label>"
                 "<label>Uživatel<br><input name='user' required style='width:100%;padding:0.6rem'></label>"
@@ -346,7 +346,7 @@ def run_web_setup_server(port: int = 8080, stdscr=None) -> EmbyLiteClient | None
     return result["client"]
 
 
-DEFAULTS_PATH = "/etc/embyplayer/defaults.conf"
+DEFAULTS_PATH = "/etc/sferaplay/defaults.conf"
 TIMEZONE_PRESETS = [
     "Europe/Prague",
     "Europe/Bratislava",
@@ -589,19 +589,19 @@ def curses_timezone_screen(stdscr) -> str:
             status = f"Chyba: {out}"
 
 
-CEC_CONF_PATH = os.path.expanduser("~/.config/embyplayer/cec.conf")
+CEC_CONF_PATH = os.path.expanduser("~/.config/sferaplay/cec.conf")
 
 
 def load_cec_conf() -> dict:
     cfg = {
-        "osd_name": "EmbyPlayer",
+        "osd_name": "SferaPlay",
         "wake_tv_on_start": True,
         "turn_off_tv_on_shutdown": True,
         "wake_display_on_remote_key": True,
         "forward_volume_keys": False,
         "on_tv_standby_action": "SCREEN_OFF",
     }
-    for path in (CEC_CONF_PATH, "/etc/embyplayer/cec.conf"):
+    for path in (CEC_CONF_PATH, "/etc/sferaplay/cec.conf"):
         if not os.path.isfile(path):
             continue
         try:
@@ -637,8 +637,8 @@ def save_cec_conf(cfg: dict) -> tuple[bool, str]:
             f.write(f"on_tv_standby_action={cfg['on_tv_standby_action']}\n")
     except OSError as e:
         return False, f"Chyba uložení CEC: {e}"
-    if service_is_active("embyplayer-cec.service"):
-        run_cmd(["sudo", "-n", "systemctl", "restart", "embyplayer-cec.service"], timeout=10)
+    if service_is_active("sferaplay-cec.service"):
+        run_cmd(["sudo", "-n", "systemctl", "restart", "sferaplay-cec.service"], timeout=10)
     return True, "Nastavení HDMI-CEC uloženo."
 
 
@@ -665,7 +665,7 @@ def curses_cec_settings_screen(stdscr) -> None:
     status = "Enter: přepnout / upravit | Esc/q: zpět"
 
     while True:
-        cec_on = service_is_active("embyplayer-cec.service")
+        cec_on = service_is_active("sferaplay-cec.service")
         items = [
             f"HDMI-CEC služba : {'ZAPNUTO' if cec_on else 'VYPNUTO'}",
             f"Název v menu TV : {cfg['osd_name']}",
@@ -702,11 +702,11 @@ def curses_cec_settings_screen(stdscr) -> None:
             idx = min(len(items) - 1, idx + 1)
         elif key in (curses.KEY_ENTER, 10, 13):
             if idx == 0:
-                _, status = set_service_enabled(["embyplayer-cec.service"], not cec_on)
+                _, status = set_service_enabled(["sferaplay-cec.service"], not cec_on)
             elif idx == 1:
                 entered = curses_osk_input(stdscr, "Název v menu TV (max 13 znaků)", cfg["osd_name"])
                 if entered:
-                    cfg["osd_name"] = entered.strip()[:13] or "EmbyPlayer"
+                    cfg["osd_name"] = entered.strip()[:13] or "SferaPlay"
                     _, status = save_cec_conf(cfg)
             elif idx == 2:
                 cfg["wake_tv_on_start"] = not cfg["wake_tv_on_start"]
@@ -741,7 +741,7 @@ def curses_settings_screen(stdscr, allow_logout: bool = False) -> str | None:
     idx = 0
     status = "Enter: otevřít / přepnout | Esc/q: zpět"
     while True:
-        cec_on = service_is_active("embyplayer-cec.service")
+        cec_on = service_is_active("sferaplay-cec.service")
         ssh_on = service_is_active("ssh.service") or service_is_active("sshd.service")
         ip_txt = get_local_ip() if is_network_connected() else "Bez sítě"
         items = [
@@ -793,7 +793,7 @@ def curses_settings_screen(stdscr, allow_logout: bool = False) -> str | None:
                 _, status = set_service_enabled(["ssh.service", "sshd.service"], not ssh_on)
             elif idx == 4:
                 try:
-                    with open("/tmp/embyplayer-display-asleep", "w", encoding="utf-8") as f:
+                    with open("/tmp/sferaplay-display-asleep", "w", encoding="utf-8") as f:
                         f.write("1\n")
                 except OSError:
                     pass
@@ -851,7 +851,7 @@ def curses_login_screen(stdscr) -> EmbyLiteClient | None:
         idx = max(0, min(idx, len(items) - 1))
         h, w = stdscr.getmaxyx()
         stdscr.erase()
-        stdscr.addnstr(0, 1, "EmbyPlayer Lite — přihlášení (ovladačem)", max(1, w - 2), curses.A_BOLD)
+        stdscr.addnstr(0, 1, "SferaPlay Lite — přihlášení (ovladačem)", max(1, w - 2), curses.A_BOLD)
         stdscr.addnstr(1, 1, "-" * max(1, w - 2), max(1, w - 2))
         for i, line in enumerate(items):
             attr = curses.A_REVERSE if i == idx else curses.A_NORMAL
@@ -949,7 +949,7 @@ def run_ui(stdscr, client: EmbyLiteClient) -> str:
         except Exception as e:
             err = f" — chyba: {e}"
         entries.append({"Id": "__SETTINGS__", "Name": "Systém a nastavení", "Type": "__MENU__"})
-        return (f"EmbyPlayer Lite — Hlavní menu{err}", entries, 0)
+        return (f"SferaPlay Lite — Hlavní menu{err}", entries, 0)
 
     stack.append(load_root())
 
@@ -1017,7 +1017,7 @@ def run_ui(stdscr, client: EmbyLiteClient) -> str:
 
 
 def interactive_login() -> EmbyLiteClient:
-    print("=== EmbyPlayer Lite — první přihlášení ===")
+    print("=== SferaPlay Lite — první přihlášení ===")
     server = input("URL Emby serveru (např. http://192.168.1.10:8096): ").strip()
     user = input("Uživatel: ").strip()
     pw = getpass.getpass("Heslo: ")

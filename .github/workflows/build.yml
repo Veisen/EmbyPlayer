@@ -73,9 +73,9 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/embyplayer-release.jks"
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/sferaplay-release.jks"
             echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/embyplayer-release.jks" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/sferaplay-release.jks" >> "$GITHUB_ENV"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Release signing secrets not set; building debug APK instead."
@@ -139,7 +139,7 @@ jobs:
 
       - name: Clean up release keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/embyplayer-release.jks"
+        run: rm -f "$RUNNER_TEMP/sferaplay-release.jks"
 
   windows:
     name: Windows MSI
@@ -270,7 +270,7 @@ jobs:
           APP_PATH="desktopApp/build/compose/binaries/main/app/SferaPlay.app"
           PLIST="$APP_PATH/Contents/Info.plist"
           if ! /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$PLIST" >/dev/null 2>&1; then
-            /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string EmbyPlayer uses the microphone for voice search." "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string SferaPlay uses the microphone for voice search." "$PLIST"
           fi
           plutil -lint "$PLIST"
           xattr -cr "$APP_PATH"

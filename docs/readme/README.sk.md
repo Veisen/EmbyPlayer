@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../screenshots/home.png" alt="EmbyPlayer — Domovská obrazovka" width="100%" />
+  <img src="../screenshots/home.png" alt="SferaPlay — Domovská obrazovka" width="100%" />
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
   <a href="../../LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-blue.svg" /></a>
 </p>
 
-Rýchly, moderný multiplatformový klient pre **Emby Server**. Zdieľané UI a logika v **Kotlin Multiplatform + Compose Multiplatform** poháňajú **Android (telefón, tablet, Android TV, Android Auto — audio)**, **Desktop (Windows, Linux, macOS)** aj hotový **Raspberry Pi / Linux kiosk** z jednej kódovej základne.
+Rýchly, moderný multiplatformový klient pre **Emby Server** a **Jellyfin Server**. Zdieľané UI a logika v **Kotlin Multiplatform + Compose Multiplatform** poháňajú **Android (telefón, tablet, Android TV, Android Auto — audio)**, **Desktop (Windows, Linux, macOS)** aj hotový **Raspberry Pi / Linux kiosk** z jednej kódovej základne.
 
 ---
 
@@ -39,7 +39,7 @@ Rýchly, moderný multiplatformový klient pre **Emby Server**. Zdieľané UI a 
 - [Samoaktualizácia v aplikácii](#samoaktualizácia-v-aplikácii)
 - [Raspberry Pi / Linux kiosk režim](#raspberry-pi--linux-kiosk-režim)
 - [Cloudflare WAF návod (vzdialený prístup s vlastným tokenom)](#cloudflare-waf-návod-vzdialený-prístup-s-vlastným-tokenom)
-- [Prenos konfigurácie (`EMBYCFG:` a QR kód)](#prenos-konfigurácie-embycfg-a-qr-kód)
+- [Prenos konfigurácie (`SFERACFG:` a QR kód)](#prenos-konfigurácie-sferacfg-a-qr-kód)
 - [Správa servera a systémové nastavenia](#správa-servera-a-systémové-nastavenia)
 - [Ovládanie a klávesové skratky](#ovládanie-a-klávesové-skratky)
 - [Kompilácia a spustenie](#kompilácia-a-spustenie)
@@ -72,15 +72,17 @@ Rýchly, moderný multiplatformový klient pre **Emby Server**. Zdieľané UI a 
 - **Audio Passthrough** — AC-3, E-AC-3, TrueHD, DTS a DTS-HD bitstream s voliteľným viackanálovým PCM fallbackom a doladením posunu zvuku aj titulkov.
 - **Plynulé sledovanie seriálov + ochrana pred zaspávaním** — automatické prehrávanie ďalšej epizódy **aj cez koniec série** (`S01E10 → S02E01`) a voliteľná kontrola **„Stále pozeráš?“** (predvolene 3., nastaviteľné `Vypnuté` / `2.`–`6. diel`) so 60 s odpočtom.
 - **Offline sťahovanie s notifikáciami** — filmy a epizódy z detailu aj kontextového menu, s priebehom v aplikácii aj v OS.
-- **Cloudflare WAF + LAN failover** — najskôr skúsi domácu LAN (2 s) a mimo domu sa automaticky prepne na vzdialenú URL s hlavičkou `X-EmbyPlayer-Token`.
+- **Cloudflare WAF + LAN failover** — najskôr skúsi domácu LAN (2 s) a mimo domu sa automaticky prepne na vzdialenú URL s hlavičkou `X-SferaPlay-Token`.
 - **Hlasové vyhľadávanie a AI asistent** — systémové rozpoznávanie reči na Androide, offline **Vosk** na Desktope. AI asistent podporuje **Gemini**, **Groq**, **OpenAI**, **OpenRouter**, **Ollama (lokálny)** aj vlastné OpenAI-kompatibilné API.
-- **Doplnkové funkcie** — živý náhľad na časovej osi, Sleep Timer, lokálne aj vzdialené trailery, playlisty, sťahovanie a úprava titulkov, rodičovský PIN zámok, disková cache knižnice a bezrámčekový Fullscreen na Windows.
+- **Android TV launcher, digitálny asistent a mapovateľné tlačidlá** — `HOME` alias (`cz.sferaplay/.HomeLauncherAlias`), prehľad aplikácií, `SferaVoiceInteractionService` (`ACTION_ASSIST` pre tlačidlo mikrofónu) a premapovanie tlačidiel ovládača (vrátane G10 `TV`, režim učenia a globálne zachytávanie cez Prístupnosť).
+- **Počasie a GeoIP** — obrazovka Open-Meteo s vyhľadávaním miest, °C/°F a prekryvmi hodín, dátumu a počasia v hornej lište, šetriči aj prehrávači.
+- **Doplnkové funkcie** — MediaSegments (preskočenie intra/titulkov), živý náhľad na časovej osi, rýchlosť prehrávania, Sleep Timer, lokálne aj vzdialené trailery, playlisty, sťahovanie a úprava titulkov, rodičovský PIN zámok, disková cache knižnice a bezrámčekový Fullscreen na Windows.
 
 ---
 
 ## Jazyky a obrazovková klávesnica
 
-EmbyPlayer obsahuje **9 vstavaných jazykov** a automatickú detekciu systému (`AUTO`, fallback angličtina) s **okamžitým prepnutím bez reštartu**:
+SferaPlay obsahuje **9 vstavaných jazykov** a automatickú detekciu systému (`AUTO`, fallback angličtina) s **okamžitým prepnutím bez reštartu**:
 
 `AUTO` · `EN` (English) · `CS` (Čeština) · `SK` (Slovenčina) · `DE` (Deutsch) · `PL` (Polski) · `ES` (Español) · `FR` (Français) · `UK` (Українська) · `RU` (Русский)
 
@@ -95,7 +97,7 @@ EmbyPlayer obsahuje **9 vstavaných jazykov** a automatickú detekciu systému (
 | --- | --- | --- |
 | **Android TV** | Media3 / ExoPlayer + `nextlib-media3ext` (FFmpeg) | D-Pad fokus, prepínanie Hz/rozlíšenia, Audio Passthrough |
 | **Android telefón / tablet** | Media3 / ExoPlayer + `nextlib-media3ext` | Dotykové UI, PiP, `POST_NOTIFICATIONS` |
-| **Android Auto** | `EmbyMediaLibraryService` (Media3) | **Len audio** (hudba, audioknihy, podcasty) |
+| **Android Auto** | `SferaMediaLibraryService` (Media3) | **Len audio** (hudba, audioknihy, podcasty) |
 | **Windows / Linux / macOS** | Pribalený **libmpv** (`MediaMP`) + fallback `libVLC` / `mpv` | D3D11VA / VideoToolbox / VAAPI, natívne Cloudflare hlavičky, Fullscreen na Windows |
 | **Raspberry Pi / Linux kiosk** | Pribalený **libmpv** (`MediaMP`) arm64/x64 | Kiosk spúšťač, HDMI-CEC, dotyk, offline prvý štart, OTA aktualizácie |
 
@@ -112,7 +114,7 @@ Integrovaný YouTube klient postavený na **NewPipeExtractor**: Trendy, Vyhľad�
 Kontrola a inštalácia aktualizácií s **overením SHA-256** a zrozumiteľnými chybovými správami:
 - **Windows:** `.msi`
 - **Linux Desktop:** `.deb` cez `pkexec`
-- **Raspberry Pi kiosk:** `.tar.gz` cez [`rpi/embyplayer-update.sh`](../../rpi/embyplayer-update.sh)
+- **Raspberry Pi kiosk:** `.tar.gz` cez [`rpi/sferaplay-update.sh`](../../rpi/sferaplay-update.sh)
 - **Android:** `.apk` cez systémový inštalátor
 
 ---
@@ -122,9 +124,9 @@ Kontrola a inštalácia aktualizácií s **overením SHA-256** a zrozumiteľným
 Skripty v [`rpi/`](../../rpi/):
 - [`rpi/build-image.sh`](../../rpi/build-image.sh) a workflow [`.github/workflows/build-rpi-image.yml`](../../.github/workflows/build-rpi-image.yml) — stavba obrazu Raspberry Pi OS Lite (arm64).
 - [`rpi/install-on-linux.sh`](../../rpi/install-on-linux.sh), [`rpi/install-on-rpi.sh`](../../rpi/install-on-rpi.sh) — inštalácia na existujúci systém.
-- [`rpi/embyplayer-kiosk.sh`](../../rpi/embyplayer-kiosk.sh), [`rpi/embyplayer-cec.py`](../../rpi/embyplayer-cec.py) — kiosk a HDMI-CEC.
-- [`rpi/embyplayer.conf.example`](../../rpi/embyplayer.conf.example) → `/boot/firmware/embyplayer.conf` (spracuje [`rpi/embyplayer-firstboot.sh`](../../rpi/embyplayer-firstboot.sh) a nahradí za `embyplayer.conf.applied` bez hesiel).
-- Wi-Fi nastavenie pred prihlásením, dotykové posúvanie, [`rpi/sudoers-embyplayer`](../../rpi/sudoers-embyplayer) a [`rpi/50-embyplayer-nm.rules`](../../rpi/50-embyplayer-nm.rules). Viac v [`rpi/README.md`](../../rpi/README.md).
+- [`rpi/sferaplay-kiosk.sh`](../../rpi/sferaplay-kiosk.sh), [`rpi/sferaplay-cec.py`](../../rpi/sferaplay-cec.py) — kiosk a HDMI-CEC.
+- [`rpi/sferaplay.conf.example`](../../rpi/sferaplay.conf.example) → `/boot/firmware/sferaplay.conf` (spracuje [`rpi/sferaplay-firstboot.sh`](../../rpi/sferaplay-firstboot.sh) a nahradí za `sferaplay.conf.applied` bez hesiel).
+- Wi-Fi nastavenie pred prihlásením, dotykové posúvanie, [`rpi/sudoers-sferaplay`](../../rpi/sudoers-sferaplay) a [`rpi/50-sferaplay-nm.rules`](../../rpi/50-sferaplay-nm.rules). Viac v [`rpi/README.md`](../../rpi/README.md).
 
 ---
 
@@ -135,20 +137,20 @@ Skripty v [`rpi/`](../../rpi/):
 </p>
 
 1. Vytvor **Cloudflare Tunnel (`cloudflared`)** a nasmeruj `emby.domena.sk` → `HTTP` → `192.168.1.50:8096`.
-2. V EmbyPlayeri zadaj vzdialenú URL, hlavičku `X-EmbyPlayer-Token`, klikni na **Vygenerovať** a **Kopírovať CF WAF pravidlo**.
+2. V SferaPlayi zadaj vzdialenú URL, hlavičku `X-SferaPlay-Token`, klikni na **Vygenerovať** a **Kopírovať CF WAF pravidlo**.
 3. V **Cloudflare Dashboard → Security → WAF → Custom rules** vytvor pravidlo **Block**:
 
    ```text
-   (http.host eq "emby.domena.sk") and not any(http.request.headers["x-embyplayer-token"][*] eq "<TVOJ_VYGENEROVANY_TOKEN>")
+   (http.host eq "emby.domena.sk") and not any(http.request.headers["x-sferaplay-token"][*] eq "<TVOJ_VYGENEROVANY_TOKEN>")
    ```
 
 4. Aplikácia vždy najskôr otestuje lokálnu LAN (2 s) a mimo domu použije vzdialenú URL s hlavičkou tokenu.
 
 ---
 
-## Prenos konfigurácie (`EMBYCFG:` a QR kód)
+## Prenos konfigurácie (`SFERACFG:` a QR kód)
 
-V **Nastaveniach → Pripojený Emby server a vzdialený prístup** naskenuj QR kód alebo skopíruj reťazec **`EMBYCFG:`** a vlož ho na druhom zariadení. *Zaobchádzaj s ním ako s heslom.*
+V **Nastaveniach → Pripojený Emby server a vzdialený prístup** naskenuj QR kód alebo skopíruj reťazec **`SFERACFG:`** a vlož ho na druhom zariadení. *Zaobchádzaj s ním ako s heslom.*
 
 ---
 
@@ -178,7 +180,7 @@ Vyžaduje **JDK 17** a **Android SDK `android-37.1`**.
 
 ```bash
 git clone https://github.com/Veisen/SferaPlay.git
-cd EmbyPlayer
+cd SferaPlay
 
 ./gradlew :app:assembleDebug
 ./gradlew :app:assembleRelease
@@ -207,8 +209,8 @@ Pre lokálny podpis APK vytvor `keystore.properties` (`storeFile`, `storePasswor
 
 | Typ dát | Android | Desktop / Raspberry Pi |
 | --- | --- | --- |
-| **Offline sťahovanie** | `Android/data/cz.embyplayer/files/Download/EmbyPlayer/` | `~/Downloads/EmbyPlayer/` |
-| **Cache knižnice** | `<app cache>/emby_player_cache/` | `~/.embyplayer/cache/` |
+| **Offline sťahovanie** | `Android/data/cz.sferaplay/files/Download/SferaPlay/` | `~/Downloads/SferaPlay/` |
+| **Cache knižnice** | `<app cache>/sferaplay_cache/` | `~/.sferaplay/cache/` |
 | **Index** | `downloads.json` | `downloads.json` |
 
 ---
@@ -226,7 +228,7 @@ flowchart TD
 
     Shared --> UI["ui/ — Obrazovky, OSD, OSK, dialógy, QR"]
     Shared --> I18N["i18n/ — AppLanguage a 9 jazykov AppStrings"]
-    Shared --> State["state/ — EmbyAppViewModel"]
+    Shared --> State["state/ — SferaAppViewModel"]
     Shared --> Emby["emby/ — API klient, DeviceProfile, LAN failover"]
     Shared --> Voice["voice/ — Hlasové príkazy & AI asistent"]
     App --> Media3["Media3 / ExoPlayer + nextlib · MediaLibraryService"]
