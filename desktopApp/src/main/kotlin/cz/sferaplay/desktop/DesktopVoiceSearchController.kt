@@ -17,10 +17,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import com.sun.jna.Library
+import com.sun.jna.Native
+import com.sun.jna.Pointer
 import org.vosk.LibVosk
 import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
+import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -42,7 +46,14 @@ class DesktopVoiceSearchController : VoiceSearchController {
 
     private var activeJob: Job? = null
     private var cachedModelDir: String? = null
-    private var cachedModel: Model? = null
+    private var cachedModel: VoskModelHandle? = null
+
+    private val isMacOs: Boolean =
+        System.getProperty("os.name").orEmpty().contains("mac", ignoreCase = true)
+
+    private val macVoskLib: VoskMacLibrary? by lazy {
+        if (isMacOs) Native.load("vosk", VoskMacLibrary::class.java) else null
+    }
 
     private data class ModelSpec(val dirName: String, val url: String, val lang: AppLanguage)
 
@@ -122,7 +133,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
         val v = AppStringsRegistry.current.voice
         activeJob = scope.launch {
             try {
-                LibVosk.setLogLevel(LogLevel.WARNINGS)
+                setVoskWarningsLogLevel()
                 val model = ensureModel()
                 if (!isActive) return@launch
 
@@ -204,7 +215,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
         }.getOrDefault(false)
     }
 
-    private fun ensureModel(): Model {
+    private fun ensureModel(): VoskModelHandle {
         val baseDir = resolveModelBaseDir()
         val legacyHomeDir = File(System.getProperty("user.home"), ".sferaplay/models")
         val modelSpecs = orderedModelSpecs()
@@ -290,7 +301,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
     }
 
     @Synchronized
-    private fun loadOrReuseModel(dir: File): Model {
+    private fun loadOrReuseModel(dir: File): VoskModelHandle {
         val path = dir.absolutePath
         val existing = cachedModel
         if (existing != null && cachedModelDir == path) {
@@ -300,10 +311,45 @@ class DesktopVoiceSearchController : VoiceSearchController {
         cachedModel = null
         cachedModelDir = null
         _statusMessage.value = AppStringsRegistry.current.voice.loadingModel
-        val loaded = Model(path)
+        val loaded = openModel(path)
         cachedModel = loaded
         cachedModelDir = path
         return loaded
+    }
+
+    private fun setVoskWarningsLogLevel() {
+        val level = LogLevel.WARNINGS
+        val mac = macVoskLib
+        if (mac != null) {
+            mac.vosk_set_log_level(level.value)
+        } else {
+            LibVosk.setLogLevel(level)
+        }
+    }
+
+    private fun openModel(path: String): VoskModelHandle {
+        val mac = macVoskLib
+        return if (mac != null) {
+            val ptr = mac.vosk_model_new(path)
+                ?: throw IllegalStateException("Failed to load Vosk model from $path")
+            VoskModelHandle.Mac(mac, ptr)
+        } else {
+            VoskModelHandle.Standard(Model(path))
+        }
+    }
+
+    private fun openRecognizer(model: VoskModelHandle): VoskRecognizerHandle {
+        val sampleRate = 16000f
+        return when (model) {
+            is VoskModelHandle.Mac -> {
+                val ptr = model.lib.vosk_recognizer_new(model.pointer, sampleRate)
+                    ?: throw IllegalStateException("Failed to create Vosk recognizer")
+                VoskRecognizerHandle.Mac(model.lib, ptr)
+            }
+            is VoskModelHandle.Standard -> {
+                VoskRecognizerHandle.Standard(Recognizer(model.model, sampleRate))
+            }
+        }
     }
 
     private fun isValidModelDir(dir: File): Boolean {
@@ -334,7 +380,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
         }
     }
 
-    private suspend fun captureAndRecognize(model: Model): String? {
+    private suspend fun captureAndRecognize(model: VoskModelHandle): String? {
         val targetFormat = AudioFormat(16000f, 16, 1, true, false)
         val micPair = openMicrophoneStream(targetFormat)
         val line = micPair.first
@@ -344,7 +390,7 @@ class DesktopVoiceSearchController : VoiceSearchController {
 
         try {
             line.start()
-            Recognizer(model, 16000f).use { recognizer ->
+            openRecognizer(model).use { recognizer ->
                 val buffer = ByteArray(4096)
                 val startTime = System.currentTimeMillis()
                 var lastSpeechAt = startTime
@@ -454,5 +500,72 @@ class DesktopVoiceSearchController : VoiceSearchController {
         return runCatching {
             Json.parseToJsonElement(jsonStr).jsonObject[field]?.jsonPrimitive?.content.orEmpty().trim()
         }.getOrDefault("")
+    }
+}
+
+/**
+ * Minimal JNA binding for macOS `darwin/libvosk.dylib` bundled in `com.alphacephei:vosk:0.3.45`.
+ * That binary omits `vosk_recognizer_set_grm`, which causes `org.vosk.LibVosk` to fail with
+ * `UnsatisfiedLinkError` during `dlsym` lookup even though all core functions are present.
+ */
+@Suppress("FunctionName")
+internal interface VoskMacLibrary : Library {
+    fun vosk_set_log_level(level: Int)
+    fun vosk_model_new(modelPath: String): Pointer?
+    fun vosk_model_free(model: Pointer)
+    fun vosk_recognizer_new(model: Pointer, sampleRate: Float): Pointer?
+    fun vosk_recognizer_free(recognizer: Pointer)
+    fun vosk_recognizer_accept_waveform(recognizer: Pointer, data: ByteArray, length: Int): Int
+    fun vosk_recognizer_result(recognizer: Pointer): String?
+    fun vosk_recognizer_partial_result(recognizer: Pointer): String?
+    fun vosk_recognizer_final_result(recognizer: Pointer): String?
+}
+
+private sealed class VoskModelHandle : Closeable {
+    class Standard(val model: Model) : VoskModelHandle() {
+        override fun close() = model.close()
+    }
+
+    class Mac(val lib: VoskMacLibrary, val pointer: Pointer) : VoskModelHandle() {
+        override fun close() = lib.vosk_model_free(pointer)
+    }
+}
+
+private sealed class VoskRecognizerHandle : Closeable {
+    abstract fun acceptWaveForm(data: ByteArray, length: Int): Boolean
+    abstract val result: String
+    abstract val partialResult: String
+    abstract val finalResult: String
+
+    class Standard(private val recognizer: Recognizer) : VoskRecognizerHandle() {
+        override fun acceptWaveForm(data: ByteArray, length: Int): Boolean =
+            recognizer.acceptWaveForm(data, length)
+
+        override val result: String
+            get() = recognizer.result
+
+        override val partialResult: String
+            get() = recognizer.partialResult
+
+        override val finalResult: String
+            get() = recognizer.finalResult
+
+        override fun close() = recognizer.close()
+    }
+
+    class Mac(private val lib: VoskMacLibrary, private val pointer: Pointer) : VoskRecognizerHandle() {
+        override fun acceptWaveForm(data: ByteArray, length: Int): Boolean =
+            lib.vosk_recognizer_accept_waveform(pointer, data, length) > 0
+
+        override val result: String
+            get() = lib.vosk_recognizer_result(pointer).orEmpty()
+
+        override val partialResult: String
+            get() = lib.vosk_recognizer_partial_result(pointer).orEmpty()
+
+        override val finalResult: String
+            get() = lib.vosk_recognizer_final_result(pointer).orEmpty()
+
+        override fun close() = lib.vosk_recognizer_free(pointer)
     }
 }
