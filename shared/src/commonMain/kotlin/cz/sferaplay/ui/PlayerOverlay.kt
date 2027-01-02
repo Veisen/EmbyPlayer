@@ -65,6 +65,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1162,11 +1163,20 @@ fun EstuaryPlayerScreen(
                                 }
                             }
 
+                            val seekSliderState = remember {
+                                SliderState(value = displayedFraction.coerceIn(0f, 1f))
+                            }
+                            LaunchedEffect(displayedFraction, draggingFraction) {
+                                if (draggingFraction == null) {
+                                    seekSliderState.value = displayedFraction.coerceIn(0f, 1f)
+                                }
+                            }
                             Slider(
-                                value = displayedFraction,
+                                state = seekSliderState,
                                 onValueChange = { fraction ->
                                     lastInteractionTick++
                                     draggingFraction = fraction
+                                    seekSliderState.value = fraction
                                 },
                                 onValueChangeFinished = {
                                     val target = draggingFraction
