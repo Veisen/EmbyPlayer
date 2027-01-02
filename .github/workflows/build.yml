@@ -284,7 +284,7 @@ jobs:
           ln -s /Applications "$STAGE_DIR/Applications"
           echo "macOS runner arch: $(uname -m)"
           DMG_VER="${GITHUB_REF_NAME#v}"
-          if ! [[ "$DMG_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then DMG_VER="1.1.8"; fi
+          if ! [[ "$DMG_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then DMG_VER="1.1.9"; fi
           hdiutil create -volname "SferaPlay" -srcfolder "$STAGE_DIR" -ov -format UDZO \
             "desktopApp/build/compose/binaries/main/dmg/SferaPlay-${DMG_VER}.dmg"
           (cd desktopApp/build/compose/binaries/main/dmg && shasum -a 256 "SferaPlay-${DMG_VER}.dmg" > "SferaPlay-${DMG_VER}.dmg.sha256")
