@@ -45,11 +45,15 @@ dependencies {
         }
     }
     implementation(libs.vosk)
+    runtimeOnly(libs.slf4j.nop)
 }
 
 compose.desktop {
     application {
         mainClass = "cz.sferaplay.desktop.MainKt"
+        if (JavaVersion.current().majorVersion.toInt() >= 22) {
+            jvmArgs("--enable-native-access=ALL-UNNAMED")
+        }
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)

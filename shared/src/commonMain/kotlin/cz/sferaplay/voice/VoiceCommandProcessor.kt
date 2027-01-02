@@ -630,6 +630,10 @@ object VoiceCommandProcessor {
      * Leaves descriptive phrases like "filmy s dobrým koncem" to AI Assistant.
      */
     private fun parsePersonSearch(rawInput: String, norm: String): VoiceAction.SearchByPerson? {
+        // Keep cast questions ("kdo hraje v Pelíškách") routed to AI Assistant
+        if (containsAny(norm, "kdo hraje v ", "kdo hral v ", "kdo reziroval ", "kdo natocil ")) {
+            return null
+        }
         val mediaTypeHint = when {
             containsAny(norm, *SERIES_KEYWORDS) -> "Series"
             containsAny(norm, *COLLECTION_KEYWORDS) -> "BoxSet"
@@ -1058,19 +1062,8 @@ object VoiceCommandProcessor {
             }
         }
 
-        // Detect minimum rating ("s hodnocením nad 8", "hodnocení přes 7.5", "nad osm")
-        var minRating: Double? = null
-        val ratingRx = Regex("""\b(?:hodnocen\p{L}*|rating|hvezd\p{L}*)?\s*(?:nad|pres|alespon|minimalne|min|over|above|>=?)\s*(\d+(?:[.,]\d+)?|jedna|dva|dve|tri|ctyri|pet|sest|sedm|osm|devet|deset)\b""")
-        ratingRx.find(workingNorm)?.let { m ->
-            val rawVal = m.groupValues[1].replace(',', '.')
-            val parsedVal = rawVal.toDoubleOrNull() ?: SPOKEN_NUMBERS[rawVal]?.toDouble()
-            if (parsedVal != null && parsedVal in 1.0..10.0) {
-                minRating = parsedVal
-                workingNorm = workingNorm.removeRange(m.range)
-            }
-        }
-
-        // Detect runtime constraints ("krátký film", "do 90 minut", "do hodiny a půl", "přes 2 hodiny", "dlouhý film")
+        // Detect runtime constraints BEFORE rating so "přes 2 hodiny" / "nad 120 minut"
+        // is never misread as a rating threshold!
         var minRuntimeMin: Int? = null
         var maxRuntimeMin: Int? = null
         val numToken = """(\d+|jednu|jedna|jeden|dve|dva|tri|ctyri|pet|devadesat|sto|padesat|sedesat|osmdesat)"""
@@ -1107,6 +1100,18 @@ object VoiceCommandProcessor {
             }
             if (n != null) {
                 minRuntimeMin = if (unit.startsWith("hod")) n * 60 else n
+                workingNorm = workingNorm.removeRange(m.range)
+            }
+        }
+
+        // Detect minimum rating ("s hodnocením nad 8", "hodnocení přes 7.5", "nad osm")
+        var minRating: Double? = null
+        val ratingRx = Regex("""\b(?:hodnocen\p{L}*|rating|hvezd\p{L}*)?\s*(?:nad|pres|alespon|minimalne|min|over|above|>=?)\s*(\d+(?:[.,]\d+)?|jedna|dva|dve|tri|ctyri|pet|sest|sedm|osm|devet|deset)\b(?!\s*(?:hodin|minut|min\b|sec|sekund|vterin))""")
+        ratingRx.find(workingNorm)?.let { m ->
+            val rawVal = m.groupValues[1].replace(',', '.')
+            val parsedVal = rawVal.toDoubleOrNull() ?: SPOKEN_NUMBERS[rawVal]?.toDouble()
+            if (parsedVal != null && parsedVal in 1.0..10.0) {
+                minRating = parsedVal
                 workingNorm = workingNorm.removeRange(m.range)
             }
         }

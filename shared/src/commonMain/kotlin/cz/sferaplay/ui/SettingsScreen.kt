@@ -69,6 +69,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -3451,7 +3452,7 @@ internal fun SettingsToggleRow(
 @Composable
 internal fun AppUpdateCard() {
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     var isChecking by remember { mutableStateOf(false) }
     var isInstalling by remember { mutableStateOf(false) }
     var installProgress by remember { mutableStateOf<Float?>(null) }
@@ -3540,8 +3541,10 @@ internal fun AppUpdateCard() {
                         text = u.copyLinkButton,
                         isPrimary = installSupport?.supported != true,
                         onClick = {
-                            clipboard.setText(AnnotatedString(info.releaseUrl))
-                            copiedNotice = true
+                            scope.launch {
+                                clipboard.setClipEntry(createPlainTextClipEntry(info.releaseUrl))
+                                copiedNotice = true
+                            }
                         }
                     )
                 }

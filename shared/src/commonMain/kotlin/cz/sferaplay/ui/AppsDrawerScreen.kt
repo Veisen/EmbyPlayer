@@ -30,6 +30,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Launch
 import androidx.compose.material.icons.filled.Apps
@@ -60,6 +63,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -884,10 +888,23 @@ private fun AppsSearchPill(
                     overflow = TextOverflow.Ellipsis
                 )
             } else {
+                val textFieldState = rememberTextFieldState(initialText = query)
+                LaunchedEffect(query) {
+                    if (textFieldState.text.toString() != query) {
+                        textFieldState.setTextAndPlaceCursorAtEnd(query)
+                    }
+                }
+                LaunchedEffect(textFieldState) {
+                    snapshotFlow { textFieldState.text.toString() }
+                        .collect { latest ->
+                            if (latest != query) {
+                                onQueryChange(latest)
+                            }
+                        }
+                }
                 BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
+                    state = textFieldState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = TextStyle(
                         color = Color.White,
                         fontSize = if (compact) 12.sp else 14.sp,
@@ -895,8 +912,8 @@ private fun AppsSearchPill(
                     ),
                     cursorBrush = SolidColor(EstuaryColors.AccentBright),
                     modifier = Modifier.fillMaxWidth(),
-                    decorationBox = { inner ->
-                        if (query.isEmpty()) {
+                    decorator = { inner ->
+                        if (textFieldState.text.isEmpty()) {
                             Text(
                                 text = placeholder,
                                 color = EstuaryColors.TextPrimary.copy(alpha = 0.78f),

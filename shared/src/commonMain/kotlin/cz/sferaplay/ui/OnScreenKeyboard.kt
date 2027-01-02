@@ -321,6 +321,8 @@ fun EstuaryTextInput(
         // Hardware keyboard attached OR non-TV touchscreen/desktop:
         // Never auto-open the on-screen keyboard, allow direct typing,
         // and provide an explicit on-screen keyboard toggle button for touch displays / remote use.
+        @Suppress("DEPRECATION")
+        val visualTx = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
@@ -351,7 +353,7 @@ fun EstuaryTextInput(
                 }
             },
             singleLine = true,
-            visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+            visualTransformation = visualTx,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             colors = colors,
