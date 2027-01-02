@@ -54,18 +54,23 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "SferaPlay"
-            packageVersion = "1.1.7"
+            packageVersion = "1.1.8"
             modules(
                 "java.instrument",
+                "java.logging",
                 "java.management",
                 "java.naming",
                 "java.net.http",
                 "java.prefs",
+                "java.scripting",
                 "java.security.jgss",
                 "java.sql",
                 "java.xml",
+                "jdk.charsets",
                 "jdk.crypto.ec",
-                "jdk.unsupported"
+                "jdk.localedata",
+                "jdk.unsupported",
+                "jdk.zipfs"
             )
 
             macOS {

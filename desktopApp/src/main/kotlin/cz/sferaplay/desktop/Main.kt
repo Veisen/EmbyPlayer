@@ -97,7 +97,42 @@ private fun detectPhysicalKeyboardOnLinux(): Boolean {
     }.getOrDefault(false)
 }
 
-fun main() = application {
+private fun startupLogFile(name: String): File {
+    val home = System.getProperty("user.home").orEmpty().ifBlank { "." }
+    val dir = File(home, ".sferaplay").apply { mkdirs() }
+    return File(dir, name)
+}
+
+private fun writeStartupDiagnostic(name: String, message: String) {
+    runCatching {
+        val header = buildString {
+            appendLine("=== SferaPlay ${java.time.Instant.now()} ===")
+            appendLine("os=${System.getProperty("os.name")} arch=${System.getProperty("os.arch")} ver=${System.getProperty("os.version")}")
+            appendLine("java=${System.getProperty("java.version")} vendor=${System.getProperty("java.vendor")}")
+        }
+        startupLogFile(name).writeText(header + message + "\n")
+    }
+}
+
+private fun writeStartupCrashLog(source: String, throwable: Throwable) {
+    val sw = java.io.StringWriter()
+    throwable.printStackTrace(java.io.PrintWriter(sw))
+    val details = "source=$source\n$sw"
+    System.err.println("[SferaPlay crash] $details")
+    writeStartupDiagnostic("startup-crash.log", details)
+}
+
+private fun installStartupCrashLogger() {
+    writeStartupDiagnostic("startup-last.log", "Entered main()")
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+        writeStartupCrashLog("thread:${thread.name}", throwable)
+    }
+}
+
+fun main() {
+    installStartupCrashLogger()
+    try {
+        application {
     val isWindows = remember {
         System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
     }
@@ -334,5 +369,10 @@ fun main() = application {
                 focusBridge.directionalHandler = handler
             }
         )
+    }
+        }
+    } catch (t: Throwable) {
+        writeStartupCrashLog("main", t)
+        throw t
     }
 }
