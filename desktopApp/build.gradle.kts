@@ -58,7 +58,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "SferaPlay"
-            packageVersion = "1.1.9"
+            packageVersion = "1.1.10"
             modules(
                 "java.instrument",
                 "java.logging",

@@ -43,7 +43,7 @@ data class AppUpdateInfo(
 private class HttpStatusException(val statusCode: Int) : RuntimeException("HTTP $statusCode")
 
 object AppUpdateChecker {
-    const val CURRENT_APP_VERSION: String = "1.1.9"
+    const val CURRENT_APP_VERSION: String = "1.1.10"
     const val LATEST_RELEASE_API_URL: String = "https://api.github.com/repos/Veisen/SferaPlay/releases/latest"
     const val RELEASES_PAGE_URL: String = "https://github.com/Veisen/SferaPlay/releases/latest"
 
